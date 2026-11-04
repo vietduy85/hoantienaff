@@ -630,7 +630,7 @@ class CreditCardOverviewTest extends TestCase
             '/closeForm\(\)\s*\{.*?unlockPageScroll\(\);/s',
             $html
         );
-        $this->assertMatchesRegularExpression('/openForm\(\)\s*\{.*?lockPageScroll\(\);/s', $html);
+        $this->assertMatchesRegularExpression('/openForm\([^)]*\)\s*\{.*?lockPageScroll\(\);/s', $html);
     }
 
     #[Test]

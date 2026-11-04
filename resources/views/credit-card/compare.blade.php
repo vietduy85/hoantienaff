@@ -29,6 +29,12 @@
             'optimizeEndpoint' => route('credit-cards.compare.optimize'),
             'scopes' => $scopes,
             'criteria' => $criteria,
+            'profiles' => $spendingProfiles,
+            'reports' => $categoryReports,
+            'profilesEndpoint' => route('credit-cards.api.spending-profiles.store'),
+            'reportSpendingEndpoint' => route('credit-cards.api.reports.spending', ['report' => '__ID__']),
+            'initialTab' => $initialTab,
+            'initialProfileId' => $initialProfileId,
         ]))"
          class="space-y-4 sm:space-y-5">
 
@@ -349,6 +355,84 @@
                             quá trình tối ưu, không phải cắt bớt sau khi tính.
                         </p>
                     </div>
+                </div>
+
+                {{-- Tải chi tiêu theo danh mục (bộ đã lưu / báo cáo) để khỏi nhập tay; sửa xong lưu lại. --}}
+                <div class="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3 sm:p-4 space-y-3" data-testid="spending-load-panel">
+                    <div>
+                        <p class="text-sm font-semibold text-gray-800">Tải chi tiêu theo danh mục</p>
+                        <p class="text-xs text-gray-500 mt-0.5">Chọn bộ đã lưu hoặc lấy thẳng từ báo cáo “Chi tiêu theo danh mục”, số sẽ điền vào các ô bên dưới để sửa tiếp.</p>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <label for="opt-profile" class="block text-xs font-semibold text-gray-600">Bộ chi tiêu đã lưu</label>
+                            <div class="flex gap-2">
+                                <select id="opt-profile" x-model="load.profileId" data-testid="spending-profile-select"
+                                        class="min-w-0 flex-1 h-10 rounded-lg border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                                    <option value="">— Chọn bộ đã lưu —</option>
+                                    <template x-for="p in profiles" :key="p.id">
+                                        <option :value="String(p.id)" x-text="p.name + ' · ' + ccMoneyVnd(p.total)"></option>
+                                    </template>
+                                </select>
+                                <button type="button" @click="loadProfile()" :disabled="! load.profileId"
+                                        class="h-10 shrink-0 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                                    Tải
+                                </button>
+                                <button type="button" @click="deleteProfile()" x-show="load.profileId" x-cloak title="Xoá bộ đã chọn"
+                                        class="h-10 shrink-0 rounded-lg border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-600 hover:bg-rose-50">
+                                    Xoá
+                                </button>
+                            </div>
+                            <p class="text-xs text-gray-400" x-show="! profiles.length">Chưa có bộ nào — lưu từ trang báo cáo hoặc bằng nút “Lưu” bên dưới.</p>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="opt-report" class="block text-xs font-semibold text-gray-600">Từ báo cáo theo danh mục</label>
+                            <div class="flex flex-wrap gap-2">
+                                <select id="opt-report" x-model="load.reportId" @change="load.period = 'current'" data-testid="spending-report-select"
+                                        class="min-w-0 flex-1 basis-40 h-10 rounded-lg border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                                    <option value="">— Chọn báo cáo —</option>
+                                    <template x-for="r in reports" :key="r.id">
+                                        <option :value="String(r.id)" x-text="r.name"></option>
+                                    </template>
+                                </select>
+                                <select x-model="load.period" x-show="load.reportId" x-cloak aria-label="Kỳ sao kê"
+                                        class="min-w-0 basis-40 h-10 rounded-lg border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                                    <template x-for="o in selectedReportPeriods()" :key="o.key">
+                                        <option :value="o.key" x-text="o.label"></option>
+                                    </template>
+                                </select>
+                                <button type="button" @click="loadReport()" :disabled="! load.reportId || loadBusy"
+                                        class="h-10 shrink-0 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                                    Tải từ báo cáo
+                                </button>
+                            </div>
+                            <p class="text-xs text-gray-400" x-show="! reports.length">
+                                Chưa có báo cáo kiểu “Chi tiêu theo danh mục” —
+                                <a href="{{ route('credit-cards.reports.create') }}" class="underline">tạo báo cáo</a>.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-end gap-2 border-t border-emerald-100 pt-3">
+                        <div class="min-w-0 flex-1 basis-56">
+                            <label for="opt-save-name" class="block text-xs font-semibold text-gray-600">Tên bộ chi tiêu</label>
+                            <input id="opt-save-name" type="text" maxlength="150" x-model="save.name" placeholder="Ví dụ: Chi tiêu tháng 10/2026"
+                                   class="mt-1 w-full h-10 rounded-lg border-gray-300 text-sm px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                        </div>
+                        <button type="button" @click="saveProfile(false)" x-show="currentProfileId" x-cloak :disabled="loadBusy"
+                                class="h-10 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                            Lưu đè bộ đang dùng
+                        </button>
+                        <button type="button" @click="saveProfile(true)" :disabled="loadBusy"
+                                class="h-10 rounded-lg border border-emerald-300 bg-white px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">
+                            Lưu thành bộ mới
+                        </button>
+                    </div>
+
+                    <p class="text-xs" x-show="loadMessage" x-cloak
+                       :class="loadError ? 'text-rose-600' : 'text-emerald-700'" x-text="loadMessage"></p>
                 </div>
 
                 <div>
@@ -1026,6 +1110,193 @@
                     optimizeError: '',
                     optimizeFieldErrors: {},
                     optimizeResult: null,
+                    profiles: config.profiles ?? [],
+                    reports: config.reports ?? [],
+                    load: { profileId: '', reportId: '', period: 'current' },
+                    save: { name: '' },
+                    currentProfileId: null,
+                    loadBusy: false,
+                    loadMessage: '',
+                    loadError: false,
+
+                    init() {
+                        if (config.initialTab === 'optimize') {
+                            this.tab = 'optimize';
+                        }
+
+                        if (config.initialProfileId && this.profiles.some((p) => p.id === config.initialProfileId)) {
+                            this.load.profileId = String(config.initialProfileId);
+                            this.loadProfile();
+                        }
+                    },
+
+                    selectedReportPeriods() {
+                        return this.reports.find((r) => String(r.id) === this.load.reportId)?.periods ?? [];
+                    },
+
+                    /** Ghi đè toàn bộ ô số tiền bằng bộ mới (danh mục không có trong bộ về trống). */
+                    applyAmounts(amounts) {
+                        const next = {};
+
+                        for (const [categoryId, amount] of Object.entries(amounts ?? {})) {
+                            if (Number(amount) > 0) {
+                                next[categoryId] = Number(amount);
+                            }
+                        }
+
+                        this.budget.amounts = next;
+                        this.optimizeResult = null;
+
+                        return Object.keys(next).length;
+                    },
+
+                    flash(message, isError = false) {
+                        this.loadMessage = message;
+                        this.loadError = isError;
+                    },
+
+                    loadProfile() {
+                        const profile = this.profiles.find((p) => String(p.id) === this.load.profileId);
+
+                        if (! profile) {
+                            return;
+                        }
+
+                        const count = this.applyAmounts(profile.amounts);
+                        this.currentProfileId = profile.id;
+                        this.save.name = profile.name;
+                        this.flash('Đã tải “' + profile.name + '”: ' + count + ' danh mục · ' + ccMoneyVnd(profile.total) + '.');
+                    },
+
+                    async loadReport() {
+                        if (! this.load.reportId) {
+                            return;
+                        }
+
+                        this.loadBusy = true;
+
+                        try {
+                            const url = new URL(config.reportSpendingEndpoint.replace('__ID__', this.load.reportId), window.location.origin);
+                            url.searchParams.set('period', this.load.period || 'current');
+
+                            const response = await fetch(url.toString(), {
+                                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            });
+                            const payload = await response.json().catch(() => ({}));
+
+                            if (! response.ok) {
+                                this.flash('Không tải được chi tiêu từ báo cáo.', true);
+
+                                return;
+                            }
+
+                            const count = this.applyAmounts(payload.data.amounts);
+                            const periodLabel = this.selectedReportPeriods().find((o) => o.key === payload.data.period)?.label ?? '';
+                            this.currentProfileId = null;
+                            this.save.name = (payload.data.name + ' – ' + periodLabel).slice(0, 150);
+
+                            this.flash(count === 0
+                                ? 'Kỳ này chưa có chi tiêu theo danh mục nào.'
+                                : 'Đã tải ' + count + ' danh mục · ' + ccMoneyVnd(payload.data.total) + ' từ báo cáo. Sửa số nếu cần rồi bấm “Lưu thành bộ mới”.', count === 0);
+                        } catch (e) {
+                            this.flash('Không kết nối được máy chủ. Vui lòng thử lại.', true);
+                        } finally {
+                            this.loadBusy = false;
+                        }
+                    },
+
+                    async saveProfile(asNew) {
+                        const amounts = {};
+
+                        for (const [categoryId, amount] of Object.entries(this.budget.amounts)) {
+                            const value = Math.round(Number(amount ?? 0));
+
+                            if (value > 0) {
+                                amounts[categoryId] = value;
+                            }
+                        }
+
+                        if (Object.keys(amounts).length === 0) {
+                            this.flash('Nhập số tiền cho ít nhất một danh mục trước khi lưu.', true);
+
+                            return;
+                        }
+
+                        if (! this.save.name.trim()) {
+                            this.flash('Đặt tên cho bộ chi tiêu trước khi lưu.', true);
+
+                            return;
+                        }
+
+                        const updating = ! asNew && this.currentProfileId;
+                        this.loadBusy = true;
+
+                        try {
+                            const response = await fetch(updating ? config.profilesEndpoint + '/' + this.currentProfileId : config.profilesEndpoint, {
+                                method: updating ? 'PATCH' : 'POST',
+                                headers: {
+                                    'Accept': 'application/json',
+                                    'Content-Type': 'application/json',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                                },
+                                body: JSON.stringify({ name: this.save.name.trim(), amounts }),
+                            });
+                            const payload = await response.json().catch(() => ({}));
+
+                            if (! response.ok) {
+                                this.flash(this.firstOf(payload?.errors?.name) || this.firstOf(payload?.errors?.amounts) || 'Không lưu được bộ chi tiêu.', true);
+
+                                return;
+                            }
+
+                            const saved = payload.data;
+                            this.profiles = [saved, ...this.profiles.filter((p) => p.id !== saved.id)];
+                            this.currentProfileId = saved.id;
+                            this.load.profileId = String(saved.id);
+                            this.flash((updating ? 'Đã lưu đè “' : 'Đã lưu bộ mới “') + saved.name + '”.');
+                        } catch (e) {
+                            this.flash('Không kết nối được máy chủ. Vui lòng thử lại.', true);
+                        } finally {
+                            this.loadBusy = false;
+                        }
+                    },
+
+                    async deleteProfile() {
+                        const profile = this.profiles.find((p) => String(p.id) === this.load.profileId);
+
+                        if (! profile || ! window.confirm('Xoá bộ chi tiêu “' + profile.name + '”?')) {
+                            return;
+                        }
+
+                        try {
+                            const response = await fetch(config.profilesEndpoint + '/' + profile.id, {
+                                method: 'DELETE',
+                                headers: {
+                                    'Accept': 'application/json',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                                },
+                            });
+
+                            if (! response.ok) {
+                                this.flash('Không xoá được bộ chi tiêu.', true);
+
+                                return;
+                            }
+
+                            this.profiles = this.profiles.filter((p) => p.id !== profile.id);
+                            this.load.profileId = '';
+
+                            if (this.currentProfileId === profile.id) {
+                                this.currentProfileId = null;
+                            }
+
+                            this.flash('Đã xoá “' + profile.name + '”.');
+                        } catch (e) {
+                            this.flash('Không kết nối được máy chủ. Vui lòng thử lại.', true);
+                        }
+                    },
 
                     async run() {
                         this.error = '';

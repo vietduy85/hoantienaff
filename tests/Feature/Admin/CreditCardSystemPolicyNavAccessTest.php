@@ -54,7 +54,7 @@ class CreditCardSystemPolicyNavAccessTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        $this->assertStringContainsString('🎯 Quản lý chính sách hoàn tiền', $html);
+        $this->assertStringContainsString('Chính sách hoàn tiền', $html);
         $this->assertStringContainsString('href="'.route('admin.credit-card-policies.index').'"', $html);
     }
 
@@ -102,7 +102,7 @@ class CreditCardSystemPolicyNavAccessTest extends TestCase
             ->getContent();
 
         // Dropdown tài khoản vẫn hiển thị menu khi đang trong khu vực chính sách.
-        $this->assertStringContainsString('🎯 Quản lý chính sách hoàn tiền', $html);
+        $this->assertStringContainsString('Chính sách hoàn tiền', $html);
 
         // Responsive nav (mobile) có HỖ TRỢ active state → link policies được highlight.
         $this->assertMatchesRegularExpression(

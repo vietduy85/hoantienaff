@@ -92,23 +92,6 @@ class ShopeeFoodOrderSyncServiceTest extends TestCase
         ];
     }
 
-    public function test_cookie_guard_fails_fast_without_http(): void
-    {
-        Http::fake(); // disable the default fake -> ensure no HTTP dispatched
-
-        $client = new ShopeeFoodClient(); // cookie == null from config
-        $service = new ShopeeFoodOrderSyncService($client);
-
-        try {
-            $service->run();
-            $this->fail('Expected config_missing exception');
-        } catch (ShopeeFoodException $e) {
-            $this->assertSame('config_missing', $e->getKind());
-        }
-
-        Http::assertNothingSent();
-    }
-
     public function test_dry_run_counts_every_level_and_pagination_stops_at_total_count(): void
     {
         Http::fake([

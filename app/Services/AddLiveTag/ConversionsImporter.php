@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Services\AffiliateCacheService;
 use App\Services\ProductDataService;
+use App\Services\ShopeeCsvParser;
 use App\Services\WalletService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,10 @@ class ConversionsImporter
 
     /** Existing DB rows whose affiliate_status counts as completed. */
     private const COMPLETED_STATUS = 'Hoàn thành';
+
+    public function __construct(
+        private readonly ShopeeCsvParser $parser,
+    ) {}
 
     /**
      * @param  array  $normalizedRows  flat normalized rows from ConversionsNormalizer
@@ -104,9 +109,18 @@ class ConversionsImporter
         foreach ($groups as $key => $group) {
             [$orderSn, $itemId] = explode('|', $key, 2);
 
-            // Deterministic LAST-WINS / final-line preference (same as CSV import).
+            // Descriptive fields: deterministic LAST-WINS / final-line preference.
             $row = end($group['rows']);
             $rowIndex = end($group['indexes']);
+
+            // Quantity/value/commission: SUM the lines. AddLiveTag has no model_id,
+            // so an order buying several variants of one item comes back as one
+            // line per variant, each with ITS OWN qty, order_value and commission
+            // (verified against the Shopee CSV 03/11/2026: 39/39 multi-line groups
+            // match only when summed). Unit price stays last-wins.
+            if (count($group['rows']) > 1) {
+                $row = $this->mergeLines($group['rows'], $row);
+            }
 
             if ((float) ($row['mcn_management_fee'] ?? 0) > 0) {
                 $mcnFeeRows++;
@@ -270,6 +284,7 @@ class ConversionsImporter
                         'agreed_commission_rate' => 0,
                         'net_commission' => $row['total_product_commission'],
                         'affiliate_status' => $row['affiliate_status'],
+                        'commission_status' => $row['commission_status'] ?? null,
                         'sub_id1' => $row['sub_id1'],
                         'sub_id2' => $row['sub_id2'],
                         'sub_id3' => $row['sub_id3'],
@@ -302,6 +317,11 @@ class ConversionsImporter
                 foreach (array_keys($changes) as $field) {
                     $payload[$field] = $row[$field];
                 }
+                // Create path mirrors product commission into these; keep them in step.
+                if (array_key_exists('total_product_commission', $payload)) {
+                    $payload['total_order_commission'] = $payload['total_product_commission'];
+                    $payload['net_commission'] = $payload['total_product_commission'];
+                }
                 // Refresh batch/source markers on every touch.
                 $payload['import_batch'] = $row['import_batch'];
                 $payload['source_file'] = $row['source_file'];
@@ -332,8 +352,65 @@ class ConversionsImporter
                 $updated++;
             }
 
+            $this->syncCommissionStatus($planResult['plan']);
+
             return ['created' => $created, 'updated' => $updated];
         });
+    }
+
+    /**
+     * commission_status chỉ để hiển thị (tách "hủy đơn" và "hoa hồng không hợp lệ"), không
+     * ảnh hưởng tiền → ghi riêng cho MỌI dòng đã có, kể cả dòng protected, và không tính vào
+     * diff/updated để dòng đã cộng ví không bị đếm "protected" mãi mãi. Không đụng updated_at.
+     */
+    private function syncCommissionStatus(array $plan): void
+    {
+        foreach ($plan as $entry) {
+            $dbRow = $entry['db_row'] ?? null;
+            $new = $entry['row']['commission_status'] ?? null;
+            if ($dbRow === null
+                || $new === null
+                || $entry['action'] === self::ACTION_USER_CONFLICT
+                || (string) $dbRow->commission_status === (string) $new
+            ) {
+                continue;
+            }
+
+            DB::table('affiliate_order_items')->where('id', $dbRow->id)->update(['commission_status' => $new]);
+        }
+    }
+
+    /**
+     * Dòng API báo hoa hồng không hợp lệ (đơn vẫn giao) mà DB chưa ghi nhận — dùng để cảnh báo
+     * admin. Gồm cả dòng protected (đã cộng ví): trường hợp này admin càng cần biết.
+     *
+     * @return list<array{order_id:string,item_id:string,item_name:?string,username:?string,order_amount:float,cashback_amount:float,ordered_at:?string,credited:bool}>
+     */
+    public function newlyCommissionInvalid(array $planResult): array
+    {
+        $out = [];
+        foreach ($planResult['plan'] as $entry) {
+            $row = $entry['row'];
+            if (! AffiliateOrderItem::commissionInvalid($row['affiliate_status'] ?? null, $row['commission_status'] ?? null)) {
+                continue;
+            }
+            $dbRow = $entry['db_row'] ?? null;
+            if ($dbRow !== null && $dbRow->isCommissionInvalid()) {
+                continue;
+            }
+            $out[] = [
+                'order_id' => $entry['order_id'],
+                'item_id' => $entry['item_id'],
+                'item_name' => $row['item_name'] ?? null,
+                'username' => $dbRow?->username ?? ($row['sub_id1'] ?? null),
+                'order_amount' => (float) ($row['order_amount'] ?? 0),
+                'cashback_amount' => (float) ($dbRow?->cashback_amount ?? 0),
+                'ordered_at' => $row['ordered_at'] ?? null,
+                'credited' => $dbRow !== null && $dbRow->hasCompletedCashbackCredit(),
+            ];
+        }
+
+        return $out;
     }
 
     /**
@@ -489,6 +566,40 @@ class ConversionsImporter
             });
 
         return $credited;
+    }
+
+    /**
+     * Sum quantity, order value, commission and MCN fee over all API lines
+     * (variants) of one order|item group and recompute cashback from the sums.
+     *
+     * @param  list<array>  $lines
+     */
+    private function mergeLines(array $lines, array $row): array
+    {
+        $quantity = 0;
+        $orderAmount = 0.0;
+        $itemAmount = 0.0;
+        $commission = 0.0;
+        $mcnFee = 0.0;
+        foreach ($lines as $line) {
+            $quantity += (int) ($line['quantity'] ?? 0);
+            $orderAmount += (float) ($line['order_amount'] ?? 0);
+            $itemAmount += (float) ($line['item_price'] ?? 0) * (int) ($line['quantity'] ?? 0);
+            $commission += (float) ($line['total_product_commission'] ?? 0);
+            $mcnFee += (float) ($line['mcn_management_fee'] ?? 0);
+        }
+
+        $cb = $this->parser->calculateCashback($commission, $itemAmount);
+
+        $row['quantity'] = $quantity;
+        $row['order_amount'] = $orderAmount;
+        $row['total_product_commission'] = $commission;
+        $row['mcn_management_fee'] = $mcnFee;
+        $row['mcn_fee'] = $mcnFee;
+        $row['cashback_rate'] = $cb['rate'];
+        $row['cashback_amount'] = $cb['amount'];
+
+        return $row;
     }
 
     private function resolveUserId(?string $subId1): ?int

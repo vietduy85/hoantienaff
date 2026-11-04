@@ -160,7 +160,7 @@ class AffiliateAddLiveTagSync extends Command
         $this->line('  --- Overlap (duplicate order_sn+item_id) ---');
         $this->line('  overlap groups:    '.$planResult['overlap_groups']);
         $this->line('  affected orders:   '.count($planResult['overlap_orders']));
-        $this->line('  merge rule:        deterministic LAST-WINS (final line), no quantity summation');
+        $this->line('  merge rule:        variant lines summed (qty, order value, commission), other fields LAST-WINS');
         $this->line('');
 
         if ($planResult['mcn_fee_rows'] > 0) {

@@ -467,6 +467,7 @@ class StatementController extends Controller
             // Đọc bằng công thức, không đọc thẳng cột: đây là số server sẽ ghi,
             // nên client không thể hiển thị lệch với DB.
             'closing_balance' => $statement->closingBalance(),
+            'minimum_payment' => $statement->minimum_payment === null ? null : (string) $statement->minimum_payment,
             'editable' => $period === null || ! $period->isFinalized(),
             // Trạng thái của KỲ. KHÔNG có trường nhắc ở đây: số ngày nhắc là thiết
             // lập chung của user, nằm trong payload `payment` của màn chứ không

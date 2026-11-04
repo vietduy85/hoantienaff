@@ -247,6 +247,35 @@ class OrderSyncAdminTest extends TestCase
         );
     }
 
+    public function test_daily_orders_show_day_before_and_compare_yesterday_with_day_before(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-02 15:00:00', 'Asia/Ho_Chi_Minh'));
+
+        $orders = ['2026-11-02 08:00:00' => 1, '2026-11-01 10:00:00' => 6, '2026-10-31 10:00:00' => 4];
+        $n = 0;
+        foreach ($orders as $orderedAt => $count) {
+            for ($i = 0; $i < $count; $i++) {
+                AffiliateOrderItem::factory()->create([
+                    'platform' => 'Shopee',
+                    'order_id' => 'SP-DAY-'.(++$n),
+                    'ordered_at' => $orderedAt,
+                ]);
+            }
+        }
+
+        $response = $this->actingAs($this->admin)
+            ->get(route('admin.tiktok-order-sync.index'))
+            ->assertOk()
+            ->assertViewHas('dailyOrders', fn (array $d) => $d['shopee'] === [
+                'today' => 1, 'yesterday' => 6, 'day_before' => 4, 'diff' => 2, 'pct' => 50.0,
+            ] && $d['tiktok']['diff'] === null);
+
+        $this->assertMatchesRegularExpression(
+            '/Hôm kia \(31\/10\).*Hôm qua so hôm kia.*data-testid="daily-orders-shopee".*>4<\/td>.*\+2 đơn\s*\(\+50(\.0)?%\)/s',
+            $response->getContent(),
+        );
+    }
+
     public function test_get_index_falls_back_to_row_write_column_without_run_marker(): void
     {
         // Legacy install: no run marker yet → show the historical row-write max.

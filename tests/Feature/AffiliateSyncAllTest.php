@@ -257,7 +257,7 @@ class AffiliateSyncAllTest extends TestCase
             });
 
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andReturn(new LazadaSyncResult);
 
         $finalizer = Mockery::mock(LazadaFinalizeService::class);
@@ -283,7 +283,7 @@ class AffiliateSyncAllTest extends TestCase
         $shopeeFood = $this->okShopeeFood($calls);
 
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andReturnUsing(function () use (&$calls): LazadaSyncResult {
                 $calls[] = 'lazadaSync';
 
@@ -321,7 +321,7 @@ class AffiliateSyncAllTest extends TestCase
         $shopeeFood = $this->okShopeeFood();
 
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andThrow(new \RuntimeException('Lazada API boom'));
 
         $finalizer = Mockery::mock(LazadaFinalizeService::class);
@@ -344,7 +344,7 @@ class AffiliateSyncAllTest extends TestCase
         $shopeeFood = $this->okShopeeFood();
 
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andReturn(new LazadaSyncResult(errors: 1));
 
         $finalizer = Mockery::mock(LazadaFinalizeService::class);
@@ -369,7 +369,7 @@ class AffiliateSyncAllTest extends TestCase
             ->andThrow(new \RuntimeException('TikTok API timeout'));
 
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andReturnUsing(function () use (&$calls): LazadaSyncResult {
                 $calls[] = 'lazadaSync';
 
@@ -541,7 +541,7 @@ class AffiliateSyncAllTest extends TestCase
 
         // 0 records, 0 errors — the exact production "Lazada trả 0 record" case.
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andReturn(new LazadaSyncResult);
 
         $finalizer = Mockery::mock(LazadaFinalizeService::class);
@@ -566,7 +566,7 @@ class AffiliateSyncAllTest extends TestCase
 
         // Lazada fails → its marker must stay untouched while the others record.
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andThrow(new \RuntimeException('Lazada API boom'));
 
         $finalizer = Mockery::mock(LazadaFinalizeService::class);
@@ -611,7 +611,7 @@ class AffiliateSyncAllTest extends TestCase
         $shopeeFood = $this->okShopeeFood();
 
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andReturn(new LazadaSyncResult);
 
         $finalizer = Mockery::mock(LazadaFinalizeService::class);
@@ -643,7 +643,7 @@ class AffiliateSyncAllTest extends TestCase
         $shopeeFood = $this->okShopeeFood();
 
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class);
-        $lazadaSync->shouldReceive('run')->once()->with(null, null, true, true)
+        $lazadaSync->shouldReceive('run')->once()->with(LazadaOrderSyncService::defaultSyncFrom(), null, true, true)
             ->andReturn(new LazadaSyncResult);
 
         $finalizer = Mockery::mock(LazadaFinalizeService::class);

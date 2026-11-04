@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\AddLiveTag\ShopeeApiSyncService;
+use App\Services\AddLiveTag\ShopeeMissingOrdersAlert;
 use App\Services\Lazada\LazadaFinalizeService;
 use App\Services\Lazada\LazadaOrderSyncService;
 use App\Services\ShopeeFood\ShopeeFoodOrderSyncService;
@@ -20,7 +21,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Aggregate affiliate sync orchestrator — drives the full multi-platform
  * workflow in ONE Windows Task Scheduler run (task `WindowScheduleSync`,
- * every 3 hours: 00/03/06/09/12/15/18/21):
+ * every 3 hours from 07:00: 07/10/13/16/19/22). Task `HoanTien-Shopee-Missing-Check`
+ * runs `--shopee-only --if-shopee-missing` hourly 12:00–22:00 to re-fetch Shopee
+ * while yesterday's orders are still missing (see ShopeeMissingOrdersAlert):
  *
  *   [1/5] TikTok Sync
  *   [2/5] Lazada Sync
@@ -75,6 +78,7 @@ class AffiliateSyncAll extends Command
                             {--shopee-from= : Shopee from date YYYY-MM-DD (default 14 days ago)}
                             {--shopee-to= : Shopee to date YYYY-MM-DD (optional)}
                             {--shopee-only : Run ONLY step 5 (Shopee/AddLiveTag), skips steps 1-4}
+                            {--if-shopee-missing : Chỉ chạy khi đã quá 12h mà chưa có đơn Shopee hôm qua (task kiểm tra mỗi giờ)}
                             {--lock-wait=120 : Số giây tối đa chờ lock chống chạy chồng lấn (0 = không chờ)}';
 
     protected $description = 'Đồng bộ toàn bộ affiliate: TikTok → Lazada (sync + finalize) → ShopeeFood → Shopee/AddLiveTag API. Dành cho Windows Task Scheduler.';
@@ -86,6 +90,7 @@ class AffiliateSyncAll extends Command
         private readonly ShopeeFoodOrderSyncService $shopeeFoodService,
         private readonly WalletService $wallet,
         private readonly ShopeeApiSyncService $shopeeSync,
+        private readonly ShopeeMissingOrdersAlert $missingAlert,
     ) {
         parent::__construct();
     }
@@ -94,6 +99,13 @@ class AffiliateSyncAll extends Command
     {
         $started = now();
         $shopeeOnly = (bool) $this->option('shopee-only');
+
+        // Task kiểm tra mỗi giờ (12h–22h): đã có đơn Shopee hôm qua thì thôi, không gọi API, không lấy lock.
+        if ($this->option('if-shopee-missing') && $this->missingAlert->missingDate() === null) {
+            $this->info('Đơn Shopee hôm qua đã có (hoặc chưa tới 12h) — không cần đồng bộ lại.');
+
+            return self::SUCCESS;
+        }
 
         $this->box("Affiliate Sync All\nStarted: {$started->format('Y-m-d H:i:s')}");
         Log::info('Affiliate Sync All started', ['started_at' => $started->format('Y-m-d H:i:s')]);
@@ -157,6 +169,16 @@ class AffiliateSyncAll extends Command
             // [5/5] Shopee/AddLiveTag API Sync — apply + credit unless --shopee-dry-run.
             if (! $this->runStep(5, 5, 'Shopee/AddLiveTag API Sync', fn (): bool => $this->syncShopeeAddLiveTag())) {
                 $hasError = true;
+            }
+
+            if (! $this->option('shopee-dry-run')) {
+                try {
+                    if ($this->missingAlert->notifyIfMissing()) {
+                        $this->warn('Quá 12h vẫn chưa có đơn Shopee hôm qua — đã gửi cảnh báo cho admin.');
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning('Shopee missing-orders alert failed', ['message' => $this->safeMessage($e)]);
+                }
             }
         } finally {
             $lock->release();
@@ -298,7 +320,11 @@ class AffiliateSyncAll extends Command
             // Same production call as the admin Lazada sync: current month,
             // persist rows + idempotent wallet lifecycle (reversal of finalized
             // returned orders). NEVER credits estimates — finalize does that.
-            $result = $this->lazadaService->run(persist: true, creditWallet: true);
+            $result = $this->lazadaService->run(
+                from: LazadaOrderSyncService::defaultSyncFrom(),
+                persist: true,
+                creditWallet: true,
+            );
         } catch (\Throwable $e) {
             AffiliateSyncAttempt::record(
                 AffiliateSyncAttempt::LAZADA,

@@ -47,13 +47,6 @@
          và Quản lý thẻ — xem partial. --}}
     @include('credit-card.partials.search-js')
 
-    @include('credit-card.partials.sort-picker', [
-        'sortModes' => $sortModes,
-        'sortMode' => $sortMode,
-        'sortAction' => $sortAction,
-        'sortStorageKey' => $sortStorageKey,
-    ])
-
     {{-- ═══ HAI TAB: SAO KÊ / PHÍ THƯỜNG NIÊN & TÍCH LŨY ═══
          Tab là Alpine CLIENT-SIDE (đổi tab không tải trang, giữ cả danh sách lẫn ô
          tìm kiếm). Cả hai pane render ở SERVER; `x-show` chỉ ẩn/hiện.
@@ -65,9 +58,10 @@
          class="space-y-3 sm:space-y-4"
          data-testid="statements-tabs">
 
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div role="tablist"
              aria-label="Nội dung trang Sao kê"
-             class="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+             class="flex items-center gap-1 p-1 rounded-xl bg-emerald-100/70 self-start max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button type="button" role="tab"
                     id="statements-tab-statements"
                     aria-controls="statements-panel-statements"
@@ -75,10 +69,10 @@
                     :aria-selected="ccTab === 'statements' ? 'true' : 'false'"
                     @click="ccTab = 'statements'"
                     :class="{
-                        'bg-emerald-600 text-white border-emerald-600': ccTab === 'statements',
-                        'bg-white text-gray-600 border-gray-200 hover:bg-gray-50': ccTab !== 'statements',
+                        'bg-white text-emerald-700 shadow-sm': ccTab === 'statements',
+                        'text-emerald-800/70 hover:text-emerald-800': ccTab !== 'statements',
                     }"
-                    class="inline-flex items-center h-10 px-4 rounded-xl border text-sm font-semibold
+                    class="inline-flex items-center h-9 px-4 rounded-lg text-[13px] font-semibold
                            whitespace-nowrap transition-colors">
                 Sao kê
             </button>
@@ -89,13 +83,22 @@
                     :aria-selected="ccTab === 'fees' ? 'true' : 'false'"
                     @click="ccTab = 'fees'"
                     :class="{
-                        'bg-emerald-600 text-white border-emerald-600': ccTab === 'fees',
-                        'bg-white text-gray-600 border-gray-200 hover:bg-gray-50': ccTab !== 'fees',
+                        'bg-white text-emerald-700 shadow-sm': ccTab === 'fees',
+                        'text-emerald-800/70 hover:text-emerald-800': ccTab !== 'fees',
                     }"
-                    class="inline-flex items-center h-10 px-4 rounded-xl border text-sm font-semibold
+                    class="inline-flex items-center h-9 px-4 rounded-lg text-[13px] font-semibold
                            whitespace-nowrap transition-colors">
                 Phí thường niên và chi tiêu tích lũy
             </button>
+        </div>
+
+            @include('credit-card.partials.sort-picker', [
+                'sortModes' => $sortModes,
+                'sortMode' => $sortMode,
+                'sortAction' => $sortAction,
+                'sortStorageKey' => $sortStorageKey,
+                'sortBare' => true,
+            ])
         </div>
 
     <div x-data="creditCardStatements(@js(['urls' => $urls, 'reminderDays' => $reminderDays]))"
@@ -121,7 +124,7 @@
 
              Mobile-first: nhãn và ô xuống hàng khi hẹp (`flex-wrap`), ô số `w-20`
              cố định nên không giật layout khi gõ từ 1 chữ sang 2 chữ. --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 min-w-0"
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-2 min-w-0"
              data-testid="payment-reminder-setting">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2 min-w-0">
                 <label for="payment-reminder-days"
@@ -179,7 +182,7 @@
                  chọn) — KHÔNG gọi mạng, KHÔNG đổi thứ tự. Rỗng ⇒ hiện đủ như trước.
                  Khớp tên HOẶC ngân hàng, bỏ dấu — cùng `ccNormalizeSearch` với Tổng
                  quan và Quản lý thẻ. --}}
-            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 min-w-0">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-3 min-w-0">
                 <label class="relative block">
                     <span class="sr-only">Tìm thẻ tín dụng</span>
                     <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
@@ -206,18 +209,22 @@
                 $paymentAlert = $payment['alert'];
             @endphp
 
-            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3 min-w-0"
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 lg:p-5 space-y-3 min-w-0"
                  data-testid="statement-row"
                  data-card-id="{{ $row['id'] }}"
                  {{-- `data-card-search` server in sẵn = `ccNormalizeSearch(name + ' ' + bank)`,
                       `x-show` đọc chính attribute đó — không tự nối lại trong JS. --}}
                  data-card-search="{{ mb_strtolower(\Illuminate\Support\Str::ascii(($row['name'] ?: 'Thẻ tín dụng').' '.($row['bank'] ?? ''))) }}"
                  x-show="cardMatches($el)">
+                {{-- PC: 3 cột — thẻ & kỳ | hạn trả & trạng thái | số liệu & thao tác.
+                     Mobile: xếp chồng như cũ. Form nhập mở bên dưới, rộng hết dòng. --}}
+                <div class="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-6 lg:items-start">
+                <div class="space-y-2.5 min-w-0">{{-- Cột 1: thẻ + chọn kỳ --}}
 
                 {{-- ═══ THẺ ═══
                      Chỉ 4 số cuối: module không lưu số thẻ đầy đủ ở đâu cả. --}}
                 <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-                    <span class="font-semibold text-gray-800">{{ $row['name'] }}</span>
+                    <span class="text-[15px] font-bold text-gray-900">{{ $row['name'] }}</span>
                     @if ($row['bank'] !== null && $row['bank'] !== '')
                         <span class="text-xs text-gray-500">{{ $row['bank'] }}</span>
                     @endif
@@ -276,7 +283,7 @@
                         {{-- Nút tải lại: `onchange` chỉ chạy khi có JS, nút này
                              giúp trang dùng được không JS. --}}
                         <button type="submit"
-                                data-testid="statement-period-apply-{{ $row['id'] }}"
+                                x-show="false" data-testid="statement-period-apply-{{ $row['id'] }}"
                                 class="h-11 px-4 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-700
                                        text-sm font-semibold transition-colors">
                             Xem
@@ -288,12 +295,16 @@
                      In từ `period_bounds` (kỳ server suy ra ra), không phải
                      `period`: kỳ chưa có bản ghi nào vẫn cần biết đang xem kỳ
                      nào. --}}
-                <p class="text-xs text-gray-500 tabular-nums"
+                <p class="sr-only"
                    data-testid="statement-period-label-{{ $row['id'] }}">
                     Kỳ {{ $row['period_bounds']['start_label'] }}
                     &ndash; {{ $row['period_bounds']['end_label'] }}
                 </p>
 
+                </div>{{-- /cột 1 --}}
+
+                {{-- Cột 2 (PC): hạn trả + trạng thái thanh toán --}}
+                <div class="space-y-2.5 min-w-0">
                 {{-- ═══ HẠN THANH TOÁN ═══
                      Cả câu chữ lẫn màu đều do SERVER chốt sẵn trong `payment`
                      (`due_line` + `due_tone`), cùng một nguồn với `alert`. Blade
@@ -429,6 +440,10 @@
                          tiêu đề thẻ, phía trên ô điều khiển. --}}
                 </div>
 
+                </div>{{-- /cột 2 --}}
+
+                {{-- Cột 3 (PC): số liệu + thao tác --}}
+                <div class="space-y-2.5 min-w-0">
                 {{-- ═══ SỐ LIỆU ═══
                      Kỳ chưa nhập hiện 0 — ĐÚNG GIÁ TRỊ MẶC ĐỊNH của kỳ ảo — chứ
                      không phải "Chưa nhập"/"—". Lý do: ô trạng thái thanh toán luôn
@@ -440,9 +455,9 @@
 
                      Số đọc từ `payment` (chính là payload `paymentState()` trả về)
                      để màn này và màn Tổng quan lấy CÙNG một nguồn. --}}
-                <dl class="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 pt-1">
+                <dl class="grid grid-cols-3 gap-x-3 gap-y-2 rounded-lg bg-gray-50 px-3 py-2.5">
                     <div>
-                        <dt class="text-xs text-gray-500">Chi tiêu thực tế</dt>
+                        <dt class="text-[11px] leading-tight text-gray-500 min-h-[2em]">Chi tiêu thực tế</dt>
                         {{-- Hoàn tiền: KHÔNG nối " đ" sau `x-credit-card.money` —
                              hậu tố nằm sẵn trong component. --}}
                         <dd class="font-semibold text-gray-800 tabular-nums" data-testid="statement-spend">
@@ -451,14 +466,14 @@
                     </div>
 
                     <div>
-                        <dt class="text-xs text-gray-500">Hoàn/thưởng thực tế</dt>
+                        <dt class="text-[11px] leading-tight text-gray-500 min-h-[2em]">Hoàn/thưởng thực tế</dt>
                         <dd class="font-semibold text-gray-800 tabular-nums" data-testid="statement-reward">
                             <x-credit-card.money :value="$payment['actual_reward']" />
                         </dd>
                     </div>
 
-                    <div class="col-span-2 sm:col-span-1 sm:text-right">
-                        <dt class="text-xs text-gray-500">Còn phải trả</dt>
+                    <div class="text-right">
+                        <dt class="text-[11px] leading-tight text-gray-500 min-h-[2em]">Còn phải trả</dt>
                         {{-- `data-statement-id` để JS biết dòng này ĐÃ có sao kê hay
                              chưa (POST khi nhập, PATCH khi sửa) mà không phải giữ
                              thêm một bản sao danh sách trong state. --}}
@@ -490,7 +505,7 @@
                 @else
                     {{-- Thanh thao tác. Nút sửa mở form ngay trong dòng; nút xoá hỏi
                          lại trước khi gọi vì đây là tiền thật. --}}
-                    <div class="flex items-center gap-2 border-t border-gray-100 pt-3">
+                    <div class="flex items-center gap-2 border-t border-gray-100 pt-3 lg:justify-end">
                         <button type="button"
                                 data-testid="statement-edit-{{ $row['id'] }}"
                                 @click="openEdit({{ $row['id'] }})"
@@ -523,6 +538,11 @@
                         </button>
                     </div>
 
+                    @endif
+                </div>{{-- /cột 3 --}}
+                </div>{{-- /lưới 3 cột (PC) --}}
+
+                @if ($row['editable'])
                     {{-- Form 2 ô, mở tại chỗ trong dòng. Không dùng <form> + POST thật
                          vì Alpine đã giữ state; gửi JSON để khớp API và gắn lỗi 422
                          đúng ô. --}}
@@ -582,6 +602,30 @@
                                 </div>
                                 <p class="mt-1 text-xs text-red-600" x-show="errors.actual_reward" x-cloak
                                    x-text="errors.actual_reward"></p>
+                            </div>
+
+                            {{-- Tuỳ chọn: số "thanh toán tối thiểu" in trên sao kê ngân hàng.
+                                 Bỏ trống = chưa nhập (Tổng quan hiện "—"), không tự tính. --}}
+                            <div>
+                                <label for="statement-minimum-{{ $row['id'] }}"
+                                       class="block text-sm font-medium text-gray-700">
+                                    Thanh toán tối thiểu <span class="font-normal text-gray-400">(không bắt buộc)</span>
+                                </label>
+                                <div class="relative">
+                                    <input id="statement-minimum-{{ $row['id'] }}" name="minimum_payment"
+                                           type="text" inputmode="decimal" autocomplete="off"
+                                           value="{{ ($statement['minimum_payment'] ?? null) === null ? '' : \App\Support\CreditCard\CreditCardMoneyFormatter::input($statement['minimum_payment'], auth()->id() ?? null) }}"
+                                           :disabled="busyId === {{ $row['id'] }}"
+                                           class="mt-1 w-full h-11 px-3 {{ $ccSuffix !== '' ? 'pr-10 ' : '' }}rounded-xl border-gray-200 text-sm tabular-nums
+                                                  focus:border-emerald-500 focus:ring-emerald-500"
+                                           :class="errors.minimum_payment ? 'border-red-400' : ''"
+                                           placeholder="Theo sao kê của ngân hàng">
+                                    @if($ccSuffix !== '')
+                                    <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-gray-400">{{ $ccSuffix }}</span>
+                                    @endif
+                                </div>
+                                <p class="mt-1 text-xs text-red-600" x-show="errors.minimum_payment" x-cloak
+                                   x-text="errors.minimum_payment"></p>
                             </div>
 
                             {{-- Cố tình KHÔNG có dòng "xem trước số còn phải trả": nó sẽ là
@@ -656,7 +700,7 @@
         </div>
 
         @if (count($feeRows) > 0)
-            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 min-w-0">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-3 min-w-0">
                 <label class="relative block">
                     <span class="sr-only">Tìm thẻ tín dụng</span>
                     <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
@@ -824,8 +868,25 @@
                     </div>
                 </div>
 
-                {{-- Chi tiết cấu thành con số lũy kế: chi tiêu KỲ NÀY + mốc KỲ TRƯỚC. --}}
+                {{-- Chi tiết cấu thành con số lũy kế: chi tiêu KỲ NÀY + các kỳ đã chốt sau mốc + mốc. --}}
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    @if (! empty($fee['closed_periods']))
+                        <div class="rounded-xl bg-gray-50 px-3 py-2 min-w-0 sm:col-span-2" data-testid="fee-closed-periods-{{ $fee['id'] }}">
+                            <p class="text-[11px] text-gray-500">Các kỳ đã chốt sau mốc (đã cộng vào lũy kế)</p>
+                            <p class="text-base font-bold text-gray-800 tabular-nums">
+                                <x-credit-card.money :value="$fee['closed_spend']" />
+                            </p>
+                            <ul class="mt-0.5 space-y-0.5 text-[11px] text-gray-400 tabular-nums">
+                                @foreach ($fee['closed_periods'] as $closed)
+                                    <li>
+                                        Kỳ {{ $closed['start_label'] }} – {{ $closed['end_label'] }}:
+                                        <x-credit-card.money :value="$closed['amount']" />
+                                        ({{ $closed['source'] === 'statement' ? 'theo sao kê' : 'theo giao dịch đã nhập' }})
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
                     <div class="rounded-xl bg-gray-50 px-3 py-2 min-w-0">
                         <p class="text-[11px] text-gray-500">Chi tiêu kỳ hiện tại</p>
                         <p class="text-base font-bold text-gray-800 tabular-nums">
@@ -1078,6 +1139,10 @@
                     return {
                         actual_spend: ccMoneyParseInput(root.querySelector('[name="actual_spend"]')?.value ?? ''),
                         actual_reward: ccMoneyParseInput(root.querySelector('[name="actual_reward"]')?.value ?? ''),
+                        // Bỏ trống ⇒ null (chưa nhập), không gửi 0.
+                        minimum_payment: (root.querySelector('[name="minimum_payment"]')?.value ?? '').trim() === ''
+                            ? null
+                            : ccMoneyParseInput(root.querySelector('[name="minimum_payment"]').value),
                         // Kỳ do dropdown quyết định, form chỉ mang theo.
                         period_start: root.querySelector('[name="period_start"]')?.value ?? '',
                     };
@@ -1195,7 +1260,7 @@
                             closing.classList.remove('text-gray-400');
                         }
 
-                        for (const name of ['actual_spend', 'actual_reward']) {
+                        for (const name of ['actual_spend', 'actual_reward', 'minimum_payment']) {
                             const input = row.querySelector(`[name="${name}"]`);
 
                             if (input) input.value = '';
@@ -1636,6 +1701,7 @@
                                 this.errors = {
                                     actual_spend: this.firstOf(payload.errors.actual_spend),
                                     actual_reward: this.firstOf(payload.errors.actual_reward),
+                                    minimum_payment: this.firstOf(payload.errors.minimum_payment),
                                 };
 
                                 this.error = 'Vui lòng kiểm tra lại các ô được đánh dấu.';

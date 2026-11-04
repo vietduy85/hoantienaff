@@ -467,6 +467,8 @@ class CreditCardStatementService
             'actual_spend' => $spend,
             'actual_reward' => $reward,
             'closing_balance' => $statement === null ? '0.00' : Decimal::subtract($spend, $reward),
+            // Số in trên sao kê ngân hàng; null = chưa nhập (KHÔNG tự tính).
+            'minimum_payment' => $statement?->minimum_payment === null ? null : Decimal::money($statement->minimum_payment),
             // Lặp lại `status`/`status_label` dưới tên đầy đủ cho hợp đồng client.
             // Cùng biến `$status`, cùng một lần tính ở trên.
             'payment_status' => $status,
@@ -746,6 +748,15 @@ public function paymentReminderStartDate(?CarbonInterface $dueDate, int $days): 
                 'actual_spend' => $actualSpend,
                 'actual_reward' => $actualReward,
             ];
+
+            // Thanh toán tối thiểu: chỉ ghi khi request CÓ gửi khoá này (cập nhật từng
+            // phần). Rỗng/null ⇒ về "chưa nhập", không bao giờ tự thay bằng 0.
+            if (array_key_exists('minimum_payment', $data)) {
+                $minimum = $data['minimum_payment'];
+                $attributes['minimum_payment'] = ($minimum === null || $minimum === '')
+                    ? null
+                    : Decimal::money($minimum);
+            }
 
             if ($statement === null) {
                 $statement = new CreditCardStatement([

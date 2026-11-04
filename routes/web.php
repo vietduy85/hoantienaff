@@ -29,6 +29,7 @@ use App\Http\Controllers\CreditCard\CategoryRuleController;
 use App\Http\Controllers\CreditCard\CreditCardController;
 use App\Http\Controllers\CreditCard\CreditCardLookupController;
 use App\Http\Controllers\CreditCard\CreditCardReportController;
+use App\Http\Controllers\CreditCard\SpendingProfileController;
 use App\Http\Controllers\CreditCard\CreditCardSettingController;
 use App\Http\Controllers\CreditCard\PolicyController;
 use App\Http\Controllers\CreditCard\PolicyTemplateController;
@@ -151,6 +152,9 @@ Route::middleware('auth')->group(function () {
             ->whereNumber('report')->name('reports.update');
         Route::delete('/bao-cao/{report}', [CreditCardReportController::class, 'destroy'])
             ->whereNumber('report')->name('reports.destroy');
+        // Lưu chi tiêu theo danh mục của kỳ đang xem thành bộ có tên (dùng ở Tối ưu bộ thẻ).
+        Route::post('/bao-cao/{report}/luu-chi-tieu', [SpendingProfileController::class, 'storeFromReport'])
+            ->whereNumber('report')->name('reports.spending-profile');
         Route::get('/so-sanh', [CreditCardController::class, 'compare'])->name('compare');
         Route::get('/so-sanh/de-xuat', [CreditCardController::class, 'recommendations'])->name('compare.recommend');
         Route::get('/so-sanh/toi-uu', [CreditCardController::class, 'optimize'])->name('compare.optimize');
@@ -183,6 +187,10 @@ Route::middleware('auth')->group(function () {
         // giới hạn này không lan sang group cha — route affiliate, trang khác
         // không dùng limiter này nên không bị ảnh hưởng.
         Route::prefix('api')->name('api.')->middleware('throttle:credit-card-api')->group(function () {
+            // Dữ liệu trang Tổng quan (KPI, sắp đến hạn thanh toán, lưới thẻ) — chỉ đọc,
+            // cùng hàm dựng với trang HTML `/thetindung`.
+            Route::get('/tong-quan', [CreditCardController::class, 'overviewData'])->name('overview');
+
             // Thẻ tín dụng.
             Route::get('/the', [UserCardController::class, 'index'])->name('cards.index');
             Route::post('/the', [UserCardController::class, 'store'])->name('cards.store');
@@ -190,6 +198,16 @@ Route::middleware('auth')->group(function () {
             Route::patch('/the/{userCard}', [UserCardController::class, 'update'])->name('cards.update');
             // Đóng thẻ, KHÔNG xoá cứng (dữ liệu lịch sử phải còn).
             Route::delete('/the/{userCard}', [UserCardController::class, 'destroy'])->name('cards.destroy');
+
+            // Bộ chi tiêu theo danh mục đã lưu (tab Tối ưu bộ thẻ).
+            Route::get('/chi-tieu-da-luu', [SpendingProfileController::class, 'index'])->name('spending-profiles.index');
+            Route::post('/chi-tieu-da-luu', [SpendingProfileController::class, 'store'])->name('spending-profiles.store');
+            Route::patch('/chi-tieu-da-luu/{profile}', [SpendingProfileController::class, 'update'])
+                ->whereNumber('profile')->name('spending-profiles.update');
+            Route::delete('/chi-tieu-da-luu/{profile}', [SpendingProfileController::class, 'destroy'])
+                ->whereNumber('profile')->name('spending-profiles.destroy');
+            Route::get('/bao-cao/{report}/chi-tieu', [SpendingProfileController::class, 'fromReport'])
+                ->whereNumber('report')->name('reports.spending');
 
             // Danh mục chi tiêu (danh mục hệ thống chỉ đọc).
             Route::get('/danh-muc', [CategoryController::class, 'index'])->name('categories.index');

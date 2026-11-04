@@ -189,10 +189,12 @@ class AffiliateAddLiveTagSyncDryRunTest extends TestCase
     }
 
     // ------------------------------------------------------------------
-    // 7. duplicate (order_sn,item_id) deterministic LAST-WINS
+    // 7. duplicate (order_sn,item_id) = one line per VARIANT → summed
+    //    (API has no model_id; Shopee CSV 03/11/2026 confirms every
+    //    multi-line group's commission equals the SUM of its lines)
     // ------------------------------------------------------------------
 
-    public function test_duplicate_overlap_uses_deterministic_last_wins(): void
+    public function test_variant_lines_of_same_item_are_summed(): void
     {
         $rows = [
             $this->apiRow(['qty' => 1, 'price' => 329000, 'order_value' => 246750, 'commission' => 38009]),
@@ -204,11 +206,37 @@ class AffiliateAddLiveTagSyncDryRunTest extends TestCase
             ->assertSuccessful();
 
         $dbRows = AffiliateOrderItem::where('order_id', '261006AAA111')->get();
-        $this->assertCount(1, $dbRows, 'overlap must collapse to one row (uk order+item)');
+        $this->assertCount(1, $dbRows, 'variant lines collapse to one row (uk order+item)');
         $row = $dbRows->first();
-        $this->assertSame(2, (int) $row->quantity, 'LAST line wins — no quantity summation');
-        $this->assertEquals(493500.0, (float) $row->order_amount);
-        $this->assertEquals(76016.0, (float) $row->total_product_commission);
+        $this->assertSame(3, (int) $row->quantity);
+        $this->assertEquals(740250.0, (float) $row->order_amount);
+        $this->assertEquals(114025.0, (float) $row->total_product_commission);
+        $this->assertEquals(114025.0, (float) $row->net_commission);
+        // floor(floor(114025 × 0.9) × 50%) — same formula as ShopeeCsvParser.
+        $this->assertEquals(51311.0, (float) $row->cashback_amount);
+    }
+
+    public function test_identical_variant_lines_update_existing_row_to_summed_values(): void
+    {
+        $line = ['qty' => 2, 'price' => 232174, 'order_value' => 371478, 'commission' => 20000, 'status_code' => 'paid'];
+        // One sequence for both runs (a second fakeSequence would never be reached).
+        Http::fakeSequence()
+            ->push(['data' => [$this->apiRow($line)]], 200)
+            ->push(['data' => []], 200)
+            ->push(['data' => [$this->apiRow($line), $this->apiRow($line)]], 200)
+            ->push(['data' => []], 200);
+
+        $this->artisan('affiliate:addlivetag-sync', ['--apply' => true])->assertSuccessful();
+        $this->assertEquals(20000.0, (float) AffiliateOrderItem::where('order_id', '261006AAA111')->value('total_product_commission'));
+
+        $this->artisan('affiliate:addlivetag-sync', ['--apply' => true])->assertSuccessful();
+
+        $row = AffiliateOrderItem::where('order_id', '261006AAA111')->sole();
+        $this->assertSame(4, (int) $row->quantity);
+        $this->assertEquals(742956.0, (float) $row->order_amount);
+        $this->assertEquals(40000.0, (float) $row->total_product_commission);
+        $this->assertEquals(40000.0, (float) $row->net_commission);
+        $this->assertEquals(18000.0, (float) $row->cashback_amount);
     }
 
     // ------------------------------------------------------------------

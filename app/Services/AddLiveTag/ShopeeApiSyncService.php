@@ -64,6 +64,7 @@ class ShopeeApiSyncService
      *     user_conflict: int,
      *     sub_id_mismatch: int,
      *     overlap_groups: int,
+     *     commission_invalid: int,
      *     applied_created: int,
      *     applied_updated: int,
      *     credit: array<string, int>,
@@ -102,6 +103,7 @@ class ShopeeApiSyncService
                 'user_conflict' => 0,
                 'sub_id_mismatch' => 0,
                 'overlap_groups' => 0,
+                'commission_invalid' => 0,
                 'applied_created' => 0,
                 'applied_updated' => 0,
                 'credit' => $this->emptyCredit(),
@@ -137,6 +139,7 @@ class ShopeeApiSyncService
             'user_conflict' => 0,
             'sub_id_mismatch' => 0,
             'overlap_groups' => 0,
+            'commission_invalid' => 0,
             'applied_created' => 0,
             'applied_updated' => 0,
             'credit' => $this->emptyCredit(),
@@ -187,6 +190,10 @@ class ShopeeApiSyncService
         $result['sub_id_mismatch'] = count($plan['sub_id_mismatches']);
         $result['overlap_groups'] = (int) $plan['overlap_groups'];
 
+        // Đơn vẫn giao nhưng Shopee hủy hoa hồng, DB chưa ghi nhận (đọc snapshot trước apply).
+        $invalid = $this->importer->newlyCommissionInvalid($plan);
+        $result['commission_invalid'] = count(array_unique(array_column($invalid, 'order_id')));
+
         if ($dryRun) {
             $result['success'] = true;
             $result['sync_state'] = $result['raw_items'] > 0 ? 'success' : 'success_zero';
@@ -212,6 +219,23 @@ class ShopeeApiSyncService
         } catch (\Throwable $e) {
             Log::warning('[AddLiveTag] commission rate fill failed', ['error' => $this->maskSecrets($e->getMessage())]);
         }
+
+        // Điền mã ngành (nhận diện đơn thời trang để báo cào xu); lỗi không được làm hỏng sync.
+        try {
+            app(\App\Services\ShopeeOrderCategoryFiller::class)->fill();
+        } catch (\Throwable $e) {
+            Log::warning('[AddLiveTag] category fill failed', ['error' => $this->maskSecrets($e->getMessage())]);
+        }
+
+        // Báo admin đơn "Không hợp lệ" mới phát hiện; lỗi không được làm hỏng sync.
+        if ($invalid !== []) {
+            try {
+                app(ShopeeInvalidCommissionAlert::class)->notify($invalid);
+            } catch (\Throwable $e) {
+                Log::warning('[AddLiveTag] invalid commission alert failed', ['error' => $this->maskSecrets($e->getMessage())]);
+            }
+        }
+
         $result['success'] = true;
         $result['duration'] = round(microtime(true) - $startedAt, 2);
 
@@ -279,6 +303,7 @@ class ShopeeApiSyncService
             'plan_create' => $result['plan_create'],
             'plan_update' => $result['plan_update'],
             'plan_protected' => $result['plan_protected'],
+            'commission_invalid' => $result['commission_invalid'],
             'credit_errors' => (int) ($result['credit']['errors'] ?? 0),
             'api_duration_ms' => $result['api_duration_ms'],
             'duration' => $result['duration'],

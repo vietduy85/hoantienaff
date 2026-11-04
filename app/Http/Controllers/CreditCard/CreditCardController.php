@@ -6,26 +6,26 @@ use App\Http\Controllers\Controller;
 use App\Models\CreditCard\Category;
 use App\Models\CreditCard\CategoryCombo;
 use App\Models\CreditCard\PolicyTemplate;
+use App\Models\CreditCard\Report;
+use App\Models\CreditCard\SpendingProfile;
 use App\Models\CreditCard\SpendQualificationTemplate;
 use App\Models\CreditCard\UserCard;
 use App\Services\CreditCard\BankService;
 use App\Services\CreditCard\CardRecommendationService;
 use App\Services\CreditCard\CategoryService;
 use App\Services\CreditCard\CreditCardCardSortService;
-use App\Services\CreditCard\CreditCardOverviewService;
-use App\Services\CreditCard\CreditCardStatementService;
+use App\Services\CreditCard\CreditCardOverviewPageService;
+use App\Services\CreditCard\CreditCardReportService;
 use App\Services\CreditCard\CreditCardUserSettingService;
 use App\Services\CreditCard\Optimizer\OptimizationCriterion;
 use App\Services\CreditCard\Optimizer\OptimizerScope;
 use App\Services\CreditCard\Optimizer\PortfolioOptimizerService;
+use App\Services\CreditCard\SpendingProfileService;
 use App\Services\CreditCard\SpendQualificationService;
-use App\Services\CreditCard\StatementPeriodService;
 use App\Support\CreditCard\CategoryIcon;
-use App\Support\CreditCard\Decimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -43,15 +43,12 @@ use Illuminate\View\View;
 class CreditCardController extends Controller
 {
     public function __construct(
-        private readonly StatementPeriodService $periods,
         private readonly BankService $banks,
-        private readonly CreditCardOverviewService $overview,
         private readonly CategoryService $categories,
         private readonly CreditCardCardSortService $sort,
-        private readonly CreditCardStatementService $statements,
-        private readonly CreditCardUserSettingService $settings,
         private readonly CardRecommendationService $recommendations,
         private readonly PortfolioOptimizerService $optimizer,
+        private readonly CreditCardOverviewPageService $overviewPage,
     ) {}
 
     /**
@@ -62,9 +59,9 @@ class CreditCardController extends Controller
      * đây (§8/§9). Danh sách thẻ vẫn render sẵn để mở form được tức thì trên
      * mạng yếu, đúng ưu tiên mobile.
      *
-     * Trang này KHÔNG có nút "+ Thêm thẻ" (chỉ nằm ở Quản lý thẻ) nhưng CÓ
-     * "+ Nhập giao dịch" — nên cần danh sách thẻ dùng được + danh mục giao dịch
-     * được chọn. Cả hai đã lọc ở tầng truy vấn theo `auth()->id()`.
+     * Việc THÊM thẻ vẫn chỉ nằm ở Quản lý thẻ: nút "Thêm thẻ" ở đầu trang chỉ là
+     * link sang đó. Trang CÓ "+ Nhập giao dịch" — nên cần danh sách thẻ dùng được +
+     * danh mục giao dịch được chọn. Cả hai đã lọc ở tầng truy vấn theo `auth()->id()`.
      *
      * Trang KHÔNG hiện "Nhắc chi tiêu": ngày nhắc là metadata phụ (`spending_deadline_day`)
      * chỉ để nhở, còn kỳ sao kê do `statement_day` quyết định — hiện nó gây hiểu nhầm
@@ -75,42 +72,31 @@ class CreditCardController extends Controller
         $userId = (int) auth()->id();
         $today = CarbonImmutable::now();
 
-        $cards = UserCard::query()
-            ->ownedBy($userId)
-            // Phase 1B: `bank` là FK trực tiếp trên `credit_card_user_cards`.
-            // Trước đây là `product.bank` (đi qua catalog sản phẩm thẻ).
-            ->with(['bank', 'currentPolicy'])
-            ->ordered()
-            ->get();
-
-        // Một lượt đọc cho cả 4 chỉ số lẫn số liệu từng thẻ.
-        $overview = $this->overview->forPage($userId);
-        $cardMetrics = $overview['cards'];
-
-        // Thứ tự do `CreditCardCardSortService` quyết định (service DUY NHẤT, dùng
-        // chung cho cả ba màn) — nhưng các chỉ số vẫn khoá theo `user_card_id`, nên
-        // đổi thứ tự KHÔNG ghép số của thẻ này vào thẻ khác.
-        $sortMode = $this->sort->normalizeMode(
-            $request->query('sort') ?? $request->cookie('credit-card-overview-sort')
+        // MỘT lượt dựng dữ liệu cho cả trang: 4 chỉ số, "Sắp đến hạn thanh toán",
+        // lưới thẻ. Cùng hàm với API `credit-cards.api.overview` nên HTML và JSON
+        // không thể lệch nhau. Thứ tự thẻ do `CreditCardCardSortService` quyết định
+        // (service DUY NHẤT, dùng chung cho cả ba màn); số liệu khoá theo id thẻ.
+        $page = $this->overviewPage->forUser(
+            $userId,
+            $request->query('sort') ?? $request->cookie('credit-card-overview-sort'),
+            $today,
         );
-        $userCreditCards = $this->sort->sort($sortMode, $cards, $today);
 
-        // Số ngày nhắc là thiết lập CHUNG của user — đọc MỘT LẦN rồi truyền vào
-        // từng thẻ. Đọc trong vòng lặp sẽ thành N+1 truy vấn ở trang có nhiều thẻ,
-        // và Tổng quan/Sao kê sẽ dễ rơi vào hai con số khác nhau.
-        $reminderDays = $this->settings->reminderDaysFor($userId);
+        $userCreditCards = $page['cards'];
 
-        // Nạp sẵn kỳ + sao kê của mọi thẻ (2 query) thay vì 2 query/thẻ.
-        $viewData = \App\Services\CreditCard\StatementReadCache::using($cards, fn (): array => [
+        return view('credit-card.index', [
             'userCreditCards' => $userCreditCards,
-            'sortMode' => $sortMode,
+            'sortMode' => $page['sort_mode'],
             'sortModes' => CreditCardCardSortService::modes(),
             'sortAction' => route('credit-cards.index'),
             'sortStorageKey' => 'credit-card-overview-sort',
-            'summary' => $overview['summary'],
+            'summary' => $page['summary'],
             // Số liệu từng thẻ: chi tiêu kỳ hiện tại, tiến độ theo `desired_spend`,
             // cashback engine đã ghi và quota hoàn tiền còn lại. Khoá theo id thẻ.
-            'cardMetrics' => $cardMetrics,
+            'cardMetrics' => $page['card_metrics'],
+            // Dữ liệu trình bày của trang (bản thật của object `DATA` trong thiết kế).
+            'overviewData' => $page['data'],
+            'overviewApiUrl' => route('credit-cards.api.overview'),
             // Chỉ thẻ CÒN NHẬN GIAO DỊCH mới hiện trong ô chọn thẻ của form
             // nhập giao dịch. Thẻ đã đóng vẫn hiện ở danh sách để xem lịch sử.
             'transactionCards' => $userCreditCards->filter(fn (UserCard $card): bool => $card->isUsable())->values(),
@@ -124,210 +110,34 @@ class CreditCardController extends Controller
                 ])
                 ->values()
                 ->all(),
-            // KHÔNG truyền `currentPeriod` xuống view nữa. Nó từng là
-            // `current_periods->first()` — tức kỳ của THẺ ĐẦU TIÊN — và ô "Tổng
-            // chi tiêu" in khoảng ngày của nó, khiến người dùng tưởng cả tổng
-            // theo kỳ đó. Mỗi thẻ một `statement_day` nên mỗi thẻ một kỳ; ô tổng
-            // giờ ghi rõ "Theo kỳ sao kê hiện tại của từng thẻ" thay vì bịa một
-            // khoảng ngày chung. Số liệu tổng vẫn cộng đúng kỳ hiện tại của từng
-            // thẻ, xem `CreditCardOverviewService`.
-            // Ranh giới kỳ hiện tại cho Ô NGÀY: chặn chọn ngoài kỳ ngay trên máy,
-            // server còn chặn lại ở `StoreTransactionRequest`.
-            'periodBounds' => $this->periodBounds($userCreditCards, $today),
-            // Thời gian chi tiêu của KỲ HIỆN TẠI từng thẻ (khoảng ngày, số ngày còn
-            // lại, số tiền còn cần chi) — tính SẴN ở server bằng đúng
-            // `StatementPeriodService`, KHÔNG viết công thức kỳ trong Blade/JS.
-            'spendingTime' => $this->spendingTime($userCreditCards, $cardMetrics, $today),
-            // Sao kê KỲ ĐÃ KẾT THÚC GẦN NHẤT của từng thẻ, khoá theo
-            // `user_card_id`. CHỈ ĐỌC: không cộng vào `summary`/`cardMetrics`, nên
-            // bỏ khối "Sao kê" ở view thì các chỉ số trên không đổi.
-            'latestStatements' => $this->latestStatements($userCreditCards, $today, $reminderDays),
+            // Ranh giới kỳ hiện tại cho Ô NGÀY (chỉ hiển thị, không chặn ngày).
+            'periodBounds' => $page['period_bounds'],
+            // Thời gian chi tiêu của KỲ HIỆN TẠI từng thẻ — tính SẴN ở server bằng
+            // đúng `StatementPeriodService`, KHÔNG viết công thức kỳ trong Blade/JS.
+            'spendingTime' => $page['spending_time'],
+            // Sao kê KỲ ĐÃ KẾT THÚC GẦN NHẤT của từng thẻ. CHỈ ĐỌC: không cộng vào
+            // `summary`/`cardMetrics`.
+            'latestStatements' => $page['latest_statements'],
             'today' => $today->toDateString(),
         ]);
-
-        return view('credit-card.index', $viewData);
     }
 
     /**
-     * Sao kê kỳ đã kết thúc gần nhất của từng thẻ, đã định dạng sẵn cho view.
+     * GET /thetindung/api/tong-quan — dữ liệu trang Tổng quan dạng JSON.
      *
-     * Dùng `latestCompletedBundleFor()` — chỉ đọc, KHÔNG tạo bản ghi kỳ, nên
-     * thẻ chưa có kỳ nào vẫn ra khối "chưa nhập" thay vì làm sinh thêm dữ liệu
-     * chỉ vì người dùng mở trang Tổng quan.
-     *
-     * @param  Collection<int, UserCard>  $cards
-     * @return array<int, array<string, mixed>>
+     * Đúng mảng `overviewData` mà trang HTML render (xem
+     * {@see CreditCardOverviewPageService}). Trang gọi lại endpoint này sau khi
+     * lưu giao dịch hoặc đánh dấu đã trả để cập nhật số mà không tải lại trang.
+     * CHỈ ĐỌC, scope theo `auth()->id()`.
      */
-    private function latestStatements(Collection $cards, CarbonImmutable $today, int $reminderDays): array
+    public function overviewData(Request $request): JsonResponse
     {
-        $out = [];
+        $page = $this->overviewPage->forUser(
+            (int) auth()->id(),
+            $request->query('sort') ?? $request->cookie('credit-card-overview-sort'),
+        );
 
-        foreach ($cards as $card) {
-            $bundle = $this->statements->latestCompletedBundleFor($card, $today, $reminderDays);
-
-            $statement = $bundle['statement'];
-
-            $out[(int) $card->id] = [
-                // Kỳ vẫn in được dù chưa có sao kê, để người dùng biết "kỳ vừa
-                // kết thúc" là kỳ nào.
-                'start_label' => $bundle['start']->format('d/m/Y'),
-                'end_label' => $bundle['end']->format('d/m/Y'),
-                'due_date' => $bundle['due_date']?->toDateString(),
-                'due_label' => $bundle['due_date']?->format('d/m/Y'),
-                // Số tiền KHÔNG còn ở đây: `payment` bên dưới đã mang cả ba số và
-                // vẫn đúng cho kỳ chưa có dòng (0/0/0). Trước đây các khoá này trả
-                // `null` khi chưa nhập, và view phải ẩn cả khối sao kê — tức mất
-                // luôn hạn trả và trạng thái thanh toán, đúng hai thứ người dùng cần
-                // nhất lúc đó.
-                'has_statement' => $statement !== null,
-                // Trạng thái thanh toán + nhắc, resolve bằng ĐÚNG bộ của màn Sao kê
-                // (`CreditCardStatementService::paymentState()`). Tổng quan không
-                // tự so sánh ngày — nếu tự tính thì sẽ có hai nơi quyết "đến hạn"
-                // và chúng sẽ trôi khỏi nhau.
-                //
-                // Lấy hạn của kỳ ĐÃ KẾT THÚC GẦN NHẤT (`$bundle['due_date']`),
-                // không phải kỳ hiện tại: cảnh báo phải nói về hóa đơn người dùng
-                // đang thấy ở khối này.
-                'payment' => $bundle['payment'],
-            ];
-        }
-
-        return $out;
-    }
-
-    /**
-     * Ranh giới kỳ sao kê hiện tại của từng thẻ, khoá theo `user_card_id`.
-     *
-     * `currentBoundaries()` CHỈ TÍNH TOÁN theo `statement_day`, không truy vấn và
-     * không tạo bản ghi — nên thẻ chưa có kỳ nào trong DB vẫn có ranh giới đúng,
-     * và mở trang không sinh ra kỳ sao kê nào.
-     *
-     * @param  Collection<int, UserCard>  $cards
-     * @return array<int, array{start: string, end: string}>
-     */
-    private function periodBounds(Collection $cards, CarbonImmutable $today): array
-    {
-        $bounds = [];
-
-        foreach ($cards as $card) {
-            [$start, $end] = $this->periods->currentBoundaries($card, $today);
-
-            $bounds[(int) $card->id] = [
-                'start' => $start->toDateString(),
-                'end' => $end->toDateString(),
-            ];
-        }
-
-        return $bounds;
-    }
-
-    /**
-     * Thông tin THỜI GIAN CHI TIÊU của kỳ sao kê hiện tại, khoá theo `user_card_id`.
-     *
-     * ---------------------------------------------------------------------------
-     * NGUỒN NGÀY — KHÔNG CÓ CÔNG THỨC KỲ NÀO Ở ĐÂY
-     * ---------------------------------------------------------------------------
-     *   - Ngày BẮT ĐẦU  = đầu kỳ sao kê hiện tại, lấy từ
-     *     {@see StatementPeriodService::currentBoundaries()} — CÙNG nguồn với ô
-     *     ngày và số liệu `CreditCardOverviewService`, nên ngày và số không thể lệch.
-     *   - Ngày KẾT THÚC = hạn chót chi tiêu của thẻ nếu có
-     *     ({@see UserCard::spendingDeadlineFor()}, tự kẹp ngày cuối tháng), ngược
-     *     lại là ngày cuối kỳ sao kê.
-     *
-     * Chỉ TÍNH TOÁN: `currentBoundaries()` không truy vấn và không tạo kỳ, nên mở
-     * trang Tổng quan không bao giờ sinh bản ghi kỳ sao kê hay giao dịch.
-     *
-     * ---------------------------------------------------------------------------
-     * SỐ NGÀY — THEO NGÀY LỊCH, KHÔNG ÂM
-     * ---------------------------------------------------------------------------
-     * Hôm nay đặt về `startOfDay()` nên đếm theo ngày trọn vẹn (không phụ thuộc giờ).
-     * Quá hạn ⇒ `0`; đúng ngày hạn ⇒ `0` nhưng đánh dấu `due_today` để giao diện nói
-     * "Hạn chót hôm nay" thay vì "Đã hết hạn" quá sớm. Số ngày không bao giờ âm.
-     *
-     * ---------------------------------------------------------------------------
-     * SỐ TIỀN CÒN CẦN CHI — VND GỐC, KHÔNG DÙNG SỐ ĐÃ FLOOR
-     * ---------------------------------------------------------------------------
-     * `remaining_to_target = max(0, desired_spend - spent)` trên CHUỖI tiền VND thô
-     * (`Decimal`), dùng đúng `spent` mà `CreditCardOverviewService` đã tính cho kỳ
-     * hiện tại. KHÔNG lấy từ số hiển thị (đơn vị nghìn có thể đã floor), KHÔNG lấy
-     * hạn mức tín dụng, KHÔNG lấy cashback/quota. Thẻ chưa đặt mục tiêu ⇒
-     * `has_goal = false` và `remaining_to_target = 0.00`.
-     *
-     * @param  Collection<int, UserCard>  $cards
-     * @param  array<int, array<string, mixed>>  $cardMetrics
-     * @return array<int, array{
-     *     range_label: string,
-     *     days_label: string,
-     *     is_overdue: bool,
-     *     days_left: int,
-     *     has_goal: bool,
-     *     amount_state: string,
-     *     remaining_to_target: string
-     * }>
-     */
-    private function spendingTime(Collection $cards, array $cardMetrics, CarbonImmutable $today): array
-    {
-        $out = [];
-        $todayDay = $today->startOfDay();
-
-        foreach ($cards as $card) {
-            [$start, $end] = $this->periods->currentBoundaries($card, $today);
-
-            // Hạn chót chi tiêu nếu thẻ cấu hình; không có thì lấy ngày cuối kỳ.
-            // `spendingDeadlineFor()` là nguồn clamp ngày cuối tháng DUY NHẤT của
-            // thẻ (min với số ngày của tháng), không tạo ngày tràn sang tháng sau.
-            $deadline = CarbonImmutable::instance($card->spendingDeadlineFor($end) ?? $end)->startOfDay();
-
-            $isOverdue = $todayDay->greaterThan($deadline);
-            $isDueToday = $todayDay->equalTo($deadline);
-            $daysLeft = ($isOverdue || $isDueToday) ? 0 : (int) $todayDay->diffInDays($deadline);
-
-            if ($isOverdue) {
-                $daysLabel = 'Đã hết hạn chi tiêu';
-            } elseif ($isDueToday) {
-                $daysLabel = 'Hạn chót hôm nay';
-            } else {
-                $daysLabel = 'Còn '.$daysLeft.' ngày';
-            }
-
-            $metrics = $cardMetrics[(int) $card->id] ?? null;
-            $hasGoal = (bool) ($metrics['has_goal'] ?? false);
-
-            $remaining = '0.00';
-
-            if ($hasGoal) {
-                $remaining = Decimal::clampZero(Decimal::subtract(
-                    Decimal::money($metrics['desired_spend'] ?? '0'),
-                    Decimal::money($metrics['spent'] ?? '0'),
-                ));
-            }
-
-            // Trạng thái cho chuỗi bên phải — Blade chỉ chọn câu chữ, số vẫn đi qua
-            // `x-credit-card.money` để tôn trọng Money Unit của user.
-            if (! $hasGoal) {
-                $amountState = 'no_goal';
-            } elseif (! Decimal::isPositive($remaining)) {
-                $amountState = 'met';
-            } elseif ($isOverdue) {
-                // Đã quá hạn mà chưa đạt: nói "còn thiếu" (sự thật) — KHÔNG mời chi
-                // tiếp trong kỳ đã khép lại.
-                $amountState = 'short';
-            } else {
-                $amountState = 'need';
-            }
-
-            $out[(int) $card->id] = [
-                'range_label' => $start->format('d/m').' – '.$deadline->format('d/m'),
-                'days_label' => $daysLabel,
-                'is_overdue' => $isOverdue,
-                'days_left' => $daysLeft,
-                'has_goal' => $hasGoal,
-                'amount_state' => $amountState,
-                'remaining_to_target' => $remaining,
-            ];
-        }
-
-        return $out;
+        return response()->json(['data' => $page['data']]);
     }
 
     /**
@@ -426,8 +236,11 @@ class CreditCardController extends Controller
     }
 
     /** /thetindung/so-sanh — "Lựa chọn thẻ": gợi ý thẻ theo nhu cầu chi tiêu. */
-    public function compare(): View
-    {
+    public function compare(
+        Request $request,
+        SpendingProfileService $profiles,
+        CreditCardReportService $reports,
+    ): View {
         $userId = (int) auth()->id();
 
         return view('credit-card.compare', [
@@ -443,6 +256,26 @@ class CreditCardController extends Controller
                 ])
                 ->values()
                 ->all(),
+            // Tab Tối ưu: bộ chi tiêu đã lưu + báo cáo theo danh mục để tải số khỏi nhập tay.
+            'spendingProfiles' => $profiles->forUser($userId)
+                ->map(fn (SpendingProfile $p): array => $profiles->toArray($p))
+                ->values()
+                ->all(),
+            'categoryReports' => Report::query()
+                ->ownedBy($userId)
+                ->where('type', Report::TYPE_BY_CATEGORY)
+                ->with('cards')
+                ->orderByDesc('updated_at')
+                ->get()
+                ->map(fn (Report $r): array => [
+                    'id' => (int) $r->id,
+                    'name' => (string) $r->name,
+                    'periods' => $reports->periodOptions($r->cards),
+                ])
+                ->values()
+                ->all(),
+            'initialTab' => $request->query('tab') === 'optimize' ? 'optimize' : 'need',
+            'initialProfileId' => (int) $request->query('profile', 0),
         ]);
     }
 

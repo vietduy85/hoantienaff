@@ -15,11 +15,11 @@ use Illuminate\Support\Collection;
  * ---------------------------------------------------------------------------
  * QUY TẮC NHẬN DIỆN
  * ---------------------------------------------------------------------------
- * Quy tắc nghiệp vụ hiện có: đơn thời trang Shopee được áp dụng tỷ lệ hoa
- * hồng Shopee 7% (khác tỷ lệ hoa hồng thường ~2,5% và KHÁC tỷ lệ cashback của
- * hệ thống). Giá trị này được lưu sẵn ở cột
- * `affiliate_order_items.shopee_commission_rate`. Vì vậy điều kiện nhận diện:
- *   platform = 'Shopee' AND shopee_commission_rate = 7.00.
+ * Từ 02/11/2026: nhận diện theo NGÀNH GỐC của sản phẩm
+ * (`shopee_root_cat_id` ∈ ProductDataService::FASHION_ROOT_CAT_IDS), do
+ * ShopeeOrderCategoryFiller điền sau mỗi lần đồng bộ Shopee. Quy tắc cũ
+ * "HH Sàn = 7%" sai với Thể thao & du lịch (cũng 7%) nên chỉ còn dùng tạm cho
+ * dòng chưa có mã ngành.
  *
  * Đếm theo ĐƠN HÀNG (DISTINCT order_id) để một đơn gồm nhiều dòng sản phẩm
  * thời trang vẫn chỉ tính là 1 đơn.
@@ -74,7 +74,13 @@ class ShopeeFashionAlertService
         return AffiliateOrderItem::query()
             ->where('platform', 'Shopee')
             ->where('user_id', $user->id)
-            ->where('shopee_commission_rate', self::FASHION_COMMISSION_RATE)
+            ->where(function (Builder $q) {
+                // Ngành gốc thời trang (mã ngành từ Product Data API). Dòng chưa có mã ngành (vừa đồng bộ,
+                // chưa kịp tra) tạm dùng quy tắc cũ HH Sàn 7% cho tới khi được điền.
+                $q->whereIn('shopee_root_cat_id', ProductDataService::FASHION_ROOT_CAT_IDS)
+                    ->orWhere(fn (Builder $w) => $w->whereNull('shopee_root_cat_id')
+                        ->where('shopee_commission_rate', self::FASHION_COMMISSION_RATE));
+            })
             ->whereNotNull('order_id')
             ->where('order_amount', '>', self::MIN_ORDER_AMOUNT)
             ->where('ordered_at', '>=', self::WINDOW_START);

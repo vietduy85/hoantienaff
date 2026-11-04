@@ -285,10 +285,10 @@ class OverviewSummaryTest extends TestCase
         $this->assertStringNotContainsString('Chốt 05/10', $tiles);
         $this->assertStringNotContainsString('Đến hạn', $tiles);
 
-        // Tiêu đề giữ nguyên, không đổi thành "Tổng chi tiêu hiện tại".
-        $this->assertStringContainsString('💸 Tổng chi tiêu', $html);
+        // Tiêu đề theo bản thiết kế ("Chi tiêu kỳ này"), không phải "Tổng chi tiêu hiện tại".
+        $this->assertStringContainsString('Chi tiêu kỳ này', $html);
         $this->assertStringNotContainsString('Tổng chi tiêu hiện tại', $html);
-        $this->assertStringContainsString('🎁 Cashback dự kiến', $html);
+        $this->assertStringContainsString('Cashback dự kiến', $html);
     }
 
     #[Test]
@@ -334,7 +334,8 @@ class OverviewSummaryTest extends TestCase
         foreach (['stat-total-cards', 'stat-total-limit', 'stat-total-spend', 'stat-expected-cashback'] as $testId) {
             $markup = $this->markupOfTestId($html, $testId);
 
-            $this->assertStringContainsString('cc-stat-amount', $markup);
+            // Ô KPI của bản thiết kế: `.kpi-value` (white-space: nowrap, cỡ chữ clamp).
+            $this->assertStringContainsString('kpi-value', $markup);
 
             // KHÔNG được cắt chữ để "giấu" phần thừa: số bị cắt dở thì đọc sai
             // hậu tố, tệ hơn cả khi số nhỏ đi một chút.

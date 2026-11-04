@@ -1,0 +1,857 @@
+    @once
+        @include('credit-card.partials.money-js')
+        @include('credit-card.partials.search-js')
+
+        <script>
+            /**
+             * Trạng thái form trống cho ô nhập giao dịch.
+             *
+             * PHẢI là hàm đứng riêng: `x-data="creditCardOverview({...})"` gọi nó
+             * như hàm trần, lúc đó `this` chưa phải component nên không thể dùng
+             * `this.blankForm()`.
+             *
+             * `transaction_date` mặc định HÔM NAY (server đưa xuống qua
+             * `state.today`) — trong kỳ sao kê hiện tại theo `statement_day`.
+             */
+            function ccBlankTransactionForm(today) {
+                return {
+                    transaction_date: today ?? '',
+                    amount: '',
+                    user_card_id: '',
+                    category_id: '',
+                    note: '',
+                };
+            }
+
+            /**
+             * Khoá lưu lựa chọn hiển thị của Tổng quan.
+             *
+             * Chỉ là TÙY CHỌN HIỂN THỊ: bỏ tick chỉ ẩn phần tương ứng trên mọi thẻ,
+             * không đổi dữ liệu, không gọi API, không reload trang. Vì vậy để trong
+             * `localStorage` là đủ — không cần cột DB, migration hay endpoint.
+             */
+            const ccDisplayStorageKey = 'cc-display-v3';
+
+            /** Số thẻ hiện trước khi bấm "Xem thêm". */
+            const ccCardPageSize = 9;
+
+            /**
+             * 7 tùy chọn độc lập của thiết kế v3; MẶC ĐỊNH bật hết.
+             *
+             * Danh sách khoá đóng ở đây để khi đọc từ `localStorage` không tin
+             * bừa thuộc tính lạ trong JSON — nếu không, một giá trị rác sẽ tạo ra
+             * tên thuộc tính mà markup không dùng đến.
+             *
+             * Thêm khoá mới chỉ cần thêm ở đây và thêm một checkbox + một khối
+             * `x-show="showSection(...)"`: markup cũ đã lưu không có khoá mới thì
+             * `ccReadStoredDisplay()` bỏ qua nó, và khoá mới giữ nguyên mặc định
+             * bật — không phá vỡ lựa chọn của người dùng đang dùng trang.
+             */
+            function ccDefaultDisplay() {
+                return { spent: true, cb: true, quota: true, policy: true, stmt: true, time: true, tip: true };
+            }
+
+            /**
+             * Đọc lựa chọn đã lưu, chỉ nhận đúng 7 khoá boolean ở trên.
+             *
+             * Trả `null` khi chưa lưu, JSON hỏng, hoặc không còn khoá nào hợp lệ —
+             * khi đó dùng mặc định bật hết. Mọi lỗi bị nuốt: `localStorage` có thể
+             * bị chặn (chế độ riêng tư, quota đầy) và đó không phải lý do để hỏng
+             * cả trang.
+             */
+            function ccReadStoredDisplay() {
+                try {
+                    const raw = window.localStorage.getItem(ccDisplayStorageKey);
+
+                    if (!raw) return null;
+
+                    const parsed = JSON.parse(raw);
+
+                    if (!parsed || typeof parsed !== 'object') return null;
+
+                    const defaults = ccDefaultDisplay();
+                    const restored = {};
+
+                    for (const key of Object.keys(defaults)) {
+                        if (typeof parsed[key] === 'boolean') {
+                            restored[key] = parsed[key];
+                        }
+                    }
+
+                    return Object.keys(restored).length > 0 ? restored : null;
+                } catch (e) {
+                    return null;
+                }
+            }
+
+            /**
+             * Tổng quan + nhập giao dịch.
+             *
+             * Controller KHÔNG orchestration gì ở đây: mọi quyết định nghiệp vụ
+             * (chọn thẻ, gắn kỳ sao kê, tìm policy → tier → rule, tính cashback,
+             * quota) nằm ở server. Form chỉ gửi field và đọc lại số liệu đã được
+             * engine tính sẵn — ở đây KHÔNG có công thức cashback nào.
+             */
+            function creditCardOverview(state) {
+                return {
+                    summary: { ...(state.summary ?? {}) },
+                    cards: state.cards ?? [],
+                    card_metrics: state.card_metrics ?? {},
+                    categories: state.categories ?? [],
+                    today: state.today ?? '',
+                    store_url: state.store_url ?? '',
+                    summary_url: state.summary_url ?? '',
+
+                    display: ccDefaultDisplay(),
+
+                    // Dữ liệu trình bày của trang (bản thật của `DATA` trong thiết kế),
+                    // dựng bởi `CreditCardOverviewPageService`. Server render sẵn từ
+                    // đúng mảng này; sau khi lưu giao dịch / đánh dấu đã trả thì gọi
+                    // lại `overview_url` và thay cả khối.
+                    ov: state.overview ?? { summary: {}, due: { count: 0, items: [] }, tab_counts: {}, cards: [] },
+                    overview_url: state.overview_url ?? '',
+
+                    // Ô tìm kiếm thẻ ở Tổng quan. Lọc CLIENT-SIDE trên danh sách
+                    // server đã sắp: rỗng ⇒ hiện tất cả, gõ ⇒ khớp tên HOẶC ngân
+                    // hàng (bỏ dấu, không phân biệt hoa/thường). Không đổi thứ tự,
+                    // không đổi số tổng hợp, không gọi mạng.
+                    cardQuery: '',
+
+                    // Tab lọc + "Xem thêm": chỉ ẩn/hiện thẻ đã render, không gọi mạng.
+                    cardTab: 'all',
+                    cardLimit: ccCardPageSize,
+                    // Mobile: hàng "Hiển thị" mở sẵn như bản thiết kế; ô tìm kiếm mở
+                    // bằng nút kính lúp. PC luôn hiện cả hai (CSS).
+                    displayOpen: true,
+                    searchOpen: false,
+
+                    // "Đánh dấu đã trả" ở khối Sắp đến hạn thanh toán.
+                    dueBusy: null,
+                    dueError: '',
+
+                    /**
+                     * Khôi phục lựa chọn hiển thị đã lưu. `init()` là hook đặc biệt của
+                     * Alpine, chạy một lần khi component khởi tạo.
+                     */
+                    init() {
+                        const stored = ccReadStoredDisplay();
+
+                        if (stored) {
+                            this.display = { ...this.display, ...stored };
+                        }
+                    },
+
+                    /** Section có đang được hiển thị không (mặc định: có). */
+                    showSection(key) {
+                        return this.display?.[key] !== false;
+                    },
+
+                    /** Ghi lựa chọn hiển thị để sống sót qua việc chuyển trang. */
+                    persistDisplay() {
+                        try {
+                            window.localStorage.setItem(ccDisplayStorageKey, JSON.stringify(this.display));
+                        } catch (e) {
+                            // Không lưu được thì chỉ mất lựa chọn sau khi tải lại
+                            // trang, vẫn tốt hơn là báo lỗi.
+                        }
+                    },
+
+                    /**
+                     * Dòng thẻ có khớp từ khoá tìm kiếm không.
+                     *
+                     * Đọc chuỗi tìm kiếm đã CHUẨN HOÁ sẵn ở `data-card-search`
+                     * (server in tên + ngân hàng), nên chỉ một phép `includes` —
+                     * không tự nối lại tên thẻ trong JS để khỏi lệch với HTML.
+                     * Từ khoá rỗng ⇒ luôn khớp (hiện tất cả như trước).
+                     */
+                    cardMatches(el) {
+                        const data = el?.dataset ?? {};
+
+                        if (!this.passesCardFilters(data.cardSearch, data.status, data.dueSoon === '1', data.short === '1')) {
+                            return false;
+                        }
+
+                        // "Xem thêm": chỉ hiện `cardLimit` thẻ đầu tiên đang khớp.
+                        return this.filteredCardIds.indexOf(Number(data.cardId)) < this.cardLimit;
+                    },
+
+                    /** Bộ lọc chung cho từ khoá + tab (dùng cho cả DOM lẫn `ov.cards`). */
+                    passesCardFilters(search, status, dueSoon, short) {
+                        if (this.cardTab === 'active' && status !== 'active') return false;
+                        if (this.cardTab === 'due' && !dueSoon) return false;
+                        if (this.cardTab === 'expired' && !short) return false;
+
+                        const keyword = ccNormalizeSearch(this.cardQuery);
+
+                        return keyword === '' || ccNormalizeSearch(search).includes(keyword);
+                    },
+
+                    /** Id các thẻ khớp bộ lọc, đúng thứ tự server đã sắp. */
+                    get filteredCardIds() {
+                        return (this.ov.cards ?? [])
+                            .filter((card) => this.passesCardFilters(card.search, card.status, card.due_soon, card.short))
+                            .map((card) => card.id);
+                    },
+
+                    /** Số thẻ khớp nhưng đang bị ẩn sau "Xem thêm". */
+                    get hiddenCardCount() {
+                        return Math.max(0, this.filteredCardIds.length - this.cardLimit);
+                    },
+
+                    setCardTab(tab) {
+                        this.cardTab = tab;
+                        this.cardLimit = ccCardPageSize;
+                    },
+
+                    /** Số ô "Hiển thị" đang bật (nút "Hiển thị · n/6" trên mobile). */
+                    shownCount() {
+                        return this.displayKeys().filter((key) => this.showSection(key)).length;
+                    },
+
+                    /** Các khoá đang có ô tick trên trang (ô điều kiện đặc biệt có thể vắng). */
+                    displayKeys() {
+                        const el = document.getElementById('display-opts');
+
+                        return (el?.dataset?.optionKeys ?? '').split(',').filter(Boolean);
+                    },
+
+                    showAllSections() {
+                        this.display = ccDefaultDisplay();
+                        this.persistDisplay();
+                    },
+
+                    /** Nút ✕ trên khối "Nên làm": tắt lựa chọn "Gợi ý hành động" (như thiết kế v3). */
+                    hideTips() {
+                        this.display = { ...this.display, tip: false };
+                        this.persistDisplay();
+                    },
+
+                    /** % đã chi so với mục tiêu cá nhân (làm tròn như thiết kế); 0 khi chưa đặt. */
+                    cardPct(id) {
+                        const target = Number(this.cardValue(id, 'target'));
+                        const spent = Number(this.cardValue(id, 'spend.spent'));
+
+                        return target > 0 ? Math.round(spent / target * 100) : 0;
+                    },
+
+                    /** "Thiếu 5,75tr" / "✓ Đã đạt" — cùng định dạng gọn với Fmt::compact. */
+                    cardGoalLabel(id) {
+                        const short = Number(this.cardValue(id, 'target')) - Number(this.cardValue(id, 'spend.spent'));
+                        if (! (short > 0)) return '✓ Đã đạt';
+                        const fmt = (n, d) => n.toLocaleString('vi-VN', { minimumFractionDigits: 0, maximumFractionDigits: d });
+                        if (short < 1000) return 'Thiếu ' + fmt(Math.round(short), 0) + 'đ';
+                        if (short < 1e6) return 'Thiếu ' + fmt(Math.round(short / 1000), 0) + 'K';
+                        return 'Thiếu ' + fmt(Math.floor(short / 1e4 + 0.5) / 100, 2) + 'tr';
+                    },
+
+                    /** Thẻ trong `ov.cards` theo id. */
+                    cardById(id) {
+                        return (this.ov.cards ?? []).find((card) => card.id === Number(id)) ?? null;
+                    },
+
+                    /** Đọc một giá trị theo đường dẫn chấm, ví dụ `spend.spent`, `quotas.0.used`. */
+                    cardValue(id, path) {
+                        return String(path).split('.').reduce(
+                            (value, key) => (value == null ? null : value[key]),
+                            this.cardById(id),
+                        ) ?? null;
+                    },
+
+                    /** Lớp màu của thanh tiến độ: hết kỳ → xám, vượt → tím, dưới Min → cam. */
+                    progressClass(id, expired) {
+                        if (expired) return 'muted';
+                        if (this.cardValue(id, 'spend.is_over_goal')) return 'over';
+                        if (this.cardValue(id, 'spend.meets_minimum') === false) return 'below-min';
+
+                        return '';
+                    },
+
+                    limitUsedLabel() {
+                        const label = this.ov.summary?.limit_used_label;
+
+                        return label == null ? 'Chưa khai hạn mức' : 'Đã dùng ' + label + '% hạn mức';
+                    },
+
+                    /** Dòng "Sắp đến hạn" còn mở (chưa đánh dấu đã trả). */
+                    isDueOpen(cardId) {
+                        return (this.ov.due?.items ?? []).some((item) => item.card_id === Number(cardId));
+                    },
+
+                    /**
+                     * Đánh dấu kỳ vừa kết thúc của thẻ là ĐÃ TRẢ — endpoint theo KỲ
+                     * (tạo dòng sao kê 0/0/0 nếu chưa có), rồi tải lại dữ liệu trang.
+                     */
+                    async markPaid(item) {
+                        if (this.dueBusy !== null) return;
+
+                        this.dueBusy = item.card_id;
+                        this.dueError = '';
+
+                        try {
+                            const saved = await this.request(item.url, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ payment_status: 'paid', period_start: item.period_start }),
+                            });
+
+                            if (!saved) {
+                                this.dueError = this.error || 'Không lưu được trạng thái thanh toán. Vui lòng thử lại.';
+                                this.error = '';
+                                return;
+                            }
+
+                            await this.refreshOverview();
+                        } finally {
+                            this.dueBusy = null;
+                        }
+                    },
+
+                    /** Số dòng thẻ đang khớp từ khoá — để hiện empty state. Đếm qua
+                     *  `ccCardSearchMatchCount` dùng chung với Quản lý thẻ và Sao kê
+                     *  (testid dòng `card-row`), bọc `this` để helper gọi `cardMatches`
+                     *  của chính component này. */
+                    get cardMatchCount() {
+                        return ccCardSearchMatchCount(this, 'card-row');
+                    },
+
+                    formOpen: false,
+                    busy: false,
+                    error: '',
+                    notice: '',
+                    fieldErrors: {},
+                    form: ccBlankTransactionForm(state.today),
+
+                    // Cảnh báo trùng + chống double-submit.
+                    duplicateOpen: false,
+                    duplicates: [],
+                    duplicateToken: '',
+                    pendingIntent: 'save_and_close',
+                    submissionId: '',
+
+                    // Trạng thái khoá cuộn trang phía sau + vị trí cuộn đã lưu, để
+                    // đóng overlay lại trả nguyên trạng vị trí.
+                    scrollLocked: false,
+                    savedScrollY: 0,
+
+                    /** Nhãn thẻ trong ô chọn: tên + ngân hàng + 4 số cuối. KHÔNG
+                     *  bao giờ hiện số thẻ đầy đủ. Ngân hàng giữ ở ô CHỌN (cần để
+                     *  phân biệt khi có nhiều thẻ), không lặp lại ở danh sách thẻ. */
+                    cardLabel(card) {
+                        return [card.name, card.bank, card.last4 ? '•••• ' + card.last4 : null]
+                            .filter(Boolean)
+                            .join(' · ');
+                    },
+
+                    /** Thẻ đang chọn trong form. */
+                    selectedCard() {
+                        return this.cards.find((card) => String(card.id) === String(this.form.user_card_id)) ?? null;
+                    },
+
+                    /**
+                     * Ranh giới kỳ sao kê hiện tại (`period_start`/`period_end`) vẫn
+                     * được server gửi xuống nhưng CỐT ý KHÔNG dùng để chặn ngày:
+                     * ngày giao dịch là dữ liệu độc lập, mọi ngày đều hợp lệ.
+                     */
+
+                    /** Số liệu từng thẻ từ server. Khoá JSON là chuỗi. */
+                    metricFor(id, key) {
+                        return this.card_metrics?.[String(id)]?.[key] ?? null;
+                    },
+
+                    quotaFor(id, key) {
+                        return this.card_metrics?.[String(id)]?.quota?.[key] ?? null;
+                    },
+
+                    /** Các rule ĐÃ TICK quota của thẻ (Phase 2 đã lọc sẵn). */
+                    quotaRules(id) {
+                        return this.card_metrics?.[String(id)]?.quota?.rules ?? [];
+                    },
+
+                    /**
+                     * Một ô của rule quota theo THỨ TỰ.
+                     *
+                     * Tra theo chỉ số thay vì `x-for` để server vẫn render sẵn được
+                     * danh sách (không JS vẫn đọc được, và test kiểm tra được HTML).
+                     * Danh sách rule của một thẻ không đổi giữa hai lần làm mới cùng
+                     * một phiên nên chỉ số vẫn trỏ đúng rule.
+                     */
+                    quotaRuleValue(id, index, key) {
+                        return this.quotaRules(id)[index]?.[key] ?? null;
+                    },
+
+                    /**
+                     * Một ô của khối điều kiện đặc biệt theo THỨ TỰ
+                     * (tra theo chỉ số để server vẫn render sẵn, list không đổi giữa
+                     * hai lần làm mới cùng một phiên — giống `quotaRuleValue`).
+                     */
+                    qualificationConditionValue(id, index, key) {
+                        return this.cardValue(id, `special.conditions.${index}.${key}`);
+                    },
+
+                    /**
+                     * Điều kiện đặc biệt đã ĐẠT chưa — đọc thẳng cờ `met` server đã
+                     * tính, KHÔNG so lại số đã format.
+                     *
+                     * Server và JS dùng CHUNG `spend_qualification.conditions[].met`
+                     * nên nhãn trạng thái không thể lệch với hai số actual/min bên
+                     * cạnh sau `refreshOverview()`. Thiếu dữ liệu ⇒ trả false, tuyệt
+                     * đối KHÔNG tự đánh dấu đạt.
+                     */
+                    qualificationConditionMet(id, index) {
+                        return this.qualificationConditionValue(id, index, 'met') === true;
+                    },
+
+                    /**
+                     * Nhãn trạng thái một dòng điều kiện, dựng từ cùng nguồn `met`:
+                     * "→ ĐÃ ĐẠT ĐIỀU KIỆN" khi đạt, ngược lại "→ Còn thiếu <số>".
+                     *
+                     * `x-text` thay nội dung server render nên nhãn cập nhật ngay khi
+                     * `refreshOverview()` đổi `met` (server KHÔNG re-render nhánh này
+                     * sau khi làm mới client-side).
+                     */
+                    qualificationConditionStatus(id, index) {
+                        if (this.qualificationConditionMet(id, index)) {
+                            return '→ ĐÃ ĐẠT ĐIỀU KIỆN';
+                        }
+
+                        return '→ Còn thiếu ' + ccMoneyVnd(this.qualificationConditionValue(id, index, 'remaining'));
+                    },
+
+                    /** Trần CHUNG của bậc đích — mẫu số của dòng "Cashback dự kiến". */
+                    tierCashbackMax(id) {
+                        return this.quotaFor(id, 'tier_cashback_max');
+                    },
+
+                    /**
+                     * Bề rộng thanh tiến độ, kẹp [0, 100].
+                     *
+                     * Vượt mục tiêu vẫn vẽ 100% và đánh dấu bằng đoạn ở cuối thanh —
+                     * thanh dài hơn 100% sẽ tràn khung và phá layout trên điện thoại.
+                     */
+                    progressWidth(id) {
+                        const value = Number(this.cardValue(id, 'spend.progress_percent'));
+
+                        return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+                    },
+
+                    /** Vị trí vạch đỏ = ngưỡng tối thiểu / mục tiêu, cũng kẹp [0, 100]. */
+                    minimumLeft(id) {
+                        return this.percentOf(id, 'minimum_percent');
+                    },
+
+                    /** Kẹp một tỷ lệ server-sent về [0, 100] cho việc đặt CSS. */
+                    percentOf(id, key) {
+                        const value = Number(this.metricFor(id, key));
+
+                        if (!Number.isFinite(value)) return 0;
+
+                        return Math.max(0, Math.min(100, value));
+                    },
+
+                    /**
+                     * Đã vượt mục tiêu chi tiêu chưa?
+                     *
+                     * Đọc giá trị CHƯA kẹp của server (`progress_percent`), vì thanh chỉ
+                     * kẹp ở `percentOf()`. Vượt ngưỡng này thì ưu tiên màu TÍM, bất kể
+                     * đã đạt vạch Min hay chưa.
+                     */
+                    isOverGoal(id) {
+                        return Number(this.metricFor(id, 'progress_percent')) > 100;
+                    },
+
+                    /**
+                     * Đã đạt Vạch-Min-Spend để sang màu xanh chưa?
+                     *
+                     * Server đã so sẵn (`spent >= min_total_spend`, với
+                     * `min_total_spend` đọc từ policy riêng của thẻ); đây chỉ đọc
+                     * kết quả. Thẻ không có Vạch-Min-Spend (`has_minimum` = false)
+                     * thì `meets_minimum` luôn true → màu xanh bình thường.
+                     */
+                    meetsMinimumFor(id) {
+                        return this.metricFor(id, 'meets_minimum') !== false;
+                    },
+
+                    /**
+                     * Khoá cuộn trang PHÍA SAU — cách làm thật sự có tác dụng
+                     * trên iPhone Safari.
+                     *
+                     * Riêng `overflow: hidden` trên `<body>` KHÔNG đủ: Safari vẫn
+                     * cuộn trang từ vùng overlay, và khi thả tay còn "bật" (rubber
+                     * band) được. Nên mình GHIM body tại chỗ bằng `position: fixed`
+                     * và dịch nó lên đúng bằng `-scrollY`, nên:
+                     *   - không còn khả năng cuộn trang dưới,
+                     *   - và mở lại không làm trang nhảy vị trí cũ.
+                     *
+                     * `overflow: hidden` trên cả `<html>` và `<body>` để chặn nốt
+                     * vùng cuộn ở cấp gốc.
+                     */
+                    lockPageScroll() {
+                        if (this.scrollLocked) return;
+
+                        this.savedScrollY = window.scrollY || window.pageYOffset || 0;
+
+                        const html = document.documentElement;
+                        const body = document.body;
+                        this.savedHtmlOverflow = html.style.overflow;
+                        this.savedBodyOverflow = body.style.overflow;
+                        this.savedBodyPosition = body.style.position;
+                        this.savedBodyTop = body.style.top;
+
+                        html.style.overflow = 'hidden';
+                        body.style.overflow = 'hidden';
+                        body.style.position = 'fixed';
+                        body.style.top = `-${this.savedScrollY}px`;
+                        body.style.left = '0';
+                        body.style.right = '0';
+                        body.style.width = '100%';
+
+                        this.scrollLocked = true;
+                    },
+
+                    /** Mở khoá và TRẢ LẠI ĐÚNG vị trí cuộn trước khi khoá. */
+                    unlockPageScroll() {
+                        if (!this.scrollLocked) return;
+
+                        const html = document.documentElement;
+                        const body = document.body;
+                        html.style.overflow = this.savedHtmlOverflow || '';
+                        body.style.overflow = this.savedBodyOverflow || '';
+                        body.style.position = this.savedBodyPosition || '';
+                        body.style.top = this.savedBodyTop || '';
+                        body.style.left = '';
+                        body.style.right = '';
+                        body.style.width = '';
+
+                        this.scrollLocked = false;
+                        window.scrollTo(0, this.savedScrollY || 0);
+                    },
+
+                    /** Alpine gỡ component (điều hướng client-side) thì nhả khoá,
+                     *  không để trang bị "đóng băng" vĩnh viễn. */
+                    destroy() {
+                        this.unlockPageScroll();
+                    },
+
+                    openForm(cardId = null) {
+                        this.error = '';
+                        this.notice = '';
+                        this.fieldErrors = {};
+
+                        // Mở từ nút "+ Giao dịch" của một thẻ ⇒ chọn sẵn thẻ đó.
+                        if (cardId !== null && this.cards.some((card) => String(card.id) === String(cardId))) {
+                            this.form.user_card_id = cardId;
+                        }
+
+                        // Mặc định chọn thẻ đầu tiên để người dùng chỉ còn nhập
+                        // số tiền + danh mục. Ưu tiên thẻ đang sửa gần nhất.
+                        if (!this.form.user_card_id && this.cards.length > 0) {
+                            this.form.user_card_id = this.cards[0].id;
+                        }
+
+                        // Ngày mặc định là hôm nay — TIỆN ÍCH cho người dùng, không
+                        // phải ràng buộc: sau đó họ chọn ngày nào cũng được.
+                        this.form.transaction_date = this.today;
+                        this.formOpen = true;
+
+                        // Mã thao tác chống double-submit cho lần lưu tới. Sinh lại
+                        // sau MỖI lần lưu thành công và mỗi lần mở form.
+                        this.submissionId = this.newSubmissionId();
+                        this.duplicateOpen = false;
+                        this.duplicates = [];
+                        this.duplicateToken = '';
+
+                        // Khoá cuộn trang phía sau (xem `lockPageScroll`).
+                        this.lockPageScroll();
+                    },
+
+                    /** Mã thao tác duy nhất — ưu tiên `crypto.randomUUID()`. */
+                    newSubmissionId() {
+                        try {
+                            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                                return window.crypto.randomUUID();
+                            }
+                        } catch (e) {
+                            // Rơi về chuỗi thời gian bên dưới.
+                        }
+
+                        return 'sid-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+                    },
+
+                    closeForm() {
+                        this.formOpen = false;
+                        this.form = ccBlankTransactionForm(this.today);
+                        this.fieldErrors = {};
+                        this.error = '';
+                        this.notice = '';
+                        this.duplicateOpen = false;
+                        this.duplicates = [];
+                        this.duplicateToken = '';
+                        this.submissionId = '';
+                        this.unlockPageScroll();
+                    },
+
+                    /**
+                     * Chặn submit khi ô nhập không hợp lệ TRƯỚC khi gọi mạng.
+                     *
+                     * Ô này ghi CHI TIÊU nên chỉ nhận số dương. Số âm là hoàn tiền
+                     * và thuộc luồng khác (import Excel) — form nhập tay không cho
+                     * gõ, server cũng chặn (`gt:0` trong `StoreTransactionRequest`).
+                     *
+                     * Ngày giao dịch CHỈ cần có mặt. KHÔNG so ngày với kỳ sao kê
+                     * và không so với hôm nay: người dùng được chọn bất kỳ ngày nào,
+                     * server tự suy ra kỳ chứa ngày đó.
+                     *
+                     * Server vẫn validate lại — kiểm tra ở đây chỉ để báo lỗi nhanh,
+                     * không phải để tin cậy.
+                     */
+                    validate() {
+                        const errors = {};
+                        const amount = Number(this.form.amount);
+
+                        if (this.form.amount === '' || !Number.isFinite(amount) || amount <= 0) {
+                            errors.amount = 'Số tiền phải lớn hơn 0.';
+                        }
+
+                        if (!this.form.transaction_date) {
+                            errors.transaction_date = 'Vui lòng chọn ngày giao dịch.';
+                        }
+
+                        if (!this.form.category_id) {
+                            errors.category_id = 'Vui lòng chọn danh mục.';
+                        }
+
+                        if (!this.form.user_card_id) {
+                            errors.user_card_id = 'Vui lòng chọn thẻ tín dụng.';
+                        }
+
+                        this.fieldErrors = errors;
+
+                        return Object.keys(errors).length === 0;
+                    },
+
+                    /**
+                     * Lưu theo ý định của nút bấm.
+                     *
+                     * - `save_and_continue`: giữ NGÀY + THẺ, xoá tiền/danh mục/ghi chú
+                     *   rồi focus lại ô số tiền để nhập khoản kế tiếp.
+                     * - `save_and_close`: đóng overlay và thông báo như trước.
+                     *
+                     * Cả hai đi qua `sendTransaction()` — nơi xử lý cảnh báo trùng
+                     * (server trả 409) và chống double-submit (`submission_id`).
+                     */
+                    async save(intent) {
+                        this.error = '';
+                        this.notice = '';
+                        this.pendingIntent = intent === 'save_and_continue'
+                            ? 'save_and_continue'
+                            : 'save_and_close';
+
+                        if (!this.validate()) return;
+
+                        await this.sendTransaction(null);
+                    },
+
+                    /**
+                     * Gửi giao dịch. `duplicateAck` là token đã xác nhận (null khi
+                     * chưa xác nhận). Khoá `busy` chặn double click/Enter hai lần.
+                     */
+                    async sendTransaction(duplicateAck) {
+                        if (this.busy) return;
+
+                        // Khoá nút ngay trong lúc chờ: chặn double click tạo trùng
+                        // giao dịch (tiền thật, không phải cái gì bỏ được).
+                        this.busy = true;
+
+                        try {
+                            const payload = await this.request(this.store_url, {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                    transaction_date: this.form.transaction_date,
+                                    amount: this.form.amount,
+                                    category_id: this.form.category_id,
+                                    user_card_id: this.form.user_card_id,
+                                    note: this.form.note || null,
+                                    save_intent: this.pendingIntent,
+                                    duplicate_ack: duplicateAck,
+                                    submission_id: this.submissionId || null,
+                                }),
+                            });
+
+                            // Cảnh báo trùng: `request()` đã mở modal.
+                            if (payload === 'duplicate') return;
+
+                            // Lỗi (mạng/422/500): `request()` đã đặt thông báo.
+                            if (!payload) return;
+
+                            this.duplicateOpen = false;
+                            this.duplicates = [];
+                            this.duplicateToken = '';
+
+                            if (this.pendingIntent === 'save_and_continue') {
+                                this.continueAfterSave();
+                                await this.refreshOverview();
+                            } else {
+                                this.closeForm();
+                                this.notice = 'Đã lưu giao dịch.';
+                                await this.refreshOverview();
+                            }
+                        } finally {
+                            this.busy = false;
+                        }
+                    },
+
+                    /** Reset cho khoản kế tiếp nhưng GIỮ ngày + thẻ đang chọn. */
+                    continueAfterSave() {
+                        this.form = {
+                            ...this.form,
+                            amount: '',
+                            category_id: '',
+                            note: '',
+                        };
+                        this.fieldErrors = {};
+                        this.error = '';
+                        this.notice = 'Đã lưu giao dịch. Nhập tiếp khoản khác hoặc bấm “Lưu và đóng”.';
+                        this.submissionId = this.newSubmissionId();
+
+                        this.$nextTick(() => {
+                            document.getElementById('tx-amount')?.focus();
+                        });
+                    },
+
+                    /** Người dùng chọn "Hủy bỏ" ở cảnh báo trùng. */
+                    cancelDuplicate() {
+                        this.duplicateOpen = false;
+                        this.duplicates = [];
+                        this.duplicateToken = '';
+                    },
+
+                    /** Người dùng chọn "Vẫn lưu giao dịch": gửi lại kèm token. */
+                    async confirmDuplicateSave() {
+                        const token = this.duplicateToken;
+
+                        this.duplicateOpen = false;
+
+                        await this.sendTransaction(token);
+                    },
+
+                    /** Một dòng mô tả giao dịch nghi trùng cho modal. */
+                    duplicateSummary(item) {
+                        const parts = [
+                            this.formatShortDate(item.transaction_date),
+                            ccMoneyVnd(item.amount),
+                        ];
+
+                        if (item.category_name) parts.push(item.category_name);
+
+                        return parts.filter(Boolean).join(' · ');
+                    },
+
+                    /** '2026-10-07' → '07/10/2026'. Tách chuỗi, KHÔNG qua Date(). */
+                    formatShortDate(value) {
+                        if (!value) return '';
+
+                        const parts = String(value).split('-');
+
+                        return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : String(value);
+                    },
+
+                    /**
+                     * Làm mới số liệu sau khi lưu giao dịch.
+                     *
+                     * Gọi lại endpoint thẻ ĐANG CÓ (không tạo endpoint thứ hai) và
+                     * đọc `meta.summary` + `meta.card_metrics`. Nhờ vậy "Tổng chi
+                     * tiêu", "Cashback dự kiến", thanh tiến độ và quota đều là số
+                     * do server/engine tính, không phải tổng cộng tay trong trình
+                     * duyệt — không thể lệch với lịch sử giao dịch.
+                     */
+                    async refreshOverview() {
+                        const payload = await this.request(this.summary_url);
+
+                        if (payload?.meta?.summary) {
+                            this.summary = { ...payload.meta.summary };
+                        }
+
+                        if (payload?.meta?.card_metrics) {
+                            this.card_metrics = { ...payload.meta.card_metrics };
+                        }
+
+                        // Dữ liệu trình bày của trang (KPI, sắp đến hạn, lưới thẻ) —
+                        // cùng hàm dựng với HTML, xem `credit-cards.api.overview`.
+                        if (this.overview_url) {
+                            const overview = await this.request(this.overview_url);
+
+                            if (overview?.data) {
+                                this.ov = overview.data;
+                            }
+                        }
+                    },
+
+                    async request(url, options = {}) {
+                        try {
+                            const response = await fetch(url, {
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                                },
+                                ...options,
+                            });
+
+                            const payload = await response.json().catch(() => ({}));
+
+                            if (!response.ok) {
+                                // 409 + cờ `duplicate` ⇒ cảnh báo trùng: mở modal xác
+                                // nhận và trả sentinel để caller biết chưa lưu.
+                                if (response.status === 409 && payload.duplicate) {
+                                    this.duplicateToken = payload.duplicate_token ?? '';
+                                    this.duplicates = Array.isArray(payload.duplicates) ? payload.duplicates : [];
+                                    this.duplicateOpen = true;
+                                    this.error = '';
+
+                                    return 'duplicate';
+                                }
+
+                                // 422 ⇒ gắn lỗi đúng ô để người dùng biết sửa chỗ nào, và
+                                // KHÔNG in `message` mặc định của Laravel (tiếng Anh).
+                                if (payload.errors) {
+                                    this.fieldErrors = {
+                                        transaction_date: this.firstOf(payload.errors.transaction_date),
+                                        amount: this.firstOf(payload.errors.amount),
+                                        category_id: this.firstOf(payload.errors.category_id),
+                                        user_card_id: this.firstOf(payload.errors.user_card_id),
+                                        note: this.firstOf(payload.errors.note),
+                                    };
+
+                                    this.error = 'Vui lòng kiểm tra lại các ô được đánh dấu.';
+                                } else {
+                                    this.error = this.firstError(payload)
+                                        || `Yêu cầu thất bại (${response.status}).`;
+                                }
+
+                                return null;
+                            }
+
+                            return payload;
+                        } catch (e) {
+                            // KHÔNG lộ exception/stack trace ra UI.
+                            this.error = 'Không kết nối được máy chủ. Vui lòng thử lại.';
+                            return null;
+                        }
+                    },
+
+                    firstOf(list) {
+                        return Array.isArray(list) && list.length > 0 ? list[0] : '';
+                    },
+
+                    firstError(payload) {
+                        if (payload.message) return payload.message;
+                        if (payload.errors) {
+                            const first = Object.values(payload.errors)[0];
+                            if (Array.isArray(first)) return first[0];
+                        }
+                        return null;
+                    },
+                };
+            }
+        </script>
+    @endonce

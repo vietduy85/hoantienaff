@@ -89,6 +89,14 @@ return [
         'conversions_base_url' => env('ADDLIVETAG_CONVERSIONS_URL', 'https://addlivetag.com/api/v1/conversions.php'),
         'api_key' => env('ADDLIVETAG_API_KEY'),
         'max_sync_pages' => (int) env('ADDLIVETAG_MAX_SYNC_PAGES', 100),
+
+        // Tier HH Sàn (Shopee) của tài khoản affiliate mình, đo từ đơn thực nhận 09–10/2026.
+        // Product Data API chạy bằng tài khoản proxy xoay vòng (2,5% / 4% / 8%) nên rate trả về nhảy;
+        // ProductDataService tính lại theo các mức dưới đây. Không dùng tham số base_rate của API vì nó
+        // ghi đè cả ngành thời trang (7%) về cùng một mức.
+        'shopee_base_rate' => (float) env('ADDLIVETAG_SHOPEE_BASE_RATE', 2.5),
+        'shopee_fashion_rate' => (float) env('ADDLIVETAG_SHOPEE_FASHION_RATE', 7),
+        'shopee_cap' => (int) env('ADDLIVETAG_SHOPEE_CAP', 40000),
     ],
 
     /*

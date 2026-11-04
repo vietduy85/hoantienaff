@@ -297,7 +297,9 @@
                                         @endif
                                     </td>
                                     <td class="px-4 py-2.5 text-center">
-                                        @if ($item->order_status === 'completed' || $item->order_status === 'Hoàn thành')
+                                        @if ($item->isCommissionInvalid())
+                                            <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">Không hợp lệ</span>
+                                        @elseif ($item->order_status === 'completed' || $item->order_status === 'Hoàn thành')
                                             <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">Hoàn thành</span>
                                         @elseif ($item->order_status === 'cancelled' || $item->order_status === 'refunded')
                                             <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Đã hủy</span>

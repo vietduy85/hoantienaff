@@ -50,6 +50,8 @@ class StoreStatementRequest extends FormRequest
             // `lte:actual_spend` chạy được vì `actual_spend` là `required` — không
             // có trường này thì request đã fail trước đó.
             'actual_reward' => ['required', 'numeric', 'min:0', 'lte:actual_spend'],
+            // Tuỳ chọn: số "thanh toán tối thiểu" in trên sao kê. Bỏ trống = chưa nhập.
+            'minimum_payment' => ['nullable', 'numeric', 'min:0'],
         ];
     }
 
@@ -67,6 +69,8 @@ class StoreStatementRequest extends FormRequest
             'actual_reward.numeric' => 'Số tiền hoàn/thưởng thực tế không hợp lệ.',
             'actual_reward.min' => 'Số tiền hoàn/thưởng thực tế không được nhỏ hơn 0.',
             'actual_reward.lte' => 'Tiền hoàn/thưởng không được lớn hơn thực tế chi tiêu.',
+            'minimum_payment.numeric' => 'Số tiền thanh toán tối thiểu không hợp lệ.',
+            'minimum_payment.min' => 'Số tiền thanh toán tối thiểu không được nhỏ hơn 0.',
         ];
     }
 
@@ -84,6 +88,7 @@ class StoreStatementRequest extends FormRequest
         return [
             'actual_spend' => $this->input('actual_spend'),
             'actual_reward' => $this->input('actual_reward'),
+            ...($this->has('minimum_payment') ? ['minimum_payment' => $this->input('minimum_payment')] : []),
         ];
     }
 

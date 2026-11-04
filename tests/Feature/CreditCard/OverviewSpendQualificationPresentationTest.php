@@ -136,7 +136,7 @@ class OverviewSpendQualificationPresentationTest extends TestCase
         $html = $this->overviewHtml();
         $row = $this->qualificationRowByLabel($html, 'Shopee');
 
-        $this->assertStringContainsString('Shopee : 1.500.000 đ / 2.000.000 đ → Còn thiếu 500.000 đ', $this->visibleTextOf($row));
+        $this->assertStringContainsString('Điều kiện đặc biệt · Shopee ≥ 2tr Đã chi 1.500.000 đ Thiếu 500K', $this->visibleTextOf($row));
         $this->assertStringContainsString('data-testid="card-qualification-remaining"', $row);
         $this->assertStringNotContainsString('data-testid="card-qualification-met"', $row);
 
@@ -176,11 +176,11 @@ class OverviewSpendQualificationPresentationTest extends TestCase
 
         $row = $this->qualificationRowByLabel($html, 'Shopee');
 
-        $this->assertStringContainsString('→ ĐÃ ĐẠT', $this->visibleTextOf($row));
+        $this->assertStringContainsString('Đã đạt', $this->visibleTextOf($row));
         $this->assertStringContainsString('data-testid="card-qualification-met"', $row);
         $this->assertStringNotContainsString('data-testid="card-qualification-remaining"', $row);
         // §7 — đã đạt thì không còn "Còn thiếu 0 đ".
-        $this->assertStringNotContainsString('Còn thiếu', $this->visibleTextOf($row));
+        $this->assertStringNotContainsString('Thiếu', $this->visibleTextOf($row));
     }
 
     #[Test]
@@ -200,7 +200,7 @@ class OverviewSpendQualificationPresentationTest extends TestCase
         $this->assertSame('2500000.00', $condition['actual_spend']);
         $this->assertSame('0.00', $condition['remaining']);
         $this->assertTrue($condition['met']);
-        $this->assertStringContainsString('→ ĐÃ ĐẠT', $this->visibleTextOf($this->qualificationRowByLabel($html, 'Shopee')));
+        $this->assertStringContainsString('Đã đạt', $this->visibleTextOf($this->qualificationRowByLabel($html, 'Shopee')));
     }
 
     // =====================================================================
@@ -227,7 +227,7 @@ class OverviewSpendQualificationPresentationTest extends TestCase
         $html = $this->overviewHtml();
         $row = $this->qualificationRowByLabel($html, 'Lĩnh vực khác');
 
-        $this->assertStringContainsString('Lĩnh vực khác : 7.000.000 đ / 2.000.000 đ → ĐÃ ĐẠT', $this->visibleTextOf($row));
+        $this->assertStringContainsString('Điều kiện đặc biệt · Lĩnh vực khác ≥ 2tr Đã chi 7.000.000 đ Đã đạt', $this->visibleTextOf($row));
 
         $condition = $this->metricsOf($html)[(string) $card->id]['spend_qualification']['conditions'][0];
 
@@ -258,7 +258,7 @@ class OverviewSpendQualificationPresentationTest extends TestCase
         // 1.000.000 (tổng kỳ) − 1.000.000 (Shopee loại trừ) = 0 đạt → thiếu 8.000.000.
         $row = $this->qualificationRowByLabel($html, 'Lĩnh vực khác');
 
-        $this->assertStringContainsString('Lĩnh vực khác : 0 đ / 8.000.000 đ → Còn thiếu 8.000.000 đ', $this->visibleTextOf($row));
+        $this->assertStringContainsString('Điều kiện đặc biệt · Lĩnh vực khác ≥ 8tr Đã chi 0 đ Thiếu 8tr', $this->visibleTextOf($row));
     }
 
     // =====================================================================
@@ -294,9 +294,9 @@ class OverviewSpendQualificationPresentationTest extends TestCase
         $this->assertSame(3, substr_count($html, 'data-testid="card-qualification-row"'));
         $this->assertSame(1, substr_count($html, 'data-testid="card-qualification-section"'));
 
-        // Dòng heading + ô toggle khi có thẻ dùng điều kiện.
-        $this->assertStringContainsString('Điều kiện hoàn tiền đặc biệt', $html);
-        $this->assertStringContainsString('data-testid="toggle-qualification"', $html);
+        // v3: nhóm "Điều kiện của thẻ" (theo chính sách hoàn tiền) + ô hiển thị riêng.
+        $this->assertStringContainsString('Điều kiện của thẻ', $html);
+        $this->assertStringContainsString('data-testid="toggle-policy"', $html);
     }
 
     // =====================================================================
@@ -316,7 +316,7 @@ class OverviewSpendQualificationPresentationTest extends TestCase
         $html = $this->overviewHtml();
         $row = $this->qualificationRowByLabel($html, 'Shopee');
 
-        $this->assertStringContainsString('Shopee : 0 đ / 2.000.000 đ → Còn thiếu 2.000.000 đ', $this->visibleTextOf($row));
+        $this->assertStringContainsString('Điều kiện đặc biệt · Shopee ≥ 2tr Đã chi 0 đ Thiếu 2tr', $this->visibleTextOf($row));
         $this->assertStringContainsString('data-testid="card-qualification-section"', $html);
     }
 
@@ -357,8 +357,8 @@ class OverviewSpendQualificationPresentationTest extends TestCase
 
         // Cả hai mốc trạng thái đều hiện trên trang (money nối bằng &nbsp; nên so
         // trên CHỮ user đọc được, không so trên markup thô).
-        $this->assertStringContainsString('→ Còn thiếu 500.000 đ', $this->visibleTextOf($html));
-        $this->assertStringContainsString('→ ĐÃ ĐẠT', $this->visibleTextOf($html));
+        $this->assertStringContainsString('Thiếu 500K', $this->visibleTextOf($html));
+        $this->assertStringContainsString('Đã đạt', $this->visibleTextOf($html));
     }
 
     // =====================================================================
@@ -449,9 +449,9 @@ class OverviewSpendQualificationPresentationTest extends TestCase
 
         $html = $this->overviewHtml();
 
-        $this->assertMatchesRegularExpression('/data-testid="toggle-qualification"[^>]*\schecked/', $html, 'Ô hiển thị phải mặc định BẬT.');
-        $this->assertStringContainsString('x-model="display.qualification"', $html);
-        $this->assertStringContainsString("x-show=\"showSection('qualification')\"", $html);
+        $this->assertMatchesRegularExpression('/data-testid="toggle-policy"[^>]*\schecked/', $html, 'Ô hiển thị phải mặc định BẬT.');
+        $this->assertStringContainsString('x-model="display.policy"', $html);
+        $this->assertStringContainsString("x-show=\"showSection('policy')\"", $html);
     }
 
     // =====================================================================
@@ -471,12 +471,11 @@ class OverviewSpendQualificationPresentationTest extends TestCase
 
         $html = $this->overviewHtml();
 
-        // Mọi số đều là chuỗi Decimal server đã đưa vào payload, in nguyên không
-        // chia nhân lại: 1.500.000 thực / 2.000.000 min / 500.000 còn thiếu.
-        $this->assertStringContainsString("ccMoneyVnd(qualificationConditionValue(", $html);
-        $this->assertStringContainsString("'actual_spend')", $html);
-        $this->assertStringContainsString("'min_spend')", $html);
-        $this->assertStringContainsString("'remaining')", $html);
+        // Mọi số đều là chuỗi server đã đưa vào payload (`policy_rows`), Alpine in
+        // nguyên không chia nhân lại: số đã chi + nhãn "Đã đạt / Thiếu X" dựng sẵn.
+        $this->assertStringContainsString("ccMoneyVnd(cardValue({$card->id}, 'policy_rows.0.spent'))", $html);
+        $this->assertStringContainsString("cardValue({$card->id}, 'policy_rows.0.pill_label')", $html);
+        $this->assertStringContainsString("cardValue({$card->id}, 'policy_rows.0.met')", $html);
     }
 
     // =====================================================================
@@ -589,9 +588,10 @@ class OverviewSpendQualificationPresentationTest extends TestCase
         $labels = [];
 
         foreach ($this->qualificationRows($html) as $row) {
+            // v3: ô nhãn là "Điều kiện đặc biệt · <nhãn> ≥ <mức>".
             $this->assertSame(
                 1,
-                preg_match('/<span[^>]*>([^<]*)<\/span>/', $row, $label),
+                preg_match('/class="t">Điều kiện đặc biệt · (.*?) ≥/u', $row, $label),
                 'Thiếu ô nhãn trên dòng điều kiện.'
             );
 

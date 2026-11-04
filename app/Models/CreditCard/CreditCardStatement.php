@@ -81,6 +81,8 @@ class CreditCardStatement extends CreditCardModel
         'statement_period_id',
         'actual_spend',
         'actual_reward',
+        // Thanh toán tối thiểu in trên sao kê ngân hàng; NULL = chưa nhập.
+        'minimum_payment',
         'payment_status',
     ];
 
@@ -92,6 +94,7 @@ class CreditCardStatement extends CreditCardModel
             'actual_spend' => 'decimal:2',
             'actual_reward' => 'decimal:2',
             'closing_balance' => 'decimal:2',
+            'minimum_payment' => 'decimal:2',
         ];
     }
 

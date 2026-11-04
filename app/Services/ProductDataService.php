@@ -19,6 +19,17 @@ class ProductDataService
 
     private const CONNECT_TIMEOUT = 5;
 
+    /**
+     * Ngành hàng gốc (catIds[0]) thuộc nhóm THỜI TRANG: HH Sàn cố định 7% ở mọi tier tài khoản.
+     * Đối chiếu 615 sản phẩm đã có đơn (09–10/2026): Phụ kiện & trang sức nữ, Thời trang nam,
+     * Giày dép nam, Túi ví nữ, Thời trang nữ, Giày dép nữ, Đồng hồ, Thời trang trẻ em.
+     * Dùng id thay cho tên vì `catPath` bỏ qua cấp chưa có tên, phần tử đầu không chắc là ngành gốc.
+     */
+    public const FASHION_ROOT_CAT_IDS = [100009, 100011, 100012, 100016, 100017, 100532, 100534, 100633];
+
+    /** Ngoài thời trang, Thể thao & du lịch cũng được HH Sàn 7%. */
+    public const FIXED_RATE_ROOT_CAT_IDS = [...self::FASHION_ROOT_CAT_IDS, 100015, 100637];
+
     public function getByUrl(string $url): array
     {
         $ids = $this->extractProductIds($url);
@@ -159,7 +170,7 @@ class ProductDataService
 
     private function mapResponse(array $json): array
     {
-        $info = $json['productInfo'] ?? [];
+        $info = $this->applyAccountTier($json['productInfo'] ?? []);
 
         $commission = (int) ($info['commission'] ?? 0);
 
@@ -204,6 +215,54 @@ class ProductDataService
             'shop_name'            => $info['shopName'] ?? null,
             'sales'                => $info['sales'] ?? null,
             'data_source'          => $info['dataSource'] ?? null,
+            'cat_id'               => $info['catId'] ?? null,
+            'cat_ids'              => $info['catIds'] ?? [],
+            'cat_path'             => $info['catPath'] ?? [],
+            'is_fashion'           => self::isFashionCategory($info['catIds'] ?? []),
+            'api_shopee_rate_percent' => $info['apiShopeeRatePercent'] ?? null,
         ];
+    }
+
+    /** @param  array<int, int|string>  $catIds */
+    public static function isFashionCategory(array $catIds): bool
+    {
+        return isset($catIds[0]) && in_array((int) $catIds[0], self::FASHION_ROOT_CAT_IDS, true);
+    }
+
+    /**
+     * Tính lại HH Sàn theo tier tài khoản mình (config services.addlivetag.shopee_*): ngành 7% giữ 7%,
+     * ngành khác về mức cơ bản, trần theo cap. HH Sàn 0% (ngành không có HH Sàn) và HH Xtra giữ nguyên.
+     * Không có catIds (chưa rõ ngành) thì để nguyên số API.
+     *
+     * @param  array<string, mixed>  $info
+     * @return array<string, mixed>
+     */
+    private function applyAccountTier(array $info): array
+    {
+        $catIds = $info['catIds'] ?? [];
+        $apiRate = isset($info['shopeeRatePercent']) ? (float) $info['shopeeRatePercent'] : null;
+
+        if (! isset($catIds[0]) || $apiRate === null || $apiRate <= 0) {
+            return $info;
+        }
+
+        $rate = in_array((int) $catIds[0], self::FIXED_RATE_ROOT_CAT_IDS, true)
+            ? (float) config('services.addlivetag.shopee_fashion_rate', 7)
+            : (float) config('services.addlivetag.shopee_base_rate', 2.5);
+        $cap = (int) config('services.addlivetag.shopee_cap', 40000);
+
+        $price = (float) ($info['price'] ?? 0);
+        $shopeeCom = (int) min(round($price * $rate / 100), $cap);
+        $sellerCom = (int) ($info['sellerComFinal'] ?? 0);
+
+        $info['apiShopeeRatePercent'] = $apiRate;
+        $info['shopeeRatePercent'] = $rate;
+        $info['shopeeRate'] = $rate / 100;
+        $info['shopeeComFinal'] = $shopeeCom;
+        $info['commission'] = $shopeeCom + $sellerCom;
+        $info['totalRatePercent'] = $rate + (float) ($info['sellerRatePercent'] ?? 0);
+        $info['shopeeRateSource'] = 'account_tier';
+
+        return $info;
     }
 }

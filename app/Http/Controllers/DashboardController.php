@@ -55,11 +55,15 @@ class DashboardController extends Controller
                 \Illuminate\Support\Facades\DB::raw('MAX(ordered_at) as ordered_at'),
                 \Illuminate\Support\Facades\DB::raw('MAX(affiliate_status) as affiliate_status'),
                 \Illuminate\Support\Facades\DB::raw('SUM(cashback_amount) as total_cashback'),
+                \Illuminate\Support\Facades\DB::raw('MAX('.\App\Models\AffiliateOrderItem::commissionInvalidSql().') as commission_invalid'),
             ])
             ->groupBy('order_id', 'platform')
             ->orderByRaw('MAX(ordered_at) DESC')
             ->limit(5)
-            ->get();
+            ->get()
+            ->each(fn ($o) => $o->display_status = (int) $o->commission_invalid === 1
+                ? \App\Models\AffiliateOrderItem::STATUS_COMMISSION_INVALID
+                : $o->affiliate_status);
 
         return view('dashboard', [
             'walletAvailable' => $wallet->getAvailableBalance($user),

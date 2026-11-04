@@ -22,20 +22,35 @@
       $sortMode    string                 chế độ đang áp dụng (đã normalize ở controller)
       $sortAction  string                 URL trang (GET, không kèm query cũ)
       $sortStorageKey string              khoá localStorage riêng của màn này
+      $sortBare    bool (tuỳ chọn)        true ⇒ bản gọn không khung, để nhúng vào thanh công cụ
 --}}
-<div class="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 bg-white rounded-2xl shadow-sm border border-gray-100"
+@php
+    $sortBare = $sortBare ?? false;
+    $sortHint = $sortMode === 'manual'
+        ? 'Đang dùng thứ tự bạn tự sắp ở Quản lý thẻ.'
+        : 'Thứ tự chỉ phục vụ xem trước — không thay đổi thứ tự bạn đã sắp.';
+@endphp
+<div @class([
+        'flex flex-wrap items-center gap-3',
+        'justify-between px-4 sm:px-5 py-3 bg-white rounded-2xl shadow-sm border border-gray-100' => ! $sortBare,
+        'w-full sm:w-auto sm:shrink-0' => $sortBare,
+     ])
      data-testid="card-sort-picker"
      x-data="ccSortPicker(@js($sortStorageKey), @js($sortMode), @js(array_keys($sortModes)))">
 
-    <form method="GET" action="{{ $sortAction }}" class="flex flex-wrap items-center gap-2" x-ref="form">
-        <label for="cc-card-sort" class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+    <form method="GET" action="{{ $sortAction }}" class="flex flex-wrap items-center gap-2 {{ $sortBare ? 'w-full sm:w-auto' : '' }}" x-ref="form"
+          @if ($sortBare) title="{{ $sortHint }}" @endif>
+        <label for="cc-card-sort" @class([
+            'text-[11px] font-semibold uppercase tracking-wide text-gray-500',
+            'sr-only' => $sortBare,
+        ])>
             Sắp xếp thẻ
         </label>
 
         <select id="cc-card-sort" name="sort" x-model="mode"
                 @change="remember(); $el.form.submit()"
                 data-testid="card-sort-mode"
-                class="h-9 pl-3 pr-8 text-sm rounded-xl border-gray-200 bg-white focus:border-emerald-500 focus:ring-emerald-500">
+                class="{{ $sortBare ? 'w-full sm:w-auto h-11 sm:h-10' : 'h-9' }} pl-3 pr-8 text-sm rounded-xl border-gray-200 bg-white focus:border-emerald-500 focus:ring-emerald-500">
             @foreach ($sortModes as $value => $label)
                 <option value="{{ $value }}">{{ $label }}</option>
             @endforeach
@@ -43,12 +58,13 @@
 
         {{-- Nút vẫn cần cho trường hợp không JS; có JS thì select đã tự gửi. --}}
         <button type="submit"
+                @if ($sortBare) x-show="false" @endif
                 class="h-9 px-3 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-semibold rounded-xl transition-colors">
             Áp dụng
         </button>
     </form>
 
-    <p class="text-xs text-gray-500">
+    <p @class(['text-xs text-gray-500', 'hidden' => $sortBare])>
         @if ($sortMode === 'manual')
             Đang dùng thứ tự bạn tự sắp ở Quản lý thẻ.
         @else

@@ -186,6 +186,24 @@ class AffiliateImportShopeeTest extends TestCase
         $this->assertSame(2, AffiliateOrderItem::count());
     }
 
+    public function test_variant_lines_of_same_item_are_summed_into_one_row(): void
+    {
+        $common = ['item_price' => '232174', 'quantity' => '2', 'order_amount' => '371478',
+            'total_product_commission' => '20000', 'net_commission' => '20000', 'affiliate_status' => 'Đang chờ xử lý'];
+        $first = $this->buildCsv($common + ['model_id' => '39533012007']);
+        $second = explode("\n", $this->buildCsv($common + ['model_id' => '233931541997']))[1];
+        $path = $this->createTempCsv($first.$second."\n");
+
+        $this->artisan('affiliate:import-shopee', ['--file' => $path, '--allow-write' => true])
+            ->assertSuccessful();
+
+        $row = AffiliateOrderItem::where('order_id', 'ORD001')->sole();
+        $this->assertSame(4, (int) $row->quantity);
+        $this->assertEquals(742956.0, (float) $row->order_amount);
+        $this->assertEquals(40000.0, (float) $row->total_product_commission);
+        $this->assertEquals(18000.0, (float) $row->cashback_amount);
+    }
+
     private function buildCsv(array $overrides): string
     {
         $defaults = [

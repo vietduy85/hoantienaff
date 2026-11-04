@@ -110,12 +110,10 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $html = $this->overviewHtml();
 
-        $this->assertStringContainsString('data-testid="card-minimum-marker"', $html);
-        // Vạch đứng đúng tỉ lệ 3.000.000 / 15.000.000 = 20%.
-        $this->assertMatchesRegularExpression(
-            '/data-testid="card-minimum-marker"[^>]*style="left: 20%/',
-            $html
-        );
+        // v3: mức tối thiểu của policy thẻ là một dòng "Điều kiện của thẻ".
+        $this->assertStringContainsString('Chi tiêu tối thiểu ≥ 3tr', $this->visibleTextOf($html));
+        // Payload vẫn giữ tỉ lệ 3.000.000 / 15.000.000 = 20%.
+        $this->assertSame('20.00', $this->metricsOf($html)[(string) $card->id]['minimum_percent']);
     }
 
     #[Test]
@@ -147,7 +145,7 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $this->makeOpenPeriod($card, ['calculation_meta' => null]);
 
-        $this->assertStringContainsString('data-testid="card-minimum-marker"', $this->overviewHtml());
+        $this->assertStringContainsString('Chi tiêu tối thiểu ≥ 3tr', $this->visibleTextOf($this->overviewHtml()));
     }
 
     #[Test]
@@ -190,7 +188,8 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $this->assertSame('2000000.00', $metrics['spent']);
         $this->assertFalse($metrics['meets_minimum']);
-        $this->assertStringContainsString("'bg-amber-500'", $html);
+        // v3: dòng điều kiện báo thiếu (pill xanh dương) thay cho thanh cam.
+        $this->assertStringContainsString('Chi tiêu tối thiểu ≥ 3tr Tổng chi kỳ này 2.000.000 đ Thiếu 1tr', $this->visibleTextOf($html));
     }
 
     #[Test]
@@ -206,7 +205,7 @@ class OverviewQuotaPresentationTest extends TestCase
         $metrics = $this->metricsOf($html)[(string) $card->id];
 
         $this->assertTrue($metrics['meets_minimum']);
-        $this->assertStringContainsString("'bg-emerald-500'", $html);
+        $this->assertStringContainsString('Chi tiêu tối thiểu ≥ 3tr Tổng chi kỳ này 8.000.000 đ Đã đạt', $this->visibleTextOf($html));
     }
 
     #[Test]
@@ -245,8 +244,8 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $html = $this->overviewHtml();
 
-        // Vạch đạt 250% nhưng thanh kẹp 100% — không `width` nào vượt 100%.
-        $this->assertStringContainsString('data-testid="card-progress-overflow"', $html);
+        // Đạt 250% nhưng thanh kẹp 100% — không `width` nào vượt 100%; nhãn ghi đã đạt.
+        $this->assertStringContainsString('✓ Đã đạt', $this->visibleTextOf($html));
 
         preg_match_all('/style="width: ([\d.]+)%"/', $html, $matches);
         $this->assertNotEmpty($matches[1], 'Không tìm thấy style width của thanh tiến độ.');
@@ -266,7 +265,7 @@ class OverviewQuotaPresentationTest extends TestCase
         $card = $this->makeUserCard($this->owner->id, ['desired_spend' => '10000000']);
         $this->spend($card, $this->makeSystemCategory(), '25000000');
 
-        $this->assertStringContainsString('Đã vượt mục tiêu', $this->overviewHtml());
+        $this->assertStringContainsString('✓ Đã đạt', $this->visibleTextOf($this->overviewHtml()));
     }
 
     // =====================================================================
@@ -282,7 +281,7 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $this->assertStringContainsString('data-testid="overview-display-options"', $html);
 
-        foreach (['toggle-spend' => 'display.spend', 'toggle-cashback' => 'display.cashback', 'toggle-quota' => 'display.quota'] as $testId => $model) {
+        foreach (['toggle-spent' => 'display.spent', 'toggle-cb' => 'display.cb', 'toggle-quota' => 'display.quota'] as $testId => $model) {
             $this->assertMatchesRegularExpression(
                 '/data-testid="'.$testId.'"/',
                 $html,
@@ -299,7 +298,7 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $html = $this->overviewHtml();
 
-        foreach (['toggle-spend', 'toggle-cashback', 'toggle-quota'] as $testId) {
+        foreach (['toggle-spent', 'toggle-cb', 'toggle-quota', 'toggle-policy', 'toggle-stmt', 'toggle-time', 'toggle-tip'] as $testId) {
             $this->assertMatchesRegularExpression(
                 '/data-testid="'.$testId.'"[^>]*\schecked/',
                 $html,
@@ -328,10 +327,10 @@ class OverviewQuotaPresentationTest extends TestCase
 
         // Mỗi phần bị buộc bởi ĐÚNG khoá của nó — bỏ tick một ô không đụng phần
         // khác, nên ba lựa chọn thực sự độc lập chứ không phải ba cái chung.
-        foreach (['spend' => 'card-spend-row', 'cashback' => 'card-cashback-row', 'quota' => 'card-quota-section'] as $key => $testId) {
+        foreach (['spent' => 'card-spend-row', 'cb' => 'card-cashback-row', 'quota' => 'card-quota-section'] as $key => $testId) {
             $this->assertSame(
                 1,
-                preg_match('/<(\w+)[^>]*data-testid="'.$testId.'"/', $html, $tag),
+                preg_match('/<(\w+)[^>]*data-testid="'.$testId.'"[^>]*>/', $html, $tag),
                 'Thiếu phần '.$testId
             );
 
@@ -343,7 +342,7 @@ class OverviewQuotaPresentationTest extends TestCase
         }
 
         // Cả ba khoá đều là khoá độc lập trong `display`.
-        foreach (['spend', 'cashback', 'quota'] as $key) {
+        foreach (['spent', 'cb', 'quota'] as $key) {
             $this->assertStringContainsString($key.': ', $html);
         }
     }
@@ -356,7 +355,7 @@ class OverviewQuotaPresentationTest extends TestCase
         $html = $this->overviewHtml();
 
         // Không cần backend ⇒ không có cột DB, không có migration, không gọi API.
-        $this->assertStringContainsString("ccDisplayStorageKey = 'cc.overview.display'", $html);
+        $this->assertStringContainsString("ccDisplayStorageKey = 'cc-display-v3'", $html);
         $this->assertStringContainsString('window.localStorage.setItem(ccDisplayStorageKey', $html);
         $this->assertStringContainsString('window.localStorage.getItem(ccDisplayStorageKey)', $html);
         // Áp lại lựa chọn đã lưu khi component khởi tạo.
@@ -411,13 +410,11 @@ class OverviewQuotaPresentationTest extends TestCase
         $this->assertFalse($metrics['quota']['has_tier_cashback_max']);
         $this->assertNull($metrics['quota']['tier_cashback_max']);
 
-        // Bậc không đặt trần ⇒ dòng cashback chỉ còn số đã đạt, KHÔNG bịa mẫu số.
-        $this->assertStringContainsString('Cashback dự kiến :', $html);
-        $this->assertSame(
-            0,
-            preg_match('/Cashback dự kiến\s*:.*?<span class="text-gray-500 tabular-nums"/s', $html),
-            'Không được vẽ dấu "/" mẫu số khi bậc không có trần.'
-        );
+        // Bậc không đặt trần ⇒ ô cashback chỉ còn số dự kiến, KHÔNG bịa "Trần X".
+        $box = $this->visibleTextOf($this->blockOfTestId($html, 'card-cashback-row'));
+        $this->assertStringContainsString('Cashback dự kiến', $box);
+        $this->assertStringContainsString('Không giới hạn trần', $box);
+        $this->assertStringNotContainsString('Trần ', $box);
     }
 
     // =====================================================================
@@ -546,12 +543,12 @@ class OverviewQuotaPresentationTest extends TestCase
         // Trần chung KHÔNG BAO GIỜ được in theo kiểu trần riêng ("/ 500.000").
         $this->assertDoesNotMatchRegularExpression('/\/\s*500\.000/', $row, 'Trần chung không được in thành trần riêng.');
 
-        // ĐÃ CHỐT — nhánh C (không trần riêng): `[đã dùng] → Có thể chi thêm ~[x]`.
-        // KHÔNG còn "· còn X đ" (ngân sách chung in chung với dòng riêng làm user
-        // tưởng đó là hạn mức của danh mục) và KHÔNG in trần chung ra dòng quota.
+        // v3 (không trần riêng): `[đã dùng] · cần chi [x]` + "Không trần" — KHÔNG in
+        // trần chung của bậc ra dòng quota như thể là hạn mức của danh mục.
         $this->assertStringNotContainsString('· còn', $row);
-        $this->assertStringNotContainsString('500.000', $row, 'Trần chung của bậc không được xuất hiện trên dòng quota.');
-        $this->assertStringContainsString('Có thể chi thêm ~10.000.000', $this->visibleTextOf($row));
+        $this->assertStringNotContainsString('500K', $row, 'Trần chung của bậc không được xuất hiện trên dòng quota.');
+        $this->assertStringContainsString('0đ · cần chi 10tr', $this->visibleTextOf($row));
+        $this->assertStringContainsString('Không trần', $this->visibleTextOf($row));
 
         // Toàn trang cũng không được còn dấu vết nhánh cũ.
         $this->assertStringNotContainsString('· còn', $html);
@@ -573,24 +570,14 @@ class OverviewQuotaPresentationTest extends TestCase
         $row = $this->quotaRowOf($this->overviewHtml());
 
         // "→ +2.000.000đ" là ký hiệu kỹ thuật, user không hiểu là phải chi bao
-        // nhiêu. Dòng phải nói thẳng "cần chi thêm khoảng bao nhiêu".
-        $this->assertStringContainsString('Có thể chi thêm', $row);
-        $this->assertStringContainsString('~', $row, 'Số tiền ước tính phải có dấu "~" vì nó là ƯỚC TÍNH, không phải số chắc chắn.');
+        // nhiêu. Dòng v3 nói thẳng "cần chi" + phần cashback còn nhận được.
+        $text = $this->visibleTextOf($row);
+        $this->assertStringContainsString('0đ / 300K · cần chi 6tr', $text);
+        $this->assertStringContainsString('Còn 300K', $text);
         $this->assertStringNotContainsString('→ +', $row);
-        $this->assertStringContainsString('6.000.000', $row);
 
-        // Dòng được phép xuống dòng trên màn 390px thay vì bị bóp nghẹt.
-        preg_match(
-            '/<li\b[^>]*data-testid="card-quota-row"/',
-            $this->overviewHtml(),
-            $liTag
-        );
-
-        $this->assertMatchesRegularExpression(
-            '/flex flex-wrap items-baseline/',
-            $liTag[0] ?? '',
-            'Dòng quota phải wrap được trên màn hình hẹp.'
-        );
+        // Cột tên co được (`min-width:0`) nên dòng không đẩy thẻ tràn ngang ở 390px.
+        $this->assertStringContainsString('<span style="min-width:0">', $row);
     }
 
     #[Test]
@@ -763,170 +750,95 @@ class OverviewQuotaPresentationTest extends TestCase
     }
 
     // =====================================================================
-    // §19.21 · Mobile: không tràn ngang
+    // §19.21 · Mobile: không tràn ngang (thẻ chi tiết v3)
     // =====================================================================
 
     #[Test]
     public function the_card_row_cannot_push_the_page_sideways(): void
     {
-        $card = $this->makeUserCard($this->owner->id, [
+        $this->makeUserCard($this->owner->id, [
             'name' => 'Một cái tên thẻ rất dài để kiểm tra việc cắt chữ trên điện thoại',
             'desired_spend' => '15000000',
         ]);
 
         $html = $this->overviewHtml();
 
-        // Ô chứa tiền phải co lại được, và tên thẻ cắt bằng ellipsis.
-        $this->assertStringContainsString('class="min-w-0 truncate"', $html);
-        // Không có chiều rộng cố định nào có thể tràn khung ở 390px.
+        // Cột tên co được trong flex (min-width:0) nên tên dài không đẩy thẻ tràn ngang.
+        $this->assertStringContainsString('<div style="flex:1;min-width:0">', $html);
+        // Thanh tiến độ nằm trong `.bar` (overflow:hidden trong CSS) nên vượt mục
+        // tiêu cũng không thò ra ngoài ô chứa.
+        $this->assertMatchesRegularExpression('/class="bar[^"]*"\s+data-testid="card-progress-track"/', $html);
+        $this->assertStringContainsString('.cc-ui .bar { position: relative; height: 8px; background: var(--line-2); border-radius: 999px; overflow: hidden; }', file_get_contents(resource_path('css/credit-card-ui.css')));
+        // Không có chiều rộng cố định kiểu Tailwind có thể tràn khung ở 390px.
         $this->assertDoesNotMatchRegularExpression('/\bw-\[\d+px\]/', $html);
-        $this->assertDoesNotMatchRegularExpression('/style="[^"]*\bwidth:\s*\d+px/', $html);
-        // Thanh tiến độ bị cắt phần vượt quá, nên kể cả vượt mục tiêu cũng không
-        // thò ra ngoài ô chứa.
-        $this->assertSame(
-            1,
-            preg_match('/data-testid="card-progress-track"/', $html),
-            'Thiếu ô chứa thanh tiến độ.'
-        );
-        $this->assertMatchesRegularExpression(
-            '/class="[^"]*overflow-hidden[^"]*"\s+data-testid="card-progress-track"/',
-            $html,
-            'Thanh tiến độ phải overflow-hidden để không tràn ngang.'
-        );
-        // Bảng số dùng `tabular-nums` để các dòng tiền không nhảy khi làm mới.
-        $this->assertStringContainsString('tabular-nums', $html);
+        // Số tiền dùng chữ số đều (`num` = tabular-nums) để không nhảy khi làm mới.
+        $this->assertStringContainsString('class="num"', $html);
     }
 
     #[Test]
-    public function the_card_name_is_truncated_rather_than_wrapped(): void
+    public function the_card_name_wraps_inside_a_shrinkable_column(): void
     {
         $this->makeUserCard($this->owner->id, [
             'name' => 'Một cái tên thẻ rất dài để kiểm tra việc cắt chữ trên điện thoại',
         ]);
 
-        // Cắt chữ, KHÔNG xuống dòng: cần đủ cả `truncate` và `min-w-0` (trong một
-        // flex, `min-w-0` mới cho phép phần tử co nhỏ lại được).
-        $this->assertMatchesRegularExpression(
-            '/data-testid="card-title"/',
-            $this->overviewHtml(),
-            'Thiếu ô tiêu đề thẻ.'
-        );
+        $html = $this->overviewHtml();
 
-        preg_match('/<\w+\b[^>]*data-testid="card-title"[^>]*>/', $this->overviewHtml(), $titleTag);
-
-        $this->assertMatchesRegularExpression(
-            '/\btruncate\b/',
-            $titleTag[0] ?? '',
-            'Tên thẻ phải cắt bằng ellipsis thay vì xuống dòng.'
-        );
-        $this->assertMatchesRegularExpression(
-            '/\bmin-w-0\b/',
-            $titleTag[0] ?? '',
-            'Tên thẻ phải có min-w-0 để co được trong flex.'
-        );
+        // v3: tên thẻ xuống dòng (h3, `overflow-wrap:anywhere` trong CSS) trong cột co được.
+        $this->assertMatchesRegularExpression('/<h3 data-testid="card-title">Một cái tên thẻ rất dài/', $html);
+        $this->assertStringContainsString('overflow-wrap: anywhere', file_get_contents(resource_path('css/credit-card-ui.css')));
     }
 
     // =====================================================================
-    // §19.23 · Header: dải màu pastel full-width
+    // Header v3: ô màu theo ngân hàng + tên + nhãn số ngày
     // =====================================================================
 
     #[Test]
-    public function each_card_header_is_a_flat_pastel_band_across_the_full_width(): void
+    public function each_card_header_shows_a_colour_chip_name_and_days_badge(): void
     {
         $this->makeUserCard($this->owner->id, ['name' => 'Thẻ một']);
 
         $html = $this->overviewHtml();
 
-        preg_match(
-            '/<div\b[^>]*data-testid="card-header"[^>]*>(.*?)<\/div>/s',
-            $html,
-            $band
-        );
+        preg_match('/<div class="ccard-head" data-testid="card-header">(.*?)<span class="pill/s', $html, $head);
 
-        $this->assertNotEmpty($band, 'Thiếu dải màu của header thẻ.');
-
-        // Thẻ mở đầu dải — lấy riêng thẻ mở để không tính nhầm class bên trong.
-        preg_match('/<div\b[^>]*data-testid="card-header"[^>]*>/', $html, $opening);
-
-        $tag = $opening[0] ?? '';
-
-        // Full-width: âm margin để dải tràn hết bề ngang thẻ, phục vụ `sm`.
-        $this->assertMatchesRegularExpression('/-mx-4\b/', $tag);
-        $this->assertMatchesRegularExpression('/sm:-mx-5\b/', $tag);
-        $this->assertMatchesRegularExpression('/-mt-4\b/', $tag, 'Dải phải áp sát mép trên, không hở padding.');
-
-        // Có nền pastel.
-        $this->assertMatchesRegularExpression(
-            '/\bbg-(?:blue|emerald|amber|purple|pink)-100\b/',
-            $tag,
-            'Header phải có nền pastel lấy từ bảng màu.'
-        );
-
-        // KHÔNG phải một ô bo góc có viền/đổ bóng ⇒ không phải card lồng trong card.
-        $this->assertDoesNotMatchRegularExpression('/\bborder\b/', $tag);
-        $this->assertDoesNotMatchRegularExpression('/\brounded\b/', $tag);
-        $this->assertDoesNotMatchRegularExpression('/\bshadow\b/', $tag);
-
-        // Tương phản: chữ xám RẤT ĐẬM trên nền pastel RẤT NHẠT.
-        preg_match('/<\w+\b[^>]*data-testid="card-title"[^>]*>/', $band[1] ?? '', $titleTag);
-
-        $this->assertMatchesRegularExpression(
-            '/\btext-gray-900\b/',
-            $titleTag[0] ?? '',
-            'Chữ trên nền pastel phải là xám rất đậm để đọc được ngoài trời.'
-        );
+        $this->assertNotEmpty($head, 'Thiếu header thẻ.');
+        $this->assertMatchesRegularExpression('/class="chip-color" style="width:44px;height:30px;background:#[0-9A-Fa-f]{6}"/', $head[1]);
+        $this->assertStringContainsString('data-testid="card-title"', $head[1]);
+        $this->assertStringContainsString('data-testid="card-spending-days"', $html);
     }
 
     #[Test]
-    public function the_pastel_palette_repeats_and_neighbouring_cards_never_share_a_colour(): void
+    public function cards_of_the_same_bank_share_a_colour_and_other_banks_differ(): void
     {
-        foreach (['A', 'B', 'C', 'D', 'E', 'F', 'G'] as $name) {
-            $this->makeUserCard($this->owner->id, ['name' => 'Thẻ '.$name]);
-        }
+        $bankA = $this->makeBank(['name' => 'Ngân hàng A']);
+        $bankB = $this->makeBank(['name' => 'Ngân hàng B']);
 
-        preg_match_all('/data-testid="card-header"/', $this->overviewHtml(), $bands);
+        $this->makeUserCard($this->owner->id, ['name' => 'A1', 'bank_id' => $bankA->id]);
+        $this->makeUserCard($this->owner->id, ['name' => 'A2', 'bank_id' => $bankA->id]);
+        $this->makeUserCard($this->owner->id, ['name' => 'B1', 'bank_id' => $bankB->id]);
 
-        $this->assertCount(7, $bands[0], 'Mỗi thẻ phải có đúng một dải màu.');
+        preg_match_all('/class="chip-color" style="width:44px;height:30px;background:(#[0-9A-Fa-f]{6})"/', $this->overviewHtml(), $colours);
 
-        // Màu nằm trong `class`, thẻ `data-testid` đứng sau nên thứ tự phải đúng.
-        preg_match_all(
-            '/<div\b[^>]*\bbg-([a-z]+)-100\b[^>]*data-testid="card-header"/',
-            $this->overviewHtml(),
-            $colours
-        );
-
-        $this->assertCount(7, $colours[1], 'Mỗi dải phải mang một màu pastel.');
-        // 7 thẻ > 5 màu ⇒ bảng màu PHẢI lặp lại.
-        $this->assertSame($colours[1][0], $colours[1][5], 'Bảng màu phải lặp lại khi nhiều thẻ.');
-        // Và hai thẻ cạnh nhau không bao giờ trùng màu.
-        for ($i = 1, $n = count($colours[1]); $i < $n; $i++) {
-            $this->assertNotSame(
-                $colours[1][$i - 1],
-                $colours[1][$i],
-                'Hai thẻ liền nhau không được cùng màu.'
-            );
-        }
+        $this->assertCount(3, $colours[1]);
+        $this->assertSame($colours[1][0], $colours[1][1], 'Cùng ngân hàng ⇒ cùng màu.');
+        $this->assertNotSame($colours[1][0], $colours[1][2], 'Khác ngân hàng ⇒ khác màu.');
     }
 
     #[Test]
-    public function the_detail_button_stays_on_the_header_row_next_to_the_name(): void
+    public function the_card_footer_offers_detail_and_add_transaction(): void
     {
-        $this->makeUserCard($this->owner->id, ['name' => 'Thẻ một']);
+        $card = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ một']);
 
         $html = $this->overviewHtml();
 
-        preg_match('/<div\b[^>]*data-testid="card-header"[^>]*>(.*?)<\/div>/s', $html, $band);
+        preg_match('/<div class="ccard-foot">(.*?)<\/div>/s', $html, $foot);
 
-        $this->assertNotEmpty($band, 'Thiếu dải màu của header thẻ.');
-
-        // Nút nằm TRONG dải màu, cạnh tên, và không bị co lại.
-        $this->assertStringContainsString('data-testid="card-title"', $band[1]);
-        $this->assertStringContainsString('data-testid="card-history-link"', $band[1]);
-
-        preg_match('/<a\b[^>]*data-testid="card-history-link"[^>]*>/', $band[1], $link);
-
-        $this->assertMatchesRegularExpression('/\bshrink-0\b/', $link[0] ?? '', 'Nút "Chi tiết" phải giữ nguyên kích thước.');
-        $this->assertMatchesRegularExpression('/\bwhitespace-nowrap\b/', $link[0] ?? '', 'Chữ nút không được xuống dòng.');
+        $this->assertNotEmpty($foot, 'Thiếu chân thẻ.');
+        $this->assertStringContainsString('data-testid="card-history-link"', $foot[1]);
+        $this->assertStringContainsString('Xem chi tiết', $foot[1]);
+        $this->assertStringContainsString('data-testid="card-add-transaction"', $foot[1]);
+        $this->assertStringContainsString("openForm({$card->id})", $foot[1]);
     }
 
     // =====================================================================
@@ -942,7 +854,7 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $this->assertStringContainsString('data-testid="card-history-link"', $html);
         $this->assertStringContainsString(route('credit-cards.transactions', ['userCard' => $card->id]), $html);
-        $this->assertStringContainsString('Chi tiết', $html);
+        $this->assertStringContainsString('Xem chi tiết', $html);
     }
 
     #[Test]
@@ -974,8 +886,7 @@ class OverviewQuotaPresentationTest extends TestCase
         // 500.000đ hoàn / 5% ⇒ 10.000.000đ chi thêm. Số này do Phase 2 tính;
         // Blade chỉ in lại đúng nó, chứ không tự chia lần nữa.
         $this->assertSame('10000000.00', $rule['spend_remaining_estimate']);
-        $this->assertSame('10.000.000', number_format((float) $rule['spend_remaining_estimate'], 0, ',', '.'));
-        $this->assertStringContainsString('10.000.000', $html);
+        $this->assertStringContainsString('cần chi 10tr', $this->visibleTextOf($this->quotaRowOf($html)));
     }
 
     // =====================================================================
@@ -1021,17 +932,13 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $row = $this->visibleTextOf($this->quotaRowOf($html));
 
-        $this->assertStringContainsString('365.500 đ / 400.000 đ', $row);
-        $this->assertStringContainsString('Có thể chi thêm ~345.000 đ', $row);
+        // v3 (số gọn): đã dùng 365.500 → 366K, trần 400K, cần chi 345K, còn 34.500 → 35K.
+        $this->assertStringContainsString('366K / 400K · cần chi 345K', $row);
+        $this->assertStringContainsString('Còn 35K', $row);
 
-        // KHÔNG in 0đ (cashback engine đã trả) và KHÔNG có "đ" thừa: đúng 3 mốc
-        // tiền trên dòng (đã dùng, trần, chi thêm) ⇒ đúng 3 chữ "đ".
-        $this->assertDoesNotMatchRegularExpression('/:\s*0 đ\s*\//', $row, 'Dòng quota không được mở đầu bằng 0 đ.');
-        $this->assertStringNotContainsString('4.000.000', $row);
-        $this->assertStringNotContainsString('345.000đ', $row);
-        $this->assertStringNotContainsString('345.000 đ đ', $row);
-        $this->assertStringNotContainsString('Có thể chi thêm ~345.000đ', $row);
-        $this->assertSame(3, substr_count($row, 'đ'), 'Dòng quota phải có đúng 3 hậu tố "đ".');
+        // KHÔNG in 0đ (cashback engine đã trả) và KHÔNG mời chi 4tr (400.000/10%).
+        $this->assertStringNotContainsString('0đ / 400K', $row, 'Dòng quota không được mở đầu bằng 0đ.');
+        $this->assertStringNotContainsString('4tr', $row);
     }
 
     #[Test]
@@ -1067,10 +974,10 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $row = $this->visibleTextOf($this->quotaRowOf($html));
 
-        $this->assertStringContainsString('400.000 đ / 400.000 đ', $row);
-        $this->assertStringContainsString('HẾT QUOTA', $row);
-        $this->assertStringNotContainsString('Có thể chi thêm', $row);
-        $this->assertStringNotContainsString('410.000', $row);
+        $this->assertStringContainsString('400K / 400K · đã nhận đủ', $row);
+        $this->assertStringContainsString('Hết quota', $row);
+        $this->assertStringNotContainsString('cần chi', $row);
+        $this->assertStringNotContainsString('410K', $row);
     }
 
     // =====================================================================
@@ -1107,11 +1014,12 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $row = $this->visibleTextOf($this->quotaRowOf($html));
 
-        // Nhánh B đã chốt: `[trần] / [trần] · HẾT QUOTA`.
-        $this->assertStringContainsString('400.000 đ / 400.000 đ · HẾT QUOTA', $row);
-        $this->assertStringNotContainsString('423.700', $row, 'Số vượt trần không được in ra.');
-        $this->assertStringNotContainsString('4.000.000', $row);
-        $this->assertStringNotContainsString('Có thể chi thêm', $row);
+        // v3: `[trần] / [trần] · đã nhận đủ` + pill "Hết quota".
+        $this->assertStringContainsString('400K / 400K · đã nhận đủ', $row);
+        $this->assertStringContainsString('Hết quota', $row);
+        $this->assertStringNotContainsString('424K', $row, 'Số vượt trần không được in ra.');
+        $this->assertStringNotContainsString('4tr', $row);
+        $this->assertStringNotContainsString('cần chi', $row);
         $this->assertStringNotContainsString('· còn', $html);
     }
 
@@ -1145,11 +1053,9 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $row = $this->visibleTextOf($this->quotaRowByLabel($html, 'Ẩm thực & Ăn uống'));
 
-        // Format A đã chốt — khớp đúng ví dụ user đưa ra.
-        $this->assertStringContainsString(
-            '103.400 đ / 300.000 đ → Có thể chi thêm ~983.000 đ',
-            $row
-        );
+        // v3: 103.400 → 103K / 300K · cần chi 983K; còn 196.600 → 197K.
+        $this->assertStringContainsString('103K / 300K · cần chi 983K', $row);
+        $this->assertStringContainsString('Còn 197K', $row);
         $this->assertStringNotContainsString('· còn', $row);
     }
 
@@ -1188,9 +1094,10 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $row = $this->visibleTextOf($this->quotaRowByLabel($html, 'Mua sắm'));
 
-        $this->assertStringContainsString('700.000 đ / 700.000 đ · HẾT QUOTA', $row);
-        $this->assertStringNotContainsString('300.000 đ / 700.000 đ', $row);
-        $this->assertStringNotContainsString('Có thể chi thêm', $row);
+        $this->assertStringContainsString('700K / 700K · đã nhận đủ', $row);
+        $this->assertStringContainsString('Hết quota', $row);
+        $this->assertStringNotContainsString('300K / 700K', $row);
+        $this->assertStringNotContainsString('cần chi', $row);
     }
 
     #[Test]
@@ -1220,10 +1127,11 @@ class OverviewQuotaPresentationTest extends TestCase
 
         $row = $this->visibleTextOf($this->quotaRowByLabel($html, 'Shopee'));
 
-        $this->assertStringContainsString('300.000 đ · HẾT QUOTA', $row);
-        $this->assertStringNotContainsString('/', $row, 'Không có trần riêng thì không được có mẫu số.');
+        $this->assertStringContainsString('300K · đã nhận đủ', $row);
+        $this->assertStringContainsString('Hết quota', $row);
+        $this->assertStringNotContainsString('300K /', $row, 'Không có trần riêng thì không được có mẫu số.');
         $this->assertStringNotContainsString('· còn', $row);
-        $this->assertStringNotContainsString('Có thể chi thêm', $row);
+        $this->assertStringNotContainsString('cần chi', $row);
     }
 
     #[Test]
@@ -1262,12 +1170,12 @@ class OverviewQuotaPresentationTest extends TestCase
         $shopeeRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Shopee'));
         $foodRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Ăn uống'));
 
-        $this->assertStringContainsString('365.500 đ / 400.000 đ', $shopeeRow);
-        $this->assertStringContainsString('20.000 đ / 400.000 đ', $foodRow);
+        $this->assertStringContainsString('366K / 400K', $shopeeRow);
+        $this->assertStringContainsString('20K / 400K', $foodRow);
 
         // Mỗi dòng một rate riêng: 345.000 = 34.500/10%, 19.000.000 = 380.000/2%.
-        $this->assertStringContainsString('Có thể chi thêm ~345.000 đ', $shopeeRow);
-        $this->assertStringContainsString('Có thể chi thêm ~19.000.000 đ', $foodRow);
+        $this->assertStringContainsString('cần chi 345K', $shopeeRow);
+        $this->assertStringContainsString('cần chi 19tr', $foodRow);
     }
 
     // =====================================================================
@@ -1316,21 +1224,22 @@ class OverviewQuotaPresentationTest extends TestCase
 
         // Bảo hiểm: danh mục tự hết trước (400.000 = trần riêng 400.000).
         $insuranceRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Bảo hiểm'));
-        $this->assertStringContainsString('400.000 đ / 400.000 đ · HẾT QUOTA', $insuranceRow);
+        $this->assertStringContainsString('400K / 400K · đã nhận đủ', $insuranceRow);
 
         // Y tế: trần RIÊNG vẫn còn 400.000 nhưng trần CHUNG đã hết — tử số
-        // phải là mức đã dùng THẬT 400.000, KHÔNG phải "800.000 / 800.000".
+        // phải là mức đã dùng THẬT 400.000, KHÔNG phải "800K / 800K".
         $healthRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Y tế'));
-        $this->assertStringContainsString('400.000 đ / 800.000 đ · HẾT QUOTA', $healthRow);
-        $this->assertStringNotContainsString('800.000 đ / 800.000', $healthRow);
+        $this->assertStringContainsString('400K / 800K · đã nhận đủ', $healthRow);
+        $this->assertStringNotContainsString('800K / 800K', $healthRow);
 
-        // Giáo dục: chưa chi gì ⇒ 0/800.000 — vẫn là "HẾT QUOTA" vì bậc hết.
+        // Giáo dục: chưa chi gì ⇒ 0/800K — vẫn là hết quota vì bậc hết.
         $educationRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Giáo dục'));
-        $this->assertStringContainsString('0 đ / 800.000 đ · HẾT QUOTA', $educationRow);
+        $this->assertStringContainsString('0đ / 800K · đã nhận đủ', $educationRow);
 
         // Không dòng nào được mời "chi thêm" khi quỹ chung đã cạn.
         foreach ([$insuranceRow, $healthRow, $educationRow] as $row) {
-            $this->assertStringNotContainsString('Có thể chi thêm', $row);
+            $this->assertStringContainsString('Hết quota', $row);
+            $this->assertStringNotContainsString('cần chi', $row);
         }
     }
 
@@ -1363,8 +1272,8 @@ class OverviewQuotaPresentationTest extends TestCase
 
         // Bảo hiểm: hết vì trần RIÊNG của chính nó (bachelor vẫn còn phòng).
         $insuranceRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Bảo hiểm'));
-        $this->assertStringContainsString('400.000 đ / 400.000 đ · HẾT QUOTA', $insuranceRow);
-        $this->assertStringNotContainsString('Có thể chi thêm', $insuranceRow);
+        $this->assertStringContainsString('400K / 400K · đã nhận đủ', $insuranceRow);
+        $this->assertStringNotContainsString('cần chi', $insuranceRow);
 
         // Y tế: quỹ chung còn 300.000 ⇒ mời "chi thêm" 3.000.000 (300.000 / 10%),
         // KHÔNG bị nối gót Bảo hiểm thành "hết".
@@ -1372,9 +1281,8 @@ class OverviewQuotaPresentationTest extends TestCase
         $this->assertFalse($healthRule['is_exhausted']);
 
         $healthRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Y tế'));
-        $this->assertStringContainsString('100.000 đ / 800.000 đ', $healthRow);
-        $this->assertStringContainsString('Có thể chi thêm ~3.000.000 đ', $healthRow);
-        $this->assertStringNotContainsString('· HẾT QUOTA', $healthRow);
+        $this->assertStringContainsString('100K / 800K · cần chi 3tr', $healthRow);
+        $this->assertStringNotContainsString('Hết quota', $healthRow);
     }
 
     // =====================================================================
@@ -1407,11 +1315,12 @@ class OverviewQuotaPresentationTest extends TestCase
         $this->assertStringContainsString('<span>50.000&nbsp;<span>nghìn</span></span>', $html);
         $this->assertStringContainsString('<span>4.569&nbsp;<span>nghìn</span></span>', $html);
 
-        // Dòng quota: 456.999 ⇒ 456, ước lượng 3.430.010 ⇒ 3.430.
+        // Dòng quota v3 dùng số gọn (K/tr) không phụ thuộc đơn vị: 456.999 ⇒ 457K,
+        // ước lượng 3.430.010 ⇒ 3,43tr — không còn số VND thô/thập phân lẻ.
         $row = $this->visibleTextOf($this->quotaRowByLabel($html, 'Y tế'));
-        $this->assertStringContainsString('456 nghìn / 800 nghìn', $row);
-        $this->assertStringContainsString('Có thể chi thêm ~3.430 nghìn', $row);
-        $this->assertStringNotContainsString(',', $row, 'Dòng quota không được chứa dấu thập phân.');
+        $this->assertStringContainsString('457K / 800K · cần chi 3,43tr', $row);
+        $this->assertStringNotContainsString('456.999', $row);
+        $this->assertStringNotContainsString('3.430.010', $row);
 
         // Chốt cả trang: không còn bản hiển thị VND thô/thập phân nào.
         $visible = $this->visibleTextOf($html);
@@ -1472,44 +1381,29 @@ class OverviewQuotaPresentationTest extends TestCase
         // dòng đầu và dòng quota PHẢI nói cùng một sự thật.
         $this->assertSame('800000.00', $metrics['expected_cashback']);
 
-        $insuranceRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Bảo hiểm'));
-        $this->assertStringContainsString('400.000 đ / 400.000 đ · HẾT QUOTA', $insuranceRow);
+        // Hết quota thì phải là HẾT ở mọi dòng — không một dòng được mời chi thêm,
+        // kể cả dòng có tử số lẻ (456.382,50 ⇒ 456K).
+        $expected = [
+            'Bảo hiểm' => '400K / 400K · đã nhận đủ',
+            'Y tế' => '456K / 800K · đã nhận đủ',
+            'Giáo dục' => '0đ / 800K · đã nhận đủ',
+        ];
 
-        // 456.382,50 VND hiển thị làm tròn lên 456.383 (hợp đồng VND), nhưng
-        // hết quota thì phải là HẾT — không một dòng được mời chi thêm.
-        $healthRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Y tế'));
-        $this->assertStringContainsString('456.383 đ / 800.000 đ · HẾT QUOTA', $healthRow);
-
-        // Giáo dục: chưa chi gì ⇒ 0/800 — vẫn "HẾT QUOTA" vì bậc đã hết.
-        $educationRow = $this->visibleTextOf($this->quotaRowByLabel($html, 'Giáo dục'));
-        $this->assertStringContainsString('0 đ / 800.000 đ · HẾT QUOTA', $educationRow);
-
-        foreach ([$insuranceRow, $healthRow, $educationRow] as $row) {
-            $this->assertStringNotContainsString('Có thể chi thêm', $row);
+        foreach ($expected as $label => $text) {
+            $row = $this->visibleTextOf($this->quotaRowByLabel($html, $label));
+            $this->assertStringContainsString($text, $row);
+            $this->assertStringContainsString('Hết quota', $row);
+            $this->assertStringNotContainsString('cần chi', $row);
         }
 
-        // Đổi sang nghìn — đúng cái đơn vị người dùng thật đã thấy (456).
+        // Đổi sang nghìn: số gọn của v3 không đổi theo đơn vị, logic cũng không.
         $this->switchToThousandUnit();
         $html = $this->overviewHtml();
 
-        $this->assertStringContainsString(
-            '400 nghìn / 400 nghìn · HẾT QUOTA',
-            $this->visibleTextOf($this->quotaRowByLabel($html, 'Bảo hiểm')),
-        );
-        $this->assertStringContainsString(
-            '456 nghìn / 800 nghìn · HẾT QUOTA',
-            $this->visibleTextOf($this->quotaRowByLabel($html, 'Y tế')),
-        );
-        $this->assertStringContainsString(
-            '0 nghìn / 800 nghìn · HẾT QUOTA',
-            $this->visibleTextOf($this->quotaRowByLabel($html, 'Giáo dục')),
-        );
-
-        foreach (['Bảo hiểm', 'Y tế', 'Giáo dục'] as $label) {
-            $this->assertStringNotContainsString(
-                'Có thể chi thêm',
-                $this->visibleTextOf($this->quotaRowByLabel($html, $label)),
-            );
+        foreach ($expected as $label => $text) {
+            $row = $this->visibleTextOf($this->quotaRowByLabel($html, $label));
+            $this->assertStringContainsString($text, $row);
+            $this->assertStringNotContainsString('cần chi', $row);
         }
     }
 
@@ -1534,19 +1428,18 @@ class OverviewQuotaPresentationTest extends TestCase
         $this->assertSame('1.00', $quota['tier_cashback_remaining']);
         $this->assertFalse($quota['is_exhausted']);
 
+        // Số gọn làm tròn 799.999 thành "800K / 800K" — TRÔNG như đã đủ, nhưng 1đ vẫn
+        // còn thật: logic KHÔNG được phán "hết" vì con số hiển thị.
         $row = $this->visibleTextOf($this->quotaRowByLabel($html, 'Y tế'));
-        $this->assertStringContainsString('799.999 đ / 800.000 đ', $row);
-        $this->assertStringContainsString('Có thể chi thêm ~10 đ', $row);
-        $this->assertStringNotContainsString('· HẾT QUOTA', $row);
+        $this->assertStringContainsString('800K / 800K · cần chi 10đ', $row);
+        $this->assertStringContainsString('Còn 1đ', $row);
+        $this->assertStringNotContainsString('Hết quota', $row);
 
-        // Đổi sang nghìn: display làm tròn thành "799 / 800" — TRÔNG như sắp hết
-        // nhưng 1đ vẫn còn thật, và logic KHÔNG được phán "hết" vì con số hiển thị.
         $this->switchToThousandUnit();
         $row = $this->visibleTextOf($this->quotaRowByLabel($this->overviewHtml(), 'Y tế'));
 
-        $this->assertStringContainsString('799 nghìn / 800 nghìn', $row);
-        $this->assertStringContainsString('Có thể chi thêm', $row);
-        $this->assertStringNotContainsString('· HẾT QUOTA', $row);
+        $this->assertStringContainsString('cần chi 10đ', $row);
+        $this->assertStringNotContainsString('Hết quota', $row);
     }
 
     #[Test]
@@ -1559,27 +1452,28 @@ class OverviewQuotaPresentationTest extends TestCase
                 'label' => 'VND + đ',
                 'switch' => null,
                 'rows' => [
-                    'Bảo hiểm' => '400.000 đ / 400.000 đ',
-                    'Y tế' => '456.383 đ / 800.000 đ',
-                    'Giáo dục' => '0 đ / 800.000 đ',
+                    'Bảo hiểm' => '400K / 400K',
+                    'Y tế' => '456K / 800K',
+                    'Giáo dục' => '0đ / 800K',
                 ],
             ],
             [
+                // Dòng quota v3 dùng số gọn K/tr cho mọi đơn vị.
                 'label' => 'nghìn + nghìn',
                 'switch' => fn () => $this->switchToThousandUnit(),
                 'rows' => [
-                    'Bảo hiểm' => '400 nghìn / 400 nghìn',
-                    'Y tế' => '456 nghìn / 800 nghìn',
-                    'Giáo dục' => '0 nghìn / 800 nghìn',
+                    'Bảo hiểm' => '400K / 400K',
+                    'Y tế' => '456K / 800K',
+                    'Giáo dục' => '0đ / 800K',
                 ],
             ],
             [
                 'label' => 'nghìn + ký tự rỗng',
                 'switch' => fn () => $this->switchToThousandUnitWithEmptySymbol(),
                 'rows' => [
-                    'Bảo hiểm' => '400 / 400',
-                    'Y tế' => '456 / 800',
-                    'Giáo dục' => '0 / 800',
+                    'Bảo hiểm' => '400K / 400K',
+                    'Y tế' => '456K / 800K',
+                    'Giáo dục' => '0đ / 800K',
                 ],
             ],
         ];
@@ -1602,9 +1496,9 @@ class OverviewQuotaPresentationTest extends TestCase
             foreach ($unit['rows'] as $label => $numeratorOverMax) {
                 $row = $this->visibleTextOf($this->quotaRowByLabel($html, $label));
 
-                $this->assertStringContainsString($numeratorOverMax, $row, "{$unit['label']} · {$label}");
-                $this->assertStringContainsString('· HẾT QUOTA', $row, "{$unit['label']} · {$label}");
-                $this->assertStringNotContainsString('Có thể chi thêm', $row, "{$unit['label']} · {$label}");
+                $this->assertStringContainsString($numeratorOverMax.' · đã nhận đủ', $row, "{$unit['label']} · {$label}");
+                $this->assertStringContainsString('Hết quota', $row, "{$unit['label']} · {$label}");
+                $this->assertStringNotContainsString('cần chi', $row, "{$unit['label']} · {$label}");
             }
         }
     }
@@ -1646,59 +1540,45 @@ class OverviewQuotaPresentationTest extends TestCase
     // =====================================================================
 
     #[Test]
-    public function the_estimate_keeps_its_amount_typography_identical_to_the_other_amounts(): void
+    public function the_quota_line_amounts_use_the_designs_two_typographies(): void
     {
         $fixture = $this->overviewHtmlForTwoTierQuota(3655000.0);
 
         $row = $this->quotaRowByLabel($fixture, 'Shopee');
-        $estimate = $this->markupOfTestId($row, 'card-quota-estimate');
 
-        // Số tiền phảI nằm trực tiếp trong span xanh, không có wrapper nào ép thêm
-        // font-size/weight — chính wrapper đó làm "345.000" đậm hơn "đ" của nó.
-        $this->assertStringContainsString('class="font-semibold text-emerald-600"', $estimate);
-        $this->assertStringNotContainsString('font-bold', $estimate);
-
-        $inner = substr($estimate, (int) strpos($estimate, '>') + 1);
-        $this->assertStringNotContainsString(
-            'class="',
-            $inner,
-            'Số tiền không được bọc trong span mang class riêng — nó phải kế thừa cả của cụm xanh.',
-        );
-
-        // Hậu tố "đ" kế thừa, không tự mang class cỡ chữ/độ đậm nào. Đây là nơi
-        // duy nhất của module được phép thêm style cho hậu tố — và nay là không.
-        foreach ($this->moneySuffixSpansOf($row) as $suffix) {
-            $this->assertSame('', trim($suffix), 'Hậu tố "đ" không được mang class riêng.');
-        }
-
-        // Cả ba mốc tiền trên dòng cùng cỡ chữ và cùng độ đậm: số tiền của dòng
-        // quota là 12px/600 (`font-semibold` trên `<li>` và span xanh), nên "đ"
-        // bám theo số chứ không nhảy lên 16px.
-        $this->assertSame(1, preg_match('/class="font-semibold text-emerald-600"[^>]*>/', $estimate));
+        // v3: dòng phụ (xám, `.s`) gồm đã dùng / trần · cần chi (đậm, màu cam); cột
+        // phải (`.r`, xanh đậm) là cashback còn nhận được. Tên danh mục kèm tỉ lệ %.
+        $this->assertMatchesRegularExpression('/<span class="s">366K \/ 400K · <b class="need">cần chi 345K<\/b><\/span>/u', $row);
+        $this->assertMatchesRegularExpression('/<span class="rate" data-testid="card-quota-rate">\d+(,\d+)?%<\/span>/u', $row);
+        $this->assertStringContainsString('<span class="r">Còn 35K</span>', $row);
     }
 
     #[Test]
     public function no_money_amount_on_a_quota_line_can_break_before_its_currency_suffix(): void
     {
         $fixture = $this->overviewHtmlForTwoTierQuota(3655000.0);
-        $row = $this->quotaRowByLabel($fixture, 'Shopee');
+        $row = $this->visibleTextOf($this->quotaRowByLabel($fixture, 'Shopee'));
 
-        // "345.000 đ" là đơn vị duy nhất được phép xuống dòng, không bao giờ
-        // tách ra "345.000" / "đ" — space thường là chỗ ngắt dòng duy nhất.
-        $this->moneyAmountNeverBreaks($row, ['365.500', '400.000', '345.000']);
+        // Số gọn ("366K", "345K") không có khoảng trắng giữa số và đơn vị nên không
+        // thể tách dòng; cả dòng phụ và cột phải đều `white-space: nowrap`.
+        foreach (['366K', '400K', '345K', '35K'] as $amount) {
+            $this->assertStringContainsString($amount, $row);
+        }
+
+        $css = file_get_contents(resource_path('css/credit-card-ui.css'));
+        $this->assertStringContainsString('.cc-ui .qrow .s { display: block; font-size: 12px; color: var(--muted-2); white-space: nowrap; }', $css);
+        $this->assertStringContainsString('.cc-ui .qrow .r { justify-self: end; font-size: 13px; font-weight: 700; color: var(--money); white-space: nowrap; }', $css);
     }
 
     #[Test]
     public function a_long_estimate_still_keeps_its_amount_on_one_line(): void
     {
-        // 3.000.000 × 10% = 300.000 ⇒ còn 100.000 hoàn tiền ⇒ 1.000.000đ.
-        // Các số dài hơn ("2.666.667", "5.333.333") chỉ khác độ dài chuỗi, cùng
-        // cơ chế: `&nbsp;` nối "đ" vào số nên cả cụm phải xuống dòng cùng nhau.
+        // 3.000.000 × 10% = 300.000 ⇒ còn 100.000 hoàn tiền ⇒ cần chi 1.000.000đ.
         $fixture = $this->overviewHtmlForTwoTierQuota(3000000.0);
-        $row = $this->quotaRowByLabel($fixture, 'Shopee');
+        $row = $this->visibleTextOf($this->quotaRowByLabel($fixture, 'Shopee'));
 
-        $this->assertStringContainsString('Có thể chi thêm ~1.000.000 đ', $this->visibleTextOf($row));
-        $this->moneyAmountNeverBreaks($row, ['1.000.000']);
+        $this->assertStringContainsString('300K / 400K · cần chi 1tr', $row);
+        $this->assertStringContainsString('Còn 100K', $row);
     }
 
     #[Test]
@@ -2021,6 +1901,30 @@ class OverviewQuotaPresentationTest extends TestCase
                 "Số tiền {$amount} phải nối hậu tố bằng &nbsp; để không đứt dòng.",
             );
         }
+    }
+
+    /** Markup đầy đủ của phần tử mang testid, cân bằng thẻ lồng cùng tên. */
+    private function blockOfTestId(string $html, string $testId): string
+    {
+        $position = strpos($html, 'data-testid="'.$testId.'"');
+        $this->assertNotFalse($position, "Không tìm thấy data-testid={$testId}.");
+
+        $start = (int) strrpos(substr($html, 0, (int) $position), '<');
+        preg_match('/^<([a-z0-9]+)/i', substr($html, $start, 20), $m);
+        $tag = $m[1];
+
+        preg_match_all('#<(/?)'.$tag.'\b#i', $html, $marks, PREG_OFFSET_CAPTURE, $start);
+        $depth = 0;
+
+        foreach ($marks[0] as $i => $mark) {
+            $depth += $marks[1][$i][0] === '/' ? -1 : 1;
+
+            if ($depth === 0) {
+                return substr($html, $start, $mark[1] - $start);
+            }
+        }
+
+        $this->fail("Phần tử {$testId} không đóng.");
     }
 
     /** Bóc đúng markup của dòng quota thứ `$index` để soi một dòng, không soi cả trang. */

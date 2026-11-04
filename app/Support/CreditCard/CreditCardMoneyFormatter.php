@@ -73,6 +73,30 @@ final class CreditCardMoneyFormatter
     }
 
     /**
+     * Số tiền GỌN cho chỗ chật (thẻ Tổng quan): `1,5tr`, `100K`, `500đ`.
+     *
+     * Không theo đơn vị của user: "tr"/"K" đã tự nói đơn vị, và cùng một ô chật
+     * không đủ chỗ cho "nghìn". ≥ 1 triệu ⇒ tối đa 2 số lẻ; ≥ 1 nghìn ⇒ làm tròn.
+     */
+    public static function compact(mixed $value): string
+    {
+        $amount = (float) ($value ?? 0);
+        $abs = abs($amount);
+
+        if ($abs >= 1_000_000) {
+            $label = number_format($amount / 1_000_000, 2, ',', '.');
+
+            return rtrim(rtrim($label, '0'), ',').'tr';
+        }
+
+        if ($abs >= 1_000) {
+            return number_format(round($amount / 1_000), 0, ',', '.').'K';
+        }
+
+        return number_format($amount, 0, ',', '.').'đ';
+    }
+
+    /**
      * CHỈ phần số, không hậu tố: `4.237.000` hoặc `4.237`.
      *
      * @param  mixed  $value  Số tiền VND.

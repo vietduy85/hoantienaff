@@ -2,6 +2,7 @@
 
 namespace App\Services\CreditCard;
 
+use App\Models\CreditCard\CreditCardStatement;
 use App\Models\CreditCard\CumulativeSpendUpdate;
 use App\Models\CreditCard\Transaction;
 use App\Models\CreditCard\UserCard;
@@ -105,11 +106,17 @@ class CreditCardCumulativeSpendService
             ? null
             : Decimal::money($card->annual_fee_waiver_spend);
 
-        $cumulative = $baseline === null ? null : Decimal::add($baseline, $spend);
-
         // Ngày đã lưu của mốc (nếu có). Đây là "sự thật" của mốc: khi kỳ chuyển
         // sang kỳ mới, ngày này KHÔNG đổi, nên mốc và ngày luôn khớp nhau.
         $storedDate = $card->cumulative_spend_baseline_date;
+
+        // Các kỳ ĐÃ CHỐT nằm giữa ngày mốc và kỳ hiện tại. Trước đây lũy kế chỉ là
+        // mốc + kỳ hiện tại, nên qua kỳ mới thì kỳ vừa chốt rơi mất khỏi con số.
+        $gap = $baseline === null
+            ? ['amount' => '0.00', 'periods' => []]
+            : $this->closedSpendSince($card, $today, $storedDate === null ? null : CarbonImmutable::instance($storedDate));
+
+        $cumulative = $baseline === null ? null : Decimal::add(Decimal::add($baseline, $gap['amount']), $spend);
 
         // Nhãn hiển thị: ưu tiên ngày đã lưu; mốc chưa có ngày (dữ liệu cũ) thì
         // lấy ngày chốt kỳ trước hiện tại làm gợi ý. Thẻ chưa đủ cấu hình kỳ ⇒
@@ -160,6 +167,9 @@ class CreditCardCumulativeSpendService
             // Chi tiêu KỲ HIỆN TẠI — chỉ đọc, khoá `period_spend` để không trùng
             // tên với khái niệm "chi tiêu đủ điều kiện" của engine cashback.
             'period_spend' => $spend,
+            // Chi tiêu các kỳ đã chốt SAU ngày mốc (chưa nằm trong mốc), cũ → mới.
+            'closed_spend' => $gap['amount'],
+            'closed_periods' => $gap['periods'],
             'cumulative' => $cumulative,
             'progress_percent' => $hasProgress ? (float) Decimal::percent($cumulative, $threshold) : null,
             // Số tiền còn thiếu = ngưỡng − tổng lũy kế, TỐI THIỂU bằng 0 (vượt
@@ -230,6 +240,58 @@ class CreditCardCumulativeSpendService
             ->sum('amount');
 
         return Decimal::money($total);
+    }
+
+    /**
+     * Chi tiêu các kỳ đã chốt có ngày kết thúc SAU `$baselineDate`, tức phần mốc chưa
+     * bao gồm. Mỗi kỳ ưu tiên số trên SAO KÊ ngân hàng (đã nhập), chưa nhập thì cộng
+     * giao dịch của kỳ. Kỳ đi theo RANH GIỚI chu kỳ hiện tại của thẻ (`findByBoundaries`)
+     * nên kỳ mồ côi sau khi đổi ngày sao kê không bị cộng trùng. Chỉ đọc, không tạo kỳ.
+     *
+     * @return array{amount: string, periods: list<array{start_label: string, end_label: string, amount: string, source: string}>}
+     */
+    private function closedSpendSince(UserCard $card, CarbonImmutable $today, ?CarbonImmutable $baselineDate): array
+    {
+        if ($baselineDate === null) {
+            return ['amount' => '0.00', 'periods' => []];
+        }
+
+        $total = '0.00';
+        $periods = [];
+        [$start, $end] = $this->periods->completedBoundaries($card, $today);
+
+        // Chặn vòng lặp: mốc quá cũ thì chỉ lùi tối đa 24 kỳ.
+        for ($i = 0; $i < 24 && $end->greaterThan($baselineDate->endOfDay()); $i++) {
+            $period = $this->periods->findByBoundaries($card, $start, $end);
+            $statement = $period === null ? null : CreditCardStatement::query()
+                ->where('user_card_id', $card->id)
+                ->where('statement_period_id', $period->id)
+                ->first();
+
+            $statementSpend = $statement === null ? null : Decimal::money($statement->actual_spend);
+
+            if ($statementSpend !== null && Decimal::isPositive($statementSpend)) {
+                [$amount, $source] = [$statementSpend, 'statement'];
+            } else {
+                $amount = $period === null ? '0.00' : Decimal::money(Transaction::query()
+                    ->where('user_card_id', $card->id)
+                    ->where('statement_period_id', $period->id)
+                    ->sum('amount'));
+                $source = 'transactions';
+            }
+
+            $total = Decimal::add($total, $amount);
+            array_unshift($periods, [
+                'start_label' => $start->format('d/m/Y'),
+                'end_label' => $end->format('d/m/Y'),
+                'amount' => $amount,
+                'source' => $source,
+            ]);
+
+            [$start, $end] = $this->periods->boundariesForDate($card, $start->subDay());
+        }
+
+        return ['amount' => $total, 'periods' => $periods];
     }
 
     private function normalizeBaseline(mixed $value): string

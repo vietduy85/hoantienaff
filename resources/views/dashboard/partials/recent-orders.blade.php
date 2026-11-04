@@ -17,7 +17,7 @@
                         <div class="text-sm text-gray-800 truncate">{{ $order->shop_name ?: $order->platform }}</div>
                         <div class="text-xs text-gray-400">
                             {{ $order->platform }} · {{ $order->ordered_at ? \Illuminate\Support\Carbon::parse($order->ordered_at)->format('d/m/Y') : '—' }}
-                            · <span class="{{ $order->affiliate_status === 'Hoàn thành' ? 'text-emerald-600' : ($order->affiliate_status === 'Đã hủy' ? 'text-red-500' : 'text-gray-500') }}">{{ $order->affiliate_status }}</span>
+                            · <span class="{{ ['Hoàn thành' => 'text-emerald-600', 'Đã hủy' => 'text-red-500', 'Không hợp lệ' => 'text-orange-600'][$order->display_status] ?? 'text-gray-500' }}">{{ $order->display_status }}</span>
                         </div>
                     </div>
                     <div class="text-right shrink-0">

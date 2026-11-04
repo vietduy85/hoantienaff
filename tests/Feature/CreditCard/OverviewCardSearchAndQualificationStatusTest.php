@@ -65,15 +65,16 @@ class OverviewCardSearchAndQualificationStatusTest extends TestCase
         $html = $this->overviewHtml();
         $row = $this->qualificationRowByLabel($html, 'Shopee');
 
-        $this->assertStringContainsString('→ ĐÃ ĐẠT ĐIỀU KIỆN', $this->visibleTextOf($row));
+        // v3: nhãn "Đã đạt" trong pill xanh (dòng "Điều kiện của thẻ").
+        $this->assertStringContainsString('Đã đạt', $this->visibleTextOf($row));
         $this->assertStringContainsString('data-testid="card-qualification-met"', $row);
         $this->assertStringNotContainsString('data-testid="card-qualification-remaining"', $row);
-        $this->assertStringNotContainsString('Còn thiếu', $this->visibleTextOf($row));
+        $this->assertStringNotContainsString('Thiếu', $this->visibleTextOf($row));
 
-        // Nhãn phải do Alpine vẽ lại (x-text) từ cờ `met` chung — không phải chữ
-        // tĩnh server render rồi đứng yên sau refresh.
-        $this->assertStringContainsString('x-text="qualificationConditionStatus(', $row);
-        $this->assertStringContainsString('qualificationConditionMet(', $row);
+        // Nhãn phải do Alpine vẽ lại (x-text) từ `policy_rows` của `ov` — không phải
+        // chữ tĩnh server render rồi đứng yên sau refresh.
+        $this->assertStringContainsString(".pill_label')", $row);
+        $this->assertStringContainsString(".met')", $row);
     }
 
     #[Test]
@@ -84,10 +85,10 @@ class OverviewCardSearchAndQualificationStatusTest extends TestCase
         $html = $this->overviewHtml();
         $row = $this->qualificationRowByLabel($html, 'Shopee');
 
-        $this->assertStringContainsString('→ Còn thiếu 500.000 đ', $this->visibleTextOf($row));
+        $this->assertStringContainsString('Thiếu 500K', $this->visibleTextOf($row));
         $this->assertStringContainsString('data-testid="card-qualification-remaining"', $row);
         $this->assertStringNotContainsString('data-testid="card-qualification-met"', $row);
-        $this->assertStringContainsString('x-text="qualificationConditionStatus(', $row);
+        $this->assertStringContainsString(".pill_label')", $row);
     }
 
     #[Test]
@@ -154,7 +155,8 @@ class OverviewCardSearchAndQualificationStatusTest extends TestCase
 
         $this->assertFalse($condition['met']);
         $this->assertSame('1000.00', $condition['remaining']);
-        $this->assertStringContainsString('→ Còn thiếu 1 nghìn', $this->visibleTextOf($this->qualificationRowByLabel($html, 'Shopee')));
+        // Nhãn gọn của v3 ("1K") không phụ thuộc đơn vị tiền của người dùng.
+        $this->assertStringContainsString('Thiếu 1K', $this->visibleTextOf($this->qualificationRowByLabel($html, 'Shopee')));
     }
 
     // =====================================================================

@@ -9,11 +9,46 @@ $travelPlatforms = collect(config('travel.platforms'))
     $navIsWallet = request()->routeIs('wallet.*', 'orders.*', 'referrals.*', 'profile.*');
     $navIsCard = request()->routeIs('credit-cards.*');
     $navIsMore = request()->routeIs('guide.*', 'price-comparison.*', 'promotion-news.*');
+
+    // Menu cá nhân (mọi user) và menu Quản trị gom theo module. Mỗi mục: [nhãn, route, mẫu route đang mở].
+    $navUser = auth()->user();
+    $navAccountItems = [
+        ['Tài khoản', 'profile.edit', 'profile.*'],
+        ['Ví tiền', 'wallet.index', 'wallet.*'],
+        ['Giới thiệu bạn bè', 'referrals.index', 'referrals.index'],
+        ['Tra cứu đơn hàng', 'orders.index', 'orders.*'],
+        ['Hướng dẫn', 'guide.index', 'guide.*'],
+    ];
+    $navAdminGroups = array_filter([
+        'Hoàn tiền' => array_values(array_filter([
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Đồng bộ đơn hàng', 'admin.tiktok-order-sync.index', 'admin.tiktok-order-sync.*'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Tạo short link affiliate', 'admin.affiliate-short-link.index', 'admin.affiliate-short-link.*'] : null,
+            $navUser->hasRole('Admin') ? ['Cấu hình tạo link', 'admin.affiliate-config.index', 'admin.affiliate-config.*'] : null,
+            $navUser->hasRole('Admin') ? ['Link cào xu (đơn thời trang)', 'admin.shopee-fashion-alert-config.index', 'admin.shopee-fashion-alert-config.*'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Tin tức khuyến mãi', 'admin.promotion-news.index', 'admin.promotion-news.*'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Thông báo trang chủ', 'admin.announcements.index', 'admin.announcements.*'] : null,
+        ])),
+        'Tiền & người dùng' => array_values(array_filter([
+            $navUser->can('withdrawals.view') ? ['Chuyển tiền rút (VietQR)', 'admin.payouts.index', 'admin.payouts.*'] : null,
+            $navUser->can('withdrawals.view') ? ['Quản lý rút tiền', 'admin.withdraw-requests.index', 'admin.withdraw-requests.*'] : null,
+            $navUser->can('withdrawals.view') ? ['Quản lý tài chính', 'admin.finance.index', 'admin.finance.*'] : null,
+            $navUser->can('users.view') ? ['Quản lý người dùng', 'admin.users.index', 'admin.users.*'] : null,
+            $navUser->can('users.view') ? ['Thống kê giới thiệu', 'admin.referrals.statistics', 'admin.referrals.*'] : null,
+        ])),
+        'Thẻ tín dụng' => $navUser->can('credit-cards.view') ? [
+            ['Chính sách hoàn tiền', 'admin.credit-card-policies.index', 'admin.credit-card-policies.*'],
+            ['Danh mục hệ thống', 'admin.credit-card.system-categories.index', 'admin.credit-card.system-categories.*'],
+            ['Combo danh mục', 'admin.credit-card.system-combos.index', 'admin.credit-card.system-combos.*'],
+            ['Mẫu điều kiện hoàn tiền đặc biệt', 'admin.credit-card.spend-qualifications.index', 'admin.credit-card.spend-qualifications.*'],
+            ['Quản lý MCC', 'admin.credit-card.mcc.index', 'admin.credit-card.mcc.*'],
+        ] : [],
+    ]);
+    $navIsAdmin = request()->routeIs('admin.*');
 @endphp
 
 <nav x-data="{ open: false, showMore: false, showSupport: false, showTravel: false }" class="bg-white border-b border-gray-100" style="padding-top: env(safe-area-inset-top, 0px);">
     <!-- Primary Navigation Menu -->
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="max-w-[105rem] mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex justify-between h-14 sm:h-16">
             {{-- Mobile: thanh trên chỉ còn logo + chấm thông báo; menu chính nằm ở thanh dưới. --}}
             <a href="{{ route('dashboard') }}" class="sm:hidden flex items-center gap-2 min-w-0" aria-label="Mua gì cũng được hoàn">
@@ -129,13 +164,35 @@ $travelPlatforms = collect(config('travel.platforms'))
                 </button>
             </div>
 
-            <!-- Settings Dropdown -->
-            <div class="hidden sm:flex sm:items-center sm:ms-6">
+            <!-- Quản trị (gom theo module) + menu cá nhân -->
+            <div class="hidden sm:flex sm:items-center sm:ms-6 gap-1">
+                @if ($navAdminGroups)
+                    <x-dropdown align="right" width="w-[min(44rem,calc(100vw-2rem))]" contentClasses="p-4 bg-white">
+                        <x-slot name="trigger">
+                            <button data-testid="nav-admin-trigger" class="inline-flex items-center gap-1 px-3 py-2 text-sm leading-4 font-semibold rounded-md {{ $navIsAdmin ? 'text-emerald-700 bg-emerald-50' : 'text-gray-600 hover:text-gray-800' }} focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition">
+                                Quản trị
+                                <svg class="fill-current h-4 w-4" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+                            </button>
+                        </x-slot>
+                        <x-slot name="content">
+                            <div class="grid gap-x-6 gap-y-4" style="grid-template-columns: repeat({{ count($navAdminGroups) }}, minmax(0, 1fr));" data-testid="nav-admin-menu">
+                                @foreach ($navAdminGroups as $group => $items)
+                                    <div class="min-w-0">
+                                        <div class="px-2 pb-1.5 text-xs font-semibold text-gray-400">{{ $group }}</div>
+                                        @foreach ($items as [$label, $route, $pattern])
+                                            <a href="{{ route($route) }}" class="block rounded-md px-2 py-1.5 text-sm {{ request()->routeIs($pattern) ? 'bg-emerald-50 text-emerald-700 font-semibold' : 'text-gray-700 hover:bg-gray-100' }}">{{ $label }}</a>
+                                        @endforeach
+                                    </div>
+                                @endforeach
+                            </div>
+                        </x-slot>
+                    </x-dropdown>
+                @endif
+
                 <x-dropdown align="right" width="48">
                     <x-slot name="trigger">
                         <button class="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-gray-500 bg-white hover:text-gray-700 focus:outline-none transition ease-in-out duration-150">
                             <div>{{ Auth::user()->name }}</div>
-
                             <div class="ms-1">
                                 <svg class="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
                                     <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
@@ -145,114 +202,12 @@ $travelPlatforms = collect(config('travel.platforms'))
                     </x-slot>
 
                     <x-slot name="content">
-                        <x-dropdown-link :href="route('profile.edit')">
-                            {{ __('Tài khoản') }}
-                        </x-dropdown-link>
-
-                        <x-dropdown-link :href="route('wallet.index')">
-                            {{ __('Ví tiền') }}
-                        </x-dropdown-link>
-
-                        @can('credit-cards.view')
-                            <x-dropdown-link :href="route('admin.credit-card.system-categories.index')" :active="request()->routeIs('admin.credit-card.system-categories.*')">
-                                Danh mục hệ thống
-                            </x-dropdown-link>
-                            <x-dropdown-link :href="route('admin.credit-card.system-combos.index')" :active="request()->routeIs('admin.credit-card.system-combos.*')">
-                                Combo danh mục
-                            </x-dropdown-link>
-                            <x-dropdown-link :href="route('admin.credit-card.spend-qualifications.index')" :active="request()->routeIs('admin.credit-card.spend-qualifications.*')">
-                                ⛔ Mẫu điều kiện hoàn tiền đặc biệt
-                            </x-dropdown-link>
-                        @endcan
-
-                        @can('credit-cards.view')
-                            <x-dropdown-link :href="route('admin.credit-card-policies.index')" :active="request()->routeIs('admin.credit-card-policies.*')">
-                                🎯 {{ __('Quản lý chính sách hoàn tiền') }}
-                            </x-dropdown-link>
-                        @endcan
-
-                        @can('credit-cards.view')
-                            <x-dropdown-link :href="route('admin.credit-card.mcc.index')" :active="request()->routeIs('admin.credit-card.mcc.*')">
-                                🧩 {{ __('Quản lý MCC') }}
-                            </x-dropdown-link>
-                        @endcan
-
-                        <x-dropdown-link :href="route('referrals.index')">
-                            {{ __('Giới thiệu bạn bè') }}
-                        </x-dropdown-link>
-
-                        <x-dropdown-link :href="route('orders.index')">
-                            {{ __('Tra cứu đơn hàng') }}
-                        </x-dropdown-link>
-
-                        <x-dropdown-link :href="route('guide.index')">
-                            {{ __('Hướng dẫn') }}
-                        </x-dropdown-link>
-
-                @can('withdrawals.view')
-                    <x-dropdown-link :href="route('admin.withdraw-requests.index')">
-                        {{ __('Quản lý rút tiền') }}
-                    </x-dropdown-link>
-                @endcan
-
-                @role('Admin|Operator')
-                    <x-dropdown-link :href="route('admin.affiliate-short-link.index')">
-                        {{ __('Tạo Short Link Affiliate') }}
-                    </x-dropdown-link>
-                @endrole
-
-                @role('Admin|Operator')
-                    <x-dropdown-link :href="route('admin.tiktok-order-sync.index')">
-                        {{ __('Đồng bộ đơn hàng TikTok, Lazada, ShopeeFood & Shopee') }}
-                    </x-dropdown-link>
-                @endrole
-
-                @role('Admin|Operator')
-                    <x-dropdown-link :href="route('admin.promotion-news.index')">
-                        {{ __('Tin tức khuyến mãi') }}
-                    </x-dropdown-link>
-                    <x-dropdown-link :href="route('admin.announcements.index')">
-                        📢 {{ __('Thông báo trang chủ') }}
-                    </x-dropdown-link>
-                @endrole
-
-                @role('Admin')
-                    <x-dropdown-link :href="route('admin.affiliate-config.index')">
-                        {{ __('Cấu hình tạo Link') }}
-                    </x-dropdown-link>
-                @endrole
-
-                @role('Admin')
-                    <x-dropdown-link :href="route('admin.shopee-fashion-alert-config.index')">
-                        {{ __('Cập nhật link cào xu') }}
-                    </x-dropdown-link>
-                @endrole
-
-                @can('users.view')
-                    <x-dropdown-link :href="route('admin.users.index')">
-                        {{ __('Quản lý người dùng') }}
-                    </x-dropdown-link>
-                @endcan
-
-                @can('users.view')
-                    <x-dropdown-link :href="route('admin.referrals.statistics')">
-                        {{ __('Thống kê giới thiệu') }}
-                    </x-dropdown-link>
-                @endcan
-
-                @can('withdrawals.view')
-                    <x-dropdown-link :href="route('admin.finance.index')">
-                        {{ __('Quản lý tài chính') }}
-                    </x-dropdown-link>
-                @endcan
-
-                        <!-- Authentication -->
-                        <form method="POST" action="{{ route('logout') }}">
+                        @foreach ($navAccountItems as [$label, $route])
+                            <x-dropdown-link :href="route($route)">{{ $label }}</x-dropdown-link>
+                        @endforeach
+                        <form method="POST" action="{{ route('logout') }}" class="border-t border-gray-100 mt-1 pt-1">
                             @csrf
-
-                            <x-dropdown-link :href="route('logout')"
-                                    onclick="event.preventDefault();
-                                                this.closest('form').submit();">
+                            <x-dropdown-link :href="route('logout')" onclick="event.preventDefault(); this.closest('form').submit();">
                                 {{ __('Đăng xuất') }}
                             </x-dropdown-link>
                         </form>
@@ -278,136 +233,32 @@ $travelPlatforms = collect(config('travel.platforms'))
             <button type="button" @click="showMore = false; showTravel = true" class="flex items-center gap-2 bg-gray-50 rounded-2xl px-4 h-12 text-sm font-medium text-gray-700 text-left">✈️ Đặt vé, khách sạn</button>
             <button type="button" @click="showMore = false; showSupport = true" class="flex items-center gap-2 bg-gray-50 rounded-2xl px-4 h-12 text-sm font-medium text-gray-700 text-left">💬 Hỗ trợ</button>
         </div>
-        <div>
-        {{-- Các mục chính (Trang chủ / Thẻ tín dụng / Hỗ trợ / So sánh giá / Tin tức KM / Đặt vé máy bay,
-             khách sạn) đã nằm ở thanh ngang phía trên cho mọi breakpoint — không lặp lại trong hamburger.
-             Hamburger chỉ giữ phần tài khoản/cài đặt/admin. --}}
-        <div class="pt-2 pb-3 space-y-1">
-            @can('credit-cards.view')
-                <x-responsive-nav-link :href="route('admin.credit-card.system-categories.index')" :active="request()->routeIs('admin.credit-card.system-categories.*')">
-                    Danh mục hệ thống
-                </x-responsive-nav-link>
-                <x-responsive-nav-link :href="route('admin.credit-card.system-combos.index')" :active="request()->routeIs('admin.credit-card.system-combos.*')">
-                    Combo danh mục
-                </x-responsive-nav-link>
-                <x-responsive-nav-link :href="route('admin.credit-card.spend-qualifications.index')" :active="request()->routeIs('admin.credit-card.spend-qualifications.*')">
-                    ⛔ Mẫu điều kiện hoàn tiền đặc biệt
-                </x-responsive-nav-link>
-            @endcan
-
-            @can('credit-cards.view')
-                <x-responsive-nav-link :href="route('admin.credit-card-policies.index')" :active="request()->routeIs('admin.credit-card-policies.*')">
-                    🎯 {{ __('Quản lý chính sách hoàn tiền') }}
-                </x-responsive-nav-link>
-            @endcan
-
-            @can('credit-cards.view')
-                <x-responsive-nav-link :href="route('admin.credit-card.mcc.index')" :active="request()->routeIs('admin.credit-card.mcc.*')">
-                    🧩 {{ __('Quản lý MCC') }}
-                </x-responsive-nav-link>
-            @endcan
-        </div>
-
-        <!-- Responsive Settings Options -->
-        <div class="pt-4 pb-1 border-t border-gray-200">
-            <div class="px-4">
-                <div class="font-medium text-base text-gray-800">{{ Auth::user()->name }}</div>
-                <div class="font-medium text-sm text-gray-500">{{ Auth::user()->email }}</div>
+        <div class="pt-2 space-y-4">
+            <div>
+                <div class="px-1 pb-1">
+                    <div class="font-medium text-base text-gray-800">{{ Auth::user()->name }}</div>
+                    <div class="font-medium text-sm text-gray-500">{{ Auth::user()->email }}</div>
+                </div>
+                @foreach ($navAccountItems as [$label, $route, $pattern])
+                    <x-responsive-nav-link :href="route($route)" :active="request()->routeIs($pattern)">{{ $label }}</x-responsive-nav-link>
+                @endforeach
             </div>
 
-            <div class="mt-3 space-y-1">
-                <x-responsive-nav-link :href="route('profile.edit')">
-                    {{ __('Tài khoản') }}
+            @foreach ($navAdminGroups as $group => $items)
+                <div class="border-t border-gray-200 pt-3" data-testid="nav-admin-group">
+                    <div class="px-1 pb-1 text-xs font-semibold text-gray-400">Quản trị · {{ $group }}</div>
+                    @foreach ($items as [$label, $route, $pattern])
+                        <x-responsive-nav-link :href="route($route)" :active="request()->routeIs($pattern)">{{ $label }}</x-responsive-nav-link>
+                    @endforeach
+                </div>
+            @endforeach
+
+            <form method="POST" action="{{ route('logout') }}" class="border-t border-gray-200 pt-2">
+                @csrf
+                <x-responsive-nav-link :href="route('logout')" onclick="event.preventDefault(); this.closest('form').submit();">
+                    {{ __('Đăng xuất') }}
                 </x-responsive-nav-link>
-
-                <x-responsive-nav-link :href="route('wallet.index')">
-                    {{ __('Ví tiền') }}
-                </x-responsive-nav-link>
-
-                <x-responsive-nav-link :href="route('referrals.index')">
-                    {{ __('Giới thiệu bạn bè') }}
-                </x-responsive-nav-link>
-
-                <x-responsive-nav-link :href="route('orders.index')">
-                    {{ __('Tra cứu đơn hàng') }}
-                </x-responsive-nav-link>
-
-                <x-responsive-nav-link :href="route('guide.index')">
-                    {{ __('Hướng dẫn') }}
-                </x-responsive-nav-link>
-
-                @can('withdrawals.view')
-                    <x-responsive-nav-link :href="route('admin.payouts.index')">
-                        💸 {{ __('Chuyển tiền rút (VietQR)') }}
-                    </x-responsive-nav-link>
-                    <x-responsive-nav-link :href="route('admin.withdraw-requests.index')">
-                        {{ __('Quản lý rút tiền') }}
-                    </x-responsive-nav-link>
-                @endcan
-
-                @role('Admin|Operator')
-                    <x-responsive-nav-link :href="route('admin.affiliate-short-link.index')">
-                        {{ __('Tạo Short Link Affiliate') }}
-                    </x-responsive-nav-link>
-                @endrole
-
-                @role('Admin|Operator')
-                    <x-responsive-nav-link :href="route('admin.tiktok-order-sync.index')">
-                        {{ __('Đồng bộ đơn hàng TikTok, Lazada, ShopeeFood & Shopee') }}
-                    </x-responsive-nav-link>
-                @endrole
-
-                @role('Admin|Operator')
-                    <x-responsive-nav-link :href="route('admin.promotion-news.index')">
-                        {{ __('Tin tức khuyến mãi') }}
-                    </x-responsive-nav-link>
-                    <x-responsive-nav-link :href="route('admin.announcements.index')">
-                        📢 {{ __('Thông báo trang chủ') }}
-                    </x-responsive-nav-link>
-                @endrole
-
-                @role('Admin')
-                    <x-responsive-nav-link :href="route('admin.affiliate-config.index')">
-                        {{ __('Cấu hình tạo Link') }}
-                    </x-responsive-nav-link>
-                @endrole
-
-                @role('Admin')
-                    <x-responsive-nav-link :href="route('admin.shopee-fashion-alert-config.index')">
-                        {{ __('Cập nhật link cào xu') }}
-                    </x-responsive-nav-link>
-                @endrole
-
-                @can('users.view')
-                    <x-responsive-nav-link :href="route('admin.users.index')">
-                        {{ __('Quản lý người dùng') }}
-                    </x-responsive-nav-link>
-                @endcan
-
-                @can('users.view')
-                    <x-responsive-nav-link :href="route('admin.referrals.statistics')">
-                        {{ __('Thống kê giới thiệu') }}
-                    </x-responsive-nav-link>
-                @endcan
-
-                @can('withdrawals.view')
-                    <x-responsive-nav-link :href="route('admin.finance.index')">
-                        {{ __('Quản lý tài chính') }}
-                    </x-responsive-nav-link>
-                @endcan
-
-                <!-- Authentication -->
-                <form method="POST" action="{{ route('logout') }}">
-                    @csrf
-
-                    <x-responsive-nav-link :href="route('logout')"
-                            onclick="event.preventDefault();
-                                        this.closest('form').submit();">
-                        {{ __('Đăng xuất') }}
-                    </x-responsive-nav-link>
-                </form>
-            </div>
-        </div>
+            </form>
         </div>
     </x-bottom-sheet>
     </div>

@@ -307,7 +307,7 @@ class MoneyUnitSettingTest extends TestCase
             $html,
         );
         $this->assertStringContainsString("return window.ccMoneyUnit === 'THOUSAND_VND' ? 'nghìn' : 'đ';", $html);
-        $this->assertStringContainsString('ccMoneyVnd(summary.total_credit_limit)', $html);
+        $this->assertStringContainsString('ccMoneyVnd(ov.summary.total_credit_limit)', $html);
     }
 
     // =====================================================================

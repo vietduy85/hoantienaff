@@ -39,6 +39,7 @@ class UpdateStatementRequest extends FormRequest
         return [
             'actual_spend' => ['sometimes', 'numeric', 'min:0'],
             'actual_reward' => ['sometimes', 'numeric', 'min:0'],
+            'minimum_payment' => ['sometimes', 'nullable', 'numeric', 'min:0'],
         ];
     }
 
@@ -52,6 +53,8 @@ class UpdateStatementRequest extends FormRequest
             'actual_spend.min' => 'Số tiền thực tế chi tiêu không được nhỏ hơn 0.',
             'actual_reward.numeric' => 'Số tiền hoàn/thưởng thực tế không hợp lệ.',
             'actual_reward.min' => 'Số tiền hoàn/thưởng thực tế không được nhỏ hơn 0.',
+            'minimum_payment.numeric' => 'Số tiền thanh toán tối thiểu không hợp lệ.',
+            'minimum_payment.min' => 'Số tiền thanh toán tối thiểu không được nhỏ hơn 0.',
         ];
     }
 
@@ -96,7 +99,7 @@ class UpdateStatementRequest extends FormRequest
     {
         $payload = [];
 
-        foreach (['actual_spend', 'actual_reward'] as $field) {
+        foreach (['actual_spend', 'actual_reward', 'minimum_payment'] as $field) {
             if ($this->has($field)) {
                 $payload[$field] = $this->input($field);
             }

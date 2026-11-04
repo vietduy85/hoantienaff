@@ -43,6 +43,21 @@ class ShopeeFashionAlertTest extends TestCase
     // Truy vấn theo cửa sổ thời gian (C2/C3/C4)
     // ---------------------------------------------------------------------
 
+    public function test_fashion_is_detected_by_root_category_not_by_seven_percent(): void
+    {
+        $user = User::factory()->create();
+
+        // Thể thao 7% nhưng không phải thời trang → loại.
+        $this->makeItem($user, ['order_id' => 'SPORT', 'shopee_root_cat_id' => 100637]);
+        // Thời trang nữ dù HH Sàn ghi 2,5% → vẫn tính.
+        $this->makeItem($user, ['order_id' => 'DRESS', 'shopee_root_cat_id' => 100017, 'shopee_commission_rate' => 2.5]);
+        // Chưa có mã ngành: tạm dùng quy tắc 7%.
+        $this->makeItem($user, ['order_id' => 'NOCAT7', 'shopee_root_cat_id' => null]);
+        $this->makeItem($user, ['order_id' => 'NOCAT25', 'shopee_root_cat_id' => null, 'shopee_commission_rate' => 2.5]);
+
+        $this->assertSame(['DRESS', 'NOCAT7'], $this->service()->eligibleOrderIds($user)->sort()->values()->all());
+    }
+
     public function test_eligible_orders_require_order_date_on_or_after_october_2026(): void
     {
         $user = User::factory()->create();

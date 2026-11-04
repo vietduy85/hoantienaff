@@ -256,6 +256,66 @@ class CumulativeSpendTest extends TestCase
         $this->assertFalse($row['reached']);
     }
 
+    #[Test]
+    public function closed_periods_after_the_baseline_date_are_added_when_the_period_rolls_over(): void
+    {
+        // Mốc khai ngày 20/10 (ngày mốc = 14/10). Sang 20/11: kỳ 15/10 → 14/11 đã chốt,
+        // nằm SAU mốc ⇒ phải cộng vào lũy kế (bug cũ: rơi mất, chỉ còn mốc + kỳ mới).
+        $card = $this->makeUserCard($this->owner->id, [
+            'statement_day' => 15,
+            'cumulative_spend_baseline' => 5000000,
+            'cumulative_spend_baseline_date' => '2026-10-14',
+        ]);
+
+        $closed = $this->makeStatementPeriod($card, [
+            'period_start' => '2026-10-15', 'period_end' => '2026-11-14', 'statement_date' => '2026-11-14',
+        ]);
+        (new \App\Models\CreditCard\CreditCardStatement([
+            'user_card_id' => $card->id,
+            'statement_period_id' => $closed->id,
+            'actual_spend' => '3000000.00',
+            'actual_reward' => '0.00',
+        ]))->recalculateClosingBalance()->save();
+
+        $row = $this->service()->row($card->fresh(), CarbonImmutable::parse('2026-11-20'));
+
+        $this->assertSame('3000000.00', $row['closed_spend']);
+        $this->assertCount(1, $row['closed_periods']);
+        $this->assertSame('statement', $row['closed_periods'][0]['source']);
+        $this->assertSame('8000000.00', $row['cumulative']);
+
+        // Kỳ đã nằm trong mốc (kết thúc đúng ngày mốc) KHÔNG cộng lại lần nữa.
+        $sameDay = $this->service()->row($card->fresh(), CarbonImmutable::parse('2026-10-20'));
+        $this->assertSame('0.00', $sameDay['closed_spend']);
+        $this->assertSame('5000000.00', $sameDay['cumulative']);
+    }
+
+    #[Test]
+    public function a_closed_period_without_statement_falls_back_to_its_transactions(): void
+    {
+        $card = $this->makeUserCard($this->owner->id, [
+            'statement_day' => 15,
+            'cumulative_spend_baseline' => 1000000,
+            'cumulative_spend_baseline_date' => '2026-10-14',
+        ]);
+        $closed = $this->makeStatementPeriod($card, [
+            'period_start' => '2026-10-15', 'period_end' => '2026-11-14', 'statement_date' => '2026-11-14',
+        ]);
+        \App\Models\CreditCard\Transaction::create([
+            'user_card_id' => $card->id,
+            'statement_period_id' => $closed->id,
+            'amount' => '250000.00',
+            'transaction_date' => '2026-10-20',
+            'source' => 'manual',
+        ]);
+
+        $row = $this->service()->row($card->fresh(), CarbonImmutable::parse('2026-11-20'));
+
+        $this->assertSame('250000.00', $row['closed_spend']);
+        $this->assertSame('transactions', $row['closed_periods'][0]['source']);
+        $this->assertSame('1250000.00', $row['cumulative']);
+    }
+
     // =====================================================================
     // Trang Sao kê — tab phí
     // =====================================================================

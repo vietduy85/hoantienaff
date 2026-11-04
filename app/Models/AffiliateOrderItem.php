@@ -16,6 +16,12 @@ class AffiliateOrderItem extends Model
 
     public const STATUS_CANCELLED = 'Đã hủy';
 
+    /** Nhãn hiển thị cho đơn vẫn giao bình thường nhưng Shopee không tính hoa hồng. */
+    public const STATUS_COMMISSION_INVALID = 'Không hợp lệ';
+
+    /** commission_status AddLiveTag gán cho đơn bị hủy thật (giá trị đơn về 0). */
+    public const ADDLIVETAG_ORDER_CANCELLED = 'Không hợp lệ';
+
     public const FINALIZE_GATE_TIKTOK_SETTLED = 'tiktok_settled';
 
     public const FINALIZE_GATE_LAZADA_DELIVERED_10D = 'lazada_delivered_10d';
@@ -40,6 +46,9 @@ class AffiliateOrderItem extends Model
         'category_l1',
         'category_l2',
         'category_l3',
+        'shopee_cat_id',
+        'shopee_root_cat_id',
+        'shopee_category_checked_at',
         'item_price',
         'quantity',
         'order_amount',
@@ -64,6 +73,7 @@ class AffiliateOrderItem extends Model
         'agreed_commission_rate',
         'net_commission',
         'affiliate_status',
+        'commission_status',
         'product_note',
         'attribute_type',
         'buyer_status',
@@ -142,6 +152,42 @@ class AffiliateOrderItem extends Model
     public function user(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Đơn Shopee bị hủy hoa hồng nhưng KHÔNG bị hủy đơn.
+     *
+     * AddLiveTag trả status_code=cancelled cho cả hai trường hợp. Đơn hủy thật có
+     * commission_status "Không hợp lệ" (và giá trị đơn về 0); đơn vẫn giao nhưng Shopee
+     * không trả hoa hồng giữ commission_status cũ ("Chưa chốt", "Chờ trả hoa hồng").
+     * Đã đối chiếu với người mua 04/11/2026 (5/5 đơn nhận hàng bình thường).
+     * Chỉ dùng để HIỂN THỊ; logic ví vẫn coi affiliate_status "Đã hủy" là hủy.
+     */
+    public static function commissionInvalid(?string $affiliateStatus, ?string $commissionStatus): bool
+    {
+        $commissionStatus = $commissionStatus !== null ? trim($commissionStatus) : '';
+
+        return $affiliateStatus === self::STATUS_CANCELLED
+            && $commissionStatus !== ''
+            && $commissionStatus !== self::ADDLIVETAG_ORDER_CANCELLED;
+    }
+
+    /** SQL tương đương commissionInvalid() cho truy vấn gộp theo đơn (trả 1/0). */
+    public static function commissionInvalidSql(): string
+    {
+        return "CASE WHEN affiliate_status = '".self::STATUS_CANCELLED."' AND commission_status IS NOT NULL"
+            ." AND TRIM(commission_status) <> '' AND TRIM(commission_status) <> '".self::ADDLIVETAG_ORDER_CANCELLED."' THEN 1 ELSE 0 END";
+    }
+
+    public function isCommissionInvalid(): bool
+    {
+        return self::commissionInvalid($this->affiliate_status, $this->commission_status);
+    }
+
+    /** Trạng thái để hiển thị cho người dùng/admin. */
+    public function displayStatus(): ?string
+    {
+        return $this->isCommissionInvalid() ? self::STATUS_COMMISSION_INVALID : $this->affiliate_status;
     }
 
     /**

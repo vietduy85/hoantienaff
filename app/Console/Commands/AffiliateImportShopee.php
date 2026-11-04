@@ -217,6 +217,7 @@ class AffiliateImportShopee extends Command
         $this->importBatch = now()->format('Ymd_His');
         $now = now();
         $batch = [];
+        $merged = [];
 
         foreach ($rows as $data) {
             $this->totalRows++;
@@ -289,6 +290,14 @@ class AffiliateImportShopee extends Command
                 }
             }
 
+            // One DB row per order|item: Shopee exports one line per VARIANT
+            // (ID Model) of the same item. Previously each later variant line
+            // overwrote the earlier one, losing its quantity and commission.
+            $key = $data['order_id'].'|'.$data['item_id'];
+            $merged[$key] = isset($merged[$key]) ? $this->mergeVariantLine($merged[$key], $data) : $data;
+        }
+
+        foreach ($merged as $data) {
             $batch[] = $data;
 
             if (count($batch) >= 50) {
@@ -302,6 +311,26 @@ class AffiliateImportShopee extends Command
         }
 
         return true;
+    }
+
+    /**
+     * Fold a later variant line of the same order|item into the earlier one:
+     * quantities and money columns are summed, descriptive columns last-wins.
+     */
+    private function mergeVariantLine(array $into, array $line): array
+    {
+        $summed = [
+            'quantity', 'order_amount', 'refund_amount', 'shopee_commission', 'xtra_commission',
+            'total_product_commission', 'order_commission_shopee', 'order_commission_seller',
+            'total_order_commission', 'mcn_management_fee', 'net_commission',
+        ];
+
+        $out = $line;
+        foreach ($summed as $field) {
+            $out[$field] = ($into[$field] ?? 0) + ($line[$field] ?? 0);
+        }
+
+        return $out;
     }
 
     private function isLegacyAnhtuyet(mixed $subId1, mixed $subId2): bool

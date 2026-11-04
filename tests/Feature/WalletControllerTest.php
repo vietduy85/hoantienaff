@@ -273,7 +273,7 @@ class WalletControllerTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Phạt do hủy đơn với lý do khách hàng yêu cầu hủy nhiều lần trong tháng');
-        $response->assertSee('max-w-40 truncate', false);
+        $response->assertSee('line-clamp-2 break-words', false);
     }
 
     public function test_adjustment_with_empty_description_falls_back_to_default(): void

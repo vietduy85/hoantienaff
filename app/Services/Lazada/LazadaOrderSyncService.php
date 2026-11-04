@@ -69,6 +69,16 @@ class LazadaOrderSyncService
         private readonly ?WalletService $walletService = null,
     ) {}
 
+    /**
+     * Mốc bắt đầu cho đồng bộ định kỳ / nút admin: đầu THÁNG TRƯỚC. Đơn đặt cuối tháng thường giao
+     * hoặc trả hàng sang tháng sau; chỉ lấy tháng hiện tại thì từ ngày 1 các đơn đó không bao giờ
+     * được cập nhật trạng thái nữa.
+     */
+    public static function defaultSyncFrom(): string
+    {
+        return Carbon::now()->subMonthNoOverflow()->startOfMonth()->format('Y-m-d');
+    }
+
     public function run(
         ?string $from = null,
         ?string $to = null,

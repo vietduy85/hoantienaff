@@ -59,7 +59,7 @@ class OverviewSpendingTimeTest extends TestCase
     }
 
     // =====================================================================
-    // §11.1 · Ô bật/tắt + cơ chế trạng thái
+    // §11.1 · Ô bật/tắt + cơ chế trạng thái (v3: khoá `time`)
     // =====================================================================
 
     #[Test]
@@ -70,8 +70,8 @@ class OverviewSpendingTimeTest extends TestCase
         $html = $this->overviewHtml();
 
         $this->assertStringContainsString('data-testid="overview-display-options"', $html);
-        $this->assertStringContainsString('data-testid="toggle-spending-time"', $html);
-        $this->assertStringContainsString('x-model="display.spending_time"', $html);
+        $this->assertStringContainsString('data-testid="toggle-time"', $html);
+        $this->assertStringContainsString('x-model="display.time"', $html);
     }
 
     #[Test]
@@ -81,17 +81,14 @@ class OverviewSpendingTimeTest extends TestCase
 
         $html = $this->overviewHtml();
 
-        // Khoá mới nằm trong danh sách mặc định ⇒ người dùng cũ (chưa có khoá này
-        // trong `localStorage`) vẫn thấy thông tin, `init()` merge giữ mặc định bật.
+        // Khoá nằm trong danh sách mặc định ⇒ người dùng chưa lưu lựa chọn vẫn thấy.
         $this->assertStringContainsString(
-            'spending_time: true',
+            'time: true',
             $html,
-            'Khoá spending_time phải có trong ccDefaultDisplay() để mặc định BẬT.'
+            'Khoá time phải có trong ccDefaultDisplay() để mặc định BẬT.'
         );
 
-        // Cả hai mảnh (khoảng ngày + hàng số ngày/số tiền) đều điều khiển bằng
-        // ĐÚNG khoá của nó — đây là cơ chế ẩn/hiện thật, không chỉ là markup.
-        $this->assertStringContainsString("showSection('spending_time')", $html);
+        $this->assertStringContainsString("showSection('time')", $html);
     }
 
     // =====================================================================
@@ -196,7 +193,7 @@ class OverviewSpendingTimeTest extends TestCase
         $html = $this->overviewHtml();
 
         $this->assertStringContainsString('Hạn chót hôm nay', $this->visibleTextOf($html));
-        $this->assertStringNotContainsString('Đã hết hạn chi tiêu', $this->visibleTextOf($html));
+        $this->assertStringNotContainsString('Hết kỳ chi tiêu', $this->visibleTextOf($html));
     }
 
     #[Test]
@@ -212,13 +209,18 @@ class OverviewSpendingTimeTest extends TestCase
 
         $text = $this->visibleTextOf($this->overviewHtml());
 
-        $this->assertStringContainsString('Đã hết hạn chi tiêu', $text);
+        // v3: nhãn "Hết kỳ chi tiêu".
+        $this->assertStringContainsString('Hết kỳ chi tiêu', $text);
         $this->assertStringNotContainsString('Còn -', $text);
         $this->assertStringNotContainsString('Còn 0 ngày', $text);
     }
 
     // =====================================================================
     // §11.4 · Số tiền còn cần chi: mục tiêu − chi tiêu trong kỳ, VND thô
+    //
+    // v3 không in câu này trên thẻ (chỉ "Mục tiêu X · N%"), nhưng server vẫn tính
+    // và gửi trong payload (`spend_note`, `time.remaining_to_target`) — dùng cho sắp
+    // xếp "Cần chi thêm nhiều nhất" và dữ liệu API. Khoá trên payload API trang.
     // =====================================================================
 
     #[Test]
@@ -229,10 +231,12 @@ class OverviewSpendingTimeTest extends TestCase
         $card = $this->makeUserCard($this->owner->id, ['desired_spend' => '10000000']);
         $this->spend($card, '2700000');
 
-        $this->assertStringContainsString(
-            'Còn cần chi 7.300.000 đ',
-            $this->visibleTextOf($this->overviewHtml()),
-        );
+        $this->assertStringContainsString('Còn cần chi 7.300.000 đ', $this->visibleTextOf($this->cardData()['spend_note']));
+
+        // Thẻ v3: mục tiêu gọn + số còn thiếu.
+        $text = $this->visibleTextOf($this->overviewHtml());
+        $this->assertStringContainsString('Mục tiêu 10tr', $text);
+        $this->assertStringContainsString('Thiếu 7,3tr', $text);
     }
 
     #[Test]
@@ -247,10 +251,8 @@ class OverviewSpendingTimeTest extends TestCase
 
         // Chỉ 2.000.000 thuộc kỳ hiện tại ⇒ còn cần chi 8.000.000, KHÔNG trừ khoản
         // 5.000.000 của kỳ trước.
-        $this->assertStringContainsString(
-            'Còn cần chi 8.000.000 đ',
-            $this->visibleTextOf($this->overviewHtml()),
-        );
+        $this->assertStringContainsString('Còn cần chi 8.000.000 đ', $this->visibleTextOf($this->cardData()['spend_note']));
+        $this->assertSame('8000000.00', $this->cardData()['time']['remaining_to_target']);
     }
 
     #[Test]
@@ -267,11 +269,10 @@ class OverviewSpendingTimeTest extends TestCase
         $this->switchToThousandUnit();
 
         $expected = CreditCardMoneyFormatter::money('7299501', (int) $this->owner->id);
-        $this->assertStringContainsString(
-            'Còn cần chi '.$this->visibleTextOf($expected),
-            $this->visibleTextOf($this->overviewHtml()),
-        );
-        $this->assertStringNotContainsString('Còn cần chi 7.300 nghìn', $this->visibleTextOf($this->overviewHtml()));
+        $note = $this->visibleTextOf($this->cardData()['spend_note']);
+
+        $this->assertStringContainsString('Còn cần chi '.$this->visibleTextOf($expected), $note);
+        $this->assertStringNotContainsString('Còn cần chi 7.300 nghìn', $note);
     }
 
     #[Test]
@@ -282,7 +283,8 @@ class OverviewSpendingTimeTest extends TestCase
         $card = $this->makeUserCard($this->owner->id, ['desired_spend' => '5000000']);
         $this->spend($card, '5000000');
 
-        $this->assertStringContainsString('Đã đạt mục tiêu', $this->visibleTextOf($this->overviewHtml()));
+        $this->assertSame('Đã đạt mục tiêu', $this->cardData()['spend_note']);
+        $this->assertStringContainsString('✓ Đã đạt', $this->visibleTextOf($this->overviewHtml()));
     }
 
     #[Test]
@@ -293,10 +295,11 @@ class OverviewSpendingTimeTest extends TestCase
         $card = $this->makeUserCard($this->owner->id, ['desired_spend' => '5000000']);
         $this->spend($card, '8000000');
 
+        $this->assertSame('Đã đạt mục tiêu', $this->cardData()['spend_note']);
+        $this->assertSame('0.00', $this->cardData()['time']['remaining_to_target']);
         $text = $this->visibleTextOf($this->overviewHtml());
-
-        $this->assertStringContainsString('Đã đạt mục tiêu', $text);
-        $this->assertStringNotContainsString('Còn cần chi -', $text);
+        $this->assertStringContainsString('✓ Đã đạt', $text);
+        $this->assertStringNotContainsString('Thiếu -', $text);
     }
 
     #[Test]
@@ -308,10 +311,11 @@ class OverviewSpendingTimeTest extends TestCase
 
         $html = $this->overviewHtml();
 
-        // Hàng "Thời gian chi tiêu" vẫn hiện (nằm NGOÀI khối thanh tiến độ), chỉ
-        // thay con số bằng lời nhắc đặt mục tiêu.
-        $this->assertStringContainsString('data-testid="card-spending-time-summary"', $html);
-        $this->assertStringContainsString('Chưa đặt mục tiêu', $this->visibleTextOf($html));
+        // v3: thay thanh tiến độ bằng lối tắt đặt mục tiêu cá nhân.
+        $this->assertStringContainsString('data-testid="card-set-target"', $html);
+        $this->assertStringContainsString('+ Đặt mục tiêu cá nhân', $this->visibleTextOf($html));
+        $this->assertNull($this->cardData()['target']);
+        $this->assertSame('Chưa đặt mục tiêu', $this->cardData()['spend_note']);
     }
 
     #[Test]
@@ -320,7 +324,7 @@ class OverviewSpendingTimeTest extends TestCase
         $this->atDate('2026-11-05');
 
         // Hạn chót 01/11 đã qua ⇒ không mời "cần chi" trong kỳ đã khép lại, mà
-        // nói thẳng số còn thiếu.
+        // nói thẳng số còn thiếu — và không có gợi ý hành động.
         $card = $this->makeUserCard($this->owner->id, [
             'statement_day' => 15,
             'spending_deadline_day' => 1,
@@ -328,37 +332,35 @@ class OverviewSpendingTimeTest extends TestCase
         ]);
         $this->spend($card, '2700000');
 
-        $text = $this->visibleTextOf($this->overviewHtml());
+        $note = $this->visibleTextOf($this->cardData()['spend_note']);
 
-        $this->assertStringContainsString('Còn thiếu 7.300.000 đ', $text);
-        $this->assertStringNotContainsString('Còn cần chi', $text);
+        $this->assertStringContainsString('Còn thiếu 7.300.000 đ', $note);
+        $this->assertStringNotContainsString('Còn cần chi', $note);
+        $this->assertNull($this->cardData()['tip']);
     }
 
     // =====================================================================
-    // §11.5 · Màu sắc & cỡ chữ
+    // §11.5 · Màu nhãn số ngày & phần trăm (thiết kế v3)
     // =====================================================================
 
     #[Test]
-    public function the_summary_line_uses_the_required_size_and_weight(): void
+    public function the_goal_percent_reads_blue_until_reached(): void
     {
         $this->atDate('2026-10-20');
 
-        $this->makeUserCard($this->owner->id, ['statement_day' => 15]);
+        $card = $this->makeUserCard($this->owner->id, ['desired_spend' => '10000000']);
+        $this->spend($card, '2000000');
 
-        $tag = $this->tagForTestId($this->overviewHtml(), 'card-spending-time-summary');
+        $html = $this->overviewHtml();
+        $tag = $this->tagForTestId($html, 'card-progress-goal-state');
 
-        // 14px (`text-sm`) + weight medium, đúng yêu cầu kích thước.
-        $this->assertMatchesRegularExpression('/\btext-sm\b/', $tag);
-        $this->assertMatchesRegularExpression('/\bfont-medium\b/', $tag);
-
-        // An toàn ở khung hẹp (375/390px): được phép xuống dòng (`flex-wrap`) và co
-        // lại (`min-w-0`) nên không đẩy trang tràn ngang.
-        $this->assertMatchesRegularExpression('/\bflex-wrap\b/', $tag);
-        $this->assertMatchesRegularExpression('/\bmin-w-0\b/', $tag);
+        $this->assertMatchesRegularExpression('/class="need"/', $tag);
+        // Thay vì "20%": số còn thiếu so với mục tiêu, dạng gọn.
+        $this->assertStringContainsString('Thiếu 8tr', $this->visibleTextOf($html));
     }
 
     #[Test]
-    public function the_countdown_reads_in_dark_blue(): void
+    public function the_countdown_reads_gray_while_far_from_the_end(): void
     {
         $this->atDate('2026-10-20');
 
@@ -366,8 +368,9 @@ class OverviewSpendingTimeTest extends TestCase
 
         $tag = $this->tagForTestId($this->overviewHtml(), 'card-spending-days');
 
-        $this->assertMatchesRegularExpression('/\btext-blue-700\b/', $tag);
-        $this->assertDoesNotMatchRegularExpression('/\btext-gray-500\b/', $tag);
+        // v3: còn > 3 ngày ⇒ pill xám.
+        $this->assertMatchesRegularExpression('/\bpill-gray\b/', $tag);
+        $this->assertDoesNotMatchRegularExpression('/\bpill-orange\b/', $tag);
     }
 
     #[Test]
@@ -375,7 +378,7 @@ class OverviewSpendingTimeTest extends TestCase
     {
         $this->atDate('2026-11-01');
 
-        // Hạn chót 01/11 đúng hôm nay ⇒ màu trạng thái HỔ PHÁCH, không xanh dương.
+        // Hạn chót 01/11 đúng hôm nay ⇒ còn ≤ 3 ngày ⇒ pill cam.
         $this->makeUserCard($this->owner->id, [
             'statement_day' => 15,
             'spending_deadline_day' => 1,
@@ -383,7 +386,7 @@ class OverviewSpendingTimeTest extends TestCase
 
         $tag = $this->tagForTestId($this->overviewHtml(), 'card-spending-days');
 
-        $this->assertMatchesRegularExpression('/\btext-amber-600\b/', $tag);
+        $this->assertMatchesRegularExpression('/\bpill-orange\b/', $tag);
     }
 
     #[Test]
@@ -398,51 +401,21 @@ class OverviewSpendingTimeTest extends TestCase
 
         $tag = $this->tagForTestId($this->overviewHtml(), 'card-spending-days');
 
-        $this->assertMatchesRegularExpression('/\btext-red-600\b/', $tag);
+        // Bản thiết kế: thẻ đã hết kỳ chi tiêu mang pill xám (trạng thái đã khép lại).
+        $this->assertMatchesRegularExpression('/\bpill-gray\b/', $tag);
     }
 
     #[Test]
-    public function the_remaining_amount_is_emerald_while_spending_is_needed(): void
-    {
-        $this->atDate('2026-10-20');
-
-        $card = $this->makeUserCard($this->owner->id, ['desired_spend' => '10000000']);
-        $this->spend($card, '2000000');
-
-        $tag = $this->tagForTestId($this->overviewHtml(), 'card-spending-remaining');
-
-        $this->assertMatchesRegularExpression('/\btext-emerald-600\b/', $tag);
-    }
-
-    #[Test]
-    public function a_reached_goal_reads_in_purple_not_blue(): void
+    public function a_reached_goal_reads_green(): void
     {
         $this->atDate('2026-10-20');
 
         $card = $this->makeUserCard($this->owner->id, ['desired_spend' => '5000000']);
         $this->spend($card, '5000000');
 
-        $tag = $this->tagForTestId($this->overviewHtml(), 'card-spending-remaining');
+        $tag = $this->tagForTestId($this->overviewHtml(), 'card-progress-goal-state');
 
-        $this->assertMatchesRegularExpression('/\btext-purple-600\b/', $tag);
-        $this->assertDoesNotMatchRegularExpression('/\btext-blue-700\b/', $tag);
-    }
-
-    #[Test]
-    public function an_overdue_shortfall_reads_in_red(): void
-    {
-        $this->atDate('2026-11-05');
-
-        $card = $this->makeUserCard($this->owner->id, [
-            'statement_day' => 15,
-            'spending_deadline_day' => 1,
-            'desired_spend' => '10000000',
-        ]);
-        $this->spend($card, '2700000');
-
-        $tag = $this->tagForTestId($this->overviewHtml(), 'card-spending-remaining');
-
-        $this->assertMatchesRegularExpression('/\btext-red-600\b/', $tag);
+        $this->assertMatchesRegularExpression('/class="ok"/', $tag);
     }
 
     // =====================================================================
@@ -452,6 +425,15 @@ class OverviewSpendingTimeTest extends TestCase
     private function overviewHtml(): string
     {
         return $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
+    }
+
+    /** Thẻ đầu tiên trong payload API của trang (cùng nguồn với HTML). */
+    private function cardData(): array
+    {
+        return $this->actingAs($this->owner)
+            ->getJson(route('credit-cards.api.overview'))
+            ->assertOk()
+            ->json('data.cards.0');
     }
 
     /** Thẻ MỞ của phần tử mang `data-testid` — để soi class mà không soi cả trang. */

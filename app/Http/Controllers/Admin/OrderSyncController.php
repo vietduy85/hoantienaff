@@ -168,37 +168,23 @@ class OrderSyncController extends Controller
                 ->count(DB::raw('order_id'));
         };
 
-        $dailyOrders = [
-            'tiktok' => [
-                'today' => $orderCountByPlatform('TikTok', $todayStart, $todayStart->copy()->addDay()),
-                'yesterday' => $orderCountByPlatform('TikTok', $yesterdayStart, $todayStart),
-            ],
-            'lazada' => [
-                'today' => $orderCountByPlatform('Lazada', $todayStart, $todayStart->copy()->addDay()),
-                'yesterday' => $orderCountByPlatform('Lazada', $yesterdayStart, $todayStart),
-            ],
-            'shopeefood' => [
-                'today' => $orderCountByPlatform('ShopeeFood', $todayStart, $todayStart->copy()->addDay()),
-                'yesterday' => $orderCountByPlatform('ShopeeFood', $yesterdayStart, $todayStart),
-            ],
-            'shopee' => [
-                'today' => $orderCountByPlatform('Shopee', $todayStart, $todayStart->copy()->addDay()),
-                'yesterday' => $orderCountByPlatform('Shopee', $yesterdayStart, $todayStart),
-            ],
-        ];
-
-        foreach ($dailyOrders as $key => $v) {
-            $t = (int) $v['today'];
-            $y = (int) $v['yesterday'];
-            if ($y === 0) {
-                $dailyOrders[$key]['diff'] = null;
-                $dailyOrders[$key]['pct'] = null;
-            } else {
-                $diff = $t - $y;
-                $pct = round(($diff / $y) * 100, 1);
-                $dailyOrders[$key]['diff'] = $diff;
-                $dailyOrders[$key]['pct'] = $pct;
-            }
+        // Chênh lệch so HÔM QUA với HÔM KIA (hai ngày đã trọn vẹn); hôm nay còn đang chạy và đơn Shopee
+        // thường về trễ một ngày nên so hôm nay với hôm qua luôn ra âm giả.
+        $shopeeMissingDate = app(\App\Services\AddLiveTag\ShopeeMissingOrdersAlert::class)->missingDate($now->copy());
+        $invalidCommissionOrders = app(\App\Services\AddLiveTag\ShopeeInvalidCommissionAlert::class)->recent($now->copy());
+        $dayBeforeStart = $yesterdayStart->copy()->subDay();
+        $dailyOrders = [];
+        foreach (['tiktok' => 'TikTok', 'lazada' => 'Lazada', 'shopeefood' => 'ShopeeFood', 'shopee' => 'Shopee'] as $key => $platform) {
+            $t = $orderCountByPlatform($platform, $todayStart, $todayStart->copy()->addDay());
+            $y = $orderCountByPlatform($platform, $yesterdayStart, $todayStart);
+            $b = $orderCountByPlatform($platform, $dayBeforeStart, $yesterdayStart);
+            $dailyOrders[$key] = [
+                'today' => $t,
+                'yesterday' => $y,
+                'day_before' => $b,
+                'diff' => $b === 0 ? null : $y - $b,
+                'pct' => $b === 0 ? null : round((($y - $b) / $b) * 100, 1),
+            ];
         }
 
         $monthlyOrders = [
@@ -366,6 +352,8 @@ class OrderSyncController extends Controller
             'recentOrders',
             'stats',
             'dailyOrders',
+            'shopeeMissingDate',
+            'invalidCommissionOrders',
             'monthlyOrders',
             'lastTikTokSyncAt',
             'lastShopeeFoodSyncAt',
@@ -724,7 +712,12 @@ class OrderSyncController extends Controller
             // REAL import + wallet (idempotent — re-syncing never double-credits /
             // double-reverses). The API only serves one calendar month per
             // request; the service splits the range automatically.
-            $result = $this->lazadaService->run(from: $from, to: $to, persist: true, creditWallet: true);
+            $result = $this->lazadaService->run(
+                from: $from ?: \App\Services\Lazada\LazadaOrderSyncService::defaultSyncFrom(),
+                to: $to,
+                persist: true,
+                creditWallet: true,
+            );
 
             Log::info('[Admin Sync][Lazada] manual sync', [
                 'sync_type' => $request->user()->hasRole('Operator') ? 'manual_operator' : 'manual_admin',
@@ -996,6 +989,7 @@ class OrderSyncController extends Controller
             'protected' => $r['plan_protected'],
             'user_conflict' => $r['user_conflict'],
             'sub_id_mismatch' => $r['sub_id_mismatch'],
+            'commission_invalid' => (int) ($r['commission_invalid'] ?? 0),
             'wallet_credits' => (int) ($r['credit']['credited'] ?? 0),
             'wallet_errors' => $creditErrors,
             'duration' => $r['duration'],

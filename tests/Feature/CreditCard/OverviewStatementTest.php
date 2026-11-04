@@ -45,7 +45,7 @@ class OverviewStatementTest extends TestCase
     }
 
     // =====================================================================
-    // Tùy chọn hiển thị
+    // Tùy chọn hiển thị (v3: khoá `stmt`, nhãn "Sao kê kỳ trước")
     // =====================================================================
 
     #[Test]
@@ -55,19 +55,10 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertStringContainsString('data-testid="toggle-statement"', $html);
-        // Bật sẵn: đây là khối người dùng muốn thấy, chỉ có thể tắt khi họ chủ
-        // động bỏ.
-        $this->assertMatchesRegularExpression(
-            '/<input[^>]*data-testid="toggle-statement"[^>]*>/',
-            $html,
-        );
-
-        $form = $this->inputTagOf($html, 'data-testid="toggle-statement"');
+        $form = $this->inputTagOf($html, 'data-testid="toggle-stmt"');
         $this->assertStringContainsString('checked', $form);
-        $this->assertStringContainsString('x-model="display.statement"', $form);
-        // Lựa chọn được nhớ qua localStorage như ba tùy chọn còn lại.
-        $this->assertStringContainsString('display.statement', $html);
+        $this->assertStringContainsString('x-model="display.stmt"', $form);
+        $this->assertStringContainsString('Sao kê kỳ trước', $html);
     }
 
     // =====================================================================
@@ -85,68 +76,49 @@ class OverviewStatementTest extends TestCase
 
         [$start, $end] = $this->completedBoundaries($card);
 
-        $this->assertStringContainsString(
-            "Kỳ {$start->format('d/m/Y')} &ndash; {$end->format('d/m/Y')}",
-            $html,
+        $this->assertSame(
+            "{$start->format('d/m')} – {$end->format('d/m')}",
+            $this->textOfTestId($html, 'card-statement-period'),
         );
 
-        // Tổng quan chỉ in DƯ NỢ CUỐI KỲ — 5.000.000 − 250.000, đọc bằng công
-        // thức của model. Hai số thành phần là chi tiết của màn Sao kê; xem
-        // `statement_only_does_not_show_actual_spend` / `..._actual_reward`.
-        $this->assertStringContainsString('4.750.000', $html);
+        // Dư nợ sao kê = 5.000.000 − 250.000, đọc bằng công thức của model.
+        $this->assertStringContainsString('Dư nợ 4.750.000', $this->tagOfTestId($html, 'card-statement-payment-status'));
     }
 
     // =====================================================================
-    // Khối sao kê ở Tổng quan chỉ cần DƯ NỢ + HẠN + TRẠNG THÁI
+    // Dòng "Sao kê kỳ trước": tổng bảng kê · hoàn · trạng thái + hạn
     // =====================================================================
 
-    /** Số tiền chi tiêu thực tế KHÔNG được in ở khối sao kê của Tổng quan. */
+    /** Thiết kế v3 in tổng chi và tiền hoàn của bảng kê trên một dòng. */
     #[Test]
-    public function statement_only_does_not_show_actual_spend(): void
-    {
-        $card = $this->makeUserCard($this->owner->id);
-
-        // 5.000.000 là số riêng của bản ghi sao kê: kỳ hiện tại chưa có giao
-        // dịch nên ô "Số tiền đã chi tiêu" của Tổng quan không in ra nó.
-        $this->writeStatement($card, '5000000', '250000', $this->completedPeriodStart($card));
-
-        $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
-
-        $this->assertStringNotContainsString('Chi tiêu thực tế', $html);
-        $this->assertStringNotContainsString('5.000.000', $html);
-    }
-
-    /** Số hoàn/thưởng thực tế KHÔNG được in ở khối sao kê của Tổng quan. */
-    #[Test]
-    public function statement_only_does_not_show_actual_reward(): void
+    public function the_statement_line_shows_the_bank_total_and_reward(): void
     {
         $card = $this->makeUserCard($this->owner->id);
 
         $this->writeStatement($card, '5000000', '250000', $this->completedPeriodStart($card));
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
+        $line = $this->blockOfTestId($html, 'card-statement-values');
 
-        $this->assertStringNotContainsString('Hoàn/thưởng thực tế', $html);
-        $this->assertStringNotContainsString('250.000', $html);
+        $this->assertStringContainsString('5.000.000', $line);
+        $this->assertStringContainsString('hoàn', $line);
+        $this->assertStringContainsString('250.000', $line);
     }
 
-    /** Dư nợ cuối kỳ PHẢI còn, và đúng tên gọi mới. */
+    /** Dư nợ sao kê (và tối thiểu khi đã nhập) nằm trong nhãn hạn thanh toán. */
     #[Test]
     public function statement_only_shows_closing_balance(): void
     {
         $card = $this->makeUserCard($this->owner->id);
 
-        $this->writeStatement($card, '5000000', '250000', $this->completedPeriodStart($card));
+        $statement = $this->writeStatement($card, '5000000', '250000', $this->completedPeriodStart($card));
+        app(CreditCardStatementService::class)->upsert($card, $statement->statementPeriod, ['minimum_payment' => '237500']);
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
+        $tag = $this->tagOfTestId($html, 'card-statement-payment-status');
 
-        $this->assertStringContainsString('Dư nợ cuối kỳ', $html);
-        $this->assertStringContainsString(
-            '4.750.000',
-            $this->textOfTestId($html, 'card-statement-closing-balance'),
-        );
-        // Tên cũ "Còn phải trả" là nhãn của màn Sao kê, không phải của Tổng quan.
-        $this->assertStringNotContainsString('Còn phải trả', $html);
+        $this->assertStringContainsString('Dư nợ 4.750.000', $tag);
+        $this->assertStringContainsString('tối thiểu 237.500', $tag);
     }
 
     /** Hạn thanh toán của kỳ vẫn hiện, lấy đúng ngày hạn của kỳ đó. */
@@ -160,7 +132,8 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertStringContainsString('22/10/2026', $this->textOfTestId($html, 'card-statement-due'));
+        $this->assertStringContainsString('Hạn TT 22/10', $this->textOfTestId($html, 'card-statement-payment-status'));
+        $this->assertStringContainsString('hạn 22/10/2026', $this->tagOfTestId($html, 'card-statement-payment-status'));
     }
 
     /** Trạng thái thanh toán của kỳ hiện ra, kể cả khi chưa có dòng sao kê. */
@@ -170,26 +143,19 @@ class OverviewStatementTest extends TestCase
         $card = $this->cardWithDueDate('2026-10-22');
         $this->at('2026-10-17');
 
-        // Cố ý KHÔNG ghi dòng sao kê: kỳ ảo phải vẫn báo trạng thái.
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertStringContainsString(
-            'Chưa thanh toán',
-            $this->textOfTestId($html, 'card-statement-payment-status'),
-        );
+        $this->assertStringStartsWith('Hạn TT', $this->textOfTestId($html, 'card-statement-payment-status'));
 
         $statement = $this->writeStatement($card, '5000000', '250000', $this->completedPeriodStart($card));
         $this->markPaid($statement);
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertStringContainsString(
-            'ĐÃ THANH TOÁN',
-            $this->textOfTestId($html, 'card-statement-payment-status'),
-        );
+        $this->assertStringStartsWith('✓ Đã TT 22/10', $this->textOfTestId($html, 'card-statement-payment-status'));
     }
 
-    /** Kỳ đã trả thì Tổng quan không được báo quá hạn. */
+    /** Kỳ đã trả thì không còn trong khối "Sắp đến hạn thanh toán". */
     #[Test]
     public function statement_paid_does_not_show_overdue_warning(): void
     {
@@ -201,14 +167,11 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertAlertHidden($html);
-        $this->assertStringNotContainsString('ĐÃ QUÁ HẠN THANH TOÁN', $html);
+        $this->assertStringNotContainsString('data-testid="overview-due-row"', $html);
         $this->assertStringNotContainsString('Quá hạn 3 ngày', $html);
-        // Ngày hạn vẫn hiện — người dùng cần biết hạn của kỳ là khi nào.
-        $this->assertStringContainsString('Hạn thanh toán kỳ này: 22/10/2026', $html);
     }
 
-    /** Kỳ CHƯA trả mà quá hạn thì phải báo. */
+    /** Kỳ CHƯA trả mà quá hạn thì khối đến hạn báo quá hạn. */
     #[Test]
     public function statement_unpaid_overdue_shows_overdue_warning(): void
     {
@@ -219,12 +182,11 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertAlertVisible($html);
-        $this->assertStringContainsString('ĐÃ QUÁ HẠN THANH TOÁN', $html);
+        $this->assertStringContainsString('data-testid="overview-due-row"', $html);
         $this->assertStringContainsString('Quá hạn 3 ngày', $html);
     }
 
-    /** Kỳ CHƯA trả mà đang trong cửa sổ nhắc thì phải báo sắp đến hạn. */
+    /** Kỳ CHƯA trả mà đang trong cửa sổ nhắc thì khối đến hạn báo còn N ngày. */
     #[Test]
     public function statement_unpaid_reminder_shows_reminder(): void
     {
@@ -236,8 +198,7 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertAlertVisible($html);
-        $this->assertStringContainsString('SẮP ĐẾN HẠN THANH TOÁN', $html);
+        $this->assertStringContainsString('data-testid="overview-due-row"', $html);
         $this->assertStringContainsString('Còn 5 ngày', $html);
     }
 
@@ -259,32 +220,27 @@ class OverviewStatementTest extends TestCase
         $this->assertStringStartsWith('0', $totals['stat-expected-cashback']);
     }
 
-    /** Tùy chọn "Sao kê" độc lập với tùy chọn "Số tiền đã chi tiêu". */
+    /** Tùy chọn "Sao kê kỳ trước" độc lập với "Đã chi & mục tiêu cá nhân". */
     #[Test]
     public function statement_display_preference_is_independent_from_spend_display(): void
     {
-        // Cổng hiển thị nằm trong vòng lặp thẻ, nên cần ít nhất một thẻ thì trang
-        // mới render ra `x-show` — không có thẹ thì trống, test sẽ pass vì lý do sai.
         $this->makeUserCard($this->owner->id);
 
         $html = $this->overviewHtml();
 
-        // Bốn tùy chọn là BỐN khoá riêng: bỏ tick "Sao kê" không được kéo theo
-        // việc ẩn "Số tiền đã chi tiêu" và ngược lại.
-        $spend = $this->inputTagOf($html, 'data-testid="toggle-spend"');
-        $statement = $this->inputTagOf($html, 'data-testid="toggle-statement"');
+        $spend = $this->inputTagOf($html, 'data-testid="toggle-spent"');
+        $statement = $this->inputTagOf($html, 'data-testid="toggle-stmt"');
 
-        $this->assertStringContainsString('x-model="display.spend"', $spend);
-        $this->assertStringContainsString('x-model="display.statement"', $statement);
+        $this->assertStringContainsString('x-model="display.spent"', $spend);
+        $this->assertStringContainsString('x-model="display.stmt"', $statement);
         $this->assertStringContainsString('checked', $spend);
         $this->assertStringContainsString('checked', $statement);
 
-        // Cổng hiển thị cũng tách: hai khối có `showSection` riêng.
-        $this->assertStringContainsString("showSection('spend')", $html);
-        $this->assertStringContainsString("showSection('statement')", $html);
+        $this->assertStringContainsString("showSection('spent')", $html);
+        $this->assertStringContainsString("showSection('stmt')", $html);
     }
 
-    /** Tùy chọn "Sao kê" độc lập với tùy chọn "Cashback dự kiến". */
+    /** Tùy chọn "Sao kê kỳ trước" độc lập với "Cashback dự kiến"; lưu key `cc-display-v3`. */
     #[Test]
     public function statement_display_preference_is_independent_from_cashback_display(): void
     {
@@ -292,22 +248,19 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->overviewHtml();
 
-        $cashback = $this->inputTagOf($html, 'data-testid="toggle-cashback"');
-        $statement = $this->inputTagOf($html, 'data-testid="toggle-statement"');
+        $cashback = $this->inputTagOf($html, 'data-testid="toggle-cb"');
+        $statement = $this->inputTagOf($html, 'data-testid="toggle-stmt"');
 
-        $this->assertStringContainsString('x-model="display.cashback"', $cashback);
-        $this->assertStringContainsString('x-model="display.statement"', $statement);
-        $this->assertStringContainsString("showSection('cashback')", $html);
-        $this->assertStringContainsString("showSection('statement')", $html);
+        $this->assertStringContainsString('x-model="display.cb"', $cashback);
+        $this->assertStringContainsString('x-model="display.stmt"', $statement);
+        $this->assertStringContainsString("showSection('cb')", $html);
+        $this->assertStringContainsString("showSection('stmt')", $html);
 
-        // Khoá lưu trữ giữ các lựa chọn độc lập: cashback và statement phải nằm
-        // trong cùng object mặc định (thêm khoá "Điều kiện hoàn tiền đặc biệt"
-        // ở Phase sau không được phá hai khoá này).
         $this->assertStringContainsString(
-            'cashback: true, quota: true, qualification: true, statement: true',
+            'spent: true, cb: true, quota: true, policy: true, stmt: true, time: true, tip: true',
             $html,
         );
-        $this->assertStringContainsString('spend: true, cashback: true', $html);
+        $this->assertStringContainsString("'cc-display-v3'", $html);
     }
 
     /**
@@ -470,12 +423,11 @@ class OverviewStatementTest extends TestCase
 
         // Ranh giới do service suy ra: [clamp(5, M), clamp(5, M+1) − 1] — mở ngày 5,
         // kết thúc ngày 4. Không phải [01, 30] của tháng lịc.
-        $this->assertStringContainsString("Kỳ {$start->format('d/m/Y')}", $html);
         $this->assertSame('05', $start->format('d'), 'Kỳ phải mở theo anchor, không theo ngày 1.');
         $this->assertSame('04', $end->format('d'), 'Kỳ phải kết thúc ngày trước anchor, không theo ngày cuối tháng.');
-        $this->assertStringContainsString(
-            "Kỳ {$start->format('d/m/Y')} &ndash; {$end->format('d/m/Y')}",
-            $html,
+        $this->assertSame(
+            "{$start->format('d/m')} – {$end->format('d/m')}",
+            $this->textOfTestId($html, 'card-statement-period'),
         );
     }
 
@@ -486,12 +438,12 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertStringContainsString('data-testid="card-statement-empty"', $html);
-        $this->assertStringContainsString('Chưa nhập sao kê', $html);
+        $this->assertStringContainsString('Chưa nhập', $this->blockOfTestId($html, 'card-statement-empty'));
+        $this->assertStringContainsString('Nhập sao kê', $this->blockOfTestId($html, 'card-statement-empty'));
         // Vẫn nói rõ kỳ nào là "kỳ vừa kết thúc" — nếu không, người dùng
         // không biết đang thiếu số của kỳ nào.
         [$start] = $this->completedBoundaries($card);
-        $this->assertStringContainsString($start->format('d/m/Y'), $html);
+        $this->assertStringStartsWith($start->format('d/m'), $this->textOfTestId($html, 'card-statement-period'));
     }
 
     #[Test]
@@ -532,12 +484,12 @@ class OverviewStatementTest extends TestCase
         [$startA, $endA] = $this->completedBoundaries($cardA);
         [$startB, $endB] = $this->completedBoundaries($cardB->refresh());
 
-        $this->assertStringContainsString("Kỳ {$startA->format('d/m/Y')} &ndash; {$endA->format('d/m/Y')}", $html);
-        $this->assertStringContainsString("Kỳ {$startB->format('d/m/Y')} &ndash; {$endB->format('d/m/Y')}", $html);
+        $this->assertStringContainsString("{$startA->format('d/m')} – {$endA->format('d/m')}", $html);
+        $this->assertStringContainsString("{$startB->format('d/m')} – {$endB->format('d/m')}", $html);
         $this->assertNotSame($startA->toDateString(), $startB->toDateString());
 
-        $this->assertStringContainsString('900.000', $html);   // 1.000.000 − 100.000
-        $this->assertStringContainsString('6.300.000', $html); // 7.000.000 − 700.000
+        $this->assertStringContainsString('Dư nợ 900.000', $html);   // 1.000.000 − 100.000
+        $this->assertStringContainsString('Dư nợ 6.300.000', $html); // 7.000.000 − 700.000
     }
 
     #[Test]
@@ -557,8 +509,9 @@ class OverviewStatementTest extends TestCase
             ->whereDate('period_start', $periodStart)
             ->firstOrFail();
 
-        // Hạn của kỳ vừa kết thúc = clamp(12) của tháng KẾT THỜI kỳ đó.
-        $expectedDue = $period->period_end->addMonth()->day(12);
+        // Hạn của kỳ vừa kết thúc: chốt ngày 04, hạn ngày 12 > 04 ⇒ ngày 12 CÙNG tháng
+        // chốt (quy tắc `paymentDueDateFor()`), không phải tháng sau.
+        $expectedDue = $period->period_end->day(12);
 
         $this->assertSame(
             $expectedDue->toDateString(),
@@ -568,7 +521,7 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertStringContainsString("Đến hạn {$expectedDue->format('d/m/Y')}", $html);
+        $this->assertStringContainsString("hạn {$expectedDue->format('d/m/Y')}", $this->tagOfTestId($html, 'card-statement-payment-status'));
     }
 
     // =====================================================================
@@ -676,8 +629,8 @@ class OverviewStatementTest extends TestCase
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
         $this->assertStringContainsString('data-testid="card-statement-payment-status"', $html);
-        $this->assertStringContainsString('Chưa thanh toán', $html);
-        $this->assertStringNotContainsString('ĐÃ THANH TOÁN', $html);
+        $this->assertStringContainsString('Hạn TT', $this->textOfTestId($html, 'card-statement-payment-status'));
+        $this->assertStringNotContainsString('Đã TT', $this->textOfTestId($html, 'card-statement-payment-status'));
     }
 
     #[Test]
@@ -690,8 +643,8 @@ class OverviewStatementTest extends TestCase
 
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
-        $this->assertStringContainsString('ĐÃ THANH TOÁN', $html);
-        $this->assertStringNotContainsString('Chưa thanh toán', $html);
+        $this->assertStringContainsString('✓ Đã TT', $this->textOfTestId($html, 'card-statement-payment-status'));
+        $this->assertStringNotContainsString('Hạn TT', $this->textOfTestId($html, 'card-statement-payment-status'));
     }
 
     #[Test]
@@ -707,7 +660,6 @@ class OverviewStatementTest extends TestCase
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
         $this->assertAlertVisible($html);
-        $this->assertStringContainsString('SẮP ĐẾN HẠN THANH TOÁN', $html);
         $this->assertStringContainsString('Còn 5 ngày', $html);
     }
 
@@ -724,7 +676,6 @@ class OverviewStatementTest extends TestCase
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
         $this->assertAlertHidden($html);
-        $this->assertStringNotContainsString('SẮP ĐẾN HẠN THANH TOÁN', $html);
     }
 
     #[Test]
@@ -738,7 +689,6 @@ class OverviewStatementTest extends TestCase
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
         $this->assertAlertVisible($html);
-        $this->assertStringContainsString('ĐÃ QUÁ HẠN THANH TOÁN', $html);
         $this->assertStringContainsString('Quá hạn 3 ngày', $html);
     }
 
@@ -757,7 +707,7 @@ class OverviewStatementTest extends TestCase
         $html = $this->actingAs($this->owner)->get('/thetindung')->assertOk()->getContent();
 
         $this->assertAlertVisible($html);
-        $this->assertStringContainsString('Hạn thanh toán: 22/10/2026', $html);
+        $this->assertStringContainsString('22/10/2026', $this->blockOfTestId($html, 'overview-due-row'));
     }
 
     #[Test]
@@ -845,25 +795,30 @@ class OverviewStatementTest extends TestCase
     }
 
     /**
-     * Khối cảnh báo luôn được render rồi ẩn bằng lớp `hidden` (xem Blade), nên
-     * phải kiểm LỚP chứ không kiểm sự có mặt.
+     * v3: cảnh báo hạn thanh toán nằm ở khối "Sắp đến hạn thanh toán" (một dòng mỗi
+     * thẻ chưa trả đã vào cửa sổ nhắc), không còn khung cảnh báo trong từng thẻ.
      */
     private function assertAlertVisible(string $html): void
     {
-        $this->assertStringNotContainsString(
-            'hidden',
-            $this->tagOfTestId($html, 'card-statement-alert'),
-            'Khối cảnh báo phải hiện.',
-        );
+        $this->assertStringContainsString('data-testid="overview-due-row"', $html, 'Thẻ phải nằm trong khối sắp đến hạn.');
     }
 
     private function assertAlertHidden(string $html): void
     {
-        $this->assertStringContainsString(
-            'hidden',
-            $this->tagOfTestId($html, 'card-statement-alert'),
-            'Khối cảnh báo phải ẩn.',
-        );
+        $this->assertStringNotContainsString('data-testid="overview-due-row"', $html, 'Thẻ không được nằm trong khối sắp đến hạn.');
+    }
+
+    /** Toàn bộ nội dung (đã bỏ thẻ HTML) của phần tử mang testid, tới thẻ đóng cùng tên. */
+    private function blockOfTestId(string $html, string $testId): string
+    {
+        $tag = $this->tagOfTestId($html, $testId);
+        preg_match('/^<([a-z0-9]+)/i', $tag, $m);
+        $start = strpos($html, $tag);
+        $end = strpos($html, '</'.$m[1].'>', $start);
+
+        $text = html_entity_decode(strip_tags(substr($html, $start, $end - $start)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim((string) preg_replace('/\s+/u', ' ', $text));
     }
 
     private function tagOfTestId(string $html, string $testId): string

@@ -831,8 +831,11 @@ $this->assertSame('overdue', $this->stateIn($html, $card->id)['state']);
 
         $this->saveReminderDays(5);
 
+        // v3: cảnh báo nằm ở khối "Sắp đến hạn thanh toán" của Tổng quan, theo
+        // đúng số ngày nhắc chung (5 ngày ⇒ hạn 22/10 vào cửa sổ nhắc từ 17/10).
         $this->actingAs($this->owner)->get('/thetindung')->assertOk()
-            ->assertSee('SẮP ĐẾN HẠN THANH TOÁN');
+            ->assertSee('data-testid="overview-due-row"', false)
+            ->assertSee('Còn 5 ngày');
     }
 
 // =====================================================================

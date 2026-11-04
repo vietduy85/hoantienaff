@@ -206,12 +206,21 @@ HELP;
                 };
             }
 
+            $key = $data['order_id'].'|'.$data['item_id'];
+
+            // One line per variant (ID Model) — sum into the order|item row,
+            // same as affiliate:import-shopee.
+            if (isset($out[$key])) {
+                foreach (['quantity', 'order_amount', 'total_product_commission', 'mcn_management_fee'] as $field) {
+                    $data[$field] += $out[$key][$field];
+                }
+            }
+
             $itemAmount = (float) $data['item_price'] * (int) $data['quantity'];
             $cashback = $this->parser->calculateCashback((float) $data['total_product_commission'], $itemAmount);
             $data['cashback_rate'] = $cashback['rate'];
             $data['cashback_amount'] = $cashback['amount'];
 
-            $key = $data['order_id'].'|'.$data['item_id'];
             $out[$key] = $data;
         }
 

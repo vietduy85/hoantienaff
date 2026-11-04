@@ -98,8 +98,8 @@ class ShortLinkOperatorAccessTest extends TestCase
         $this->actingAs($this->operator)
             ->get(route('admin.affiliate-short-link.index'))
             ->assertOk()
-            ->assertSee('Tạo Short Link Affiliate')
-            ->assertDontSee('Cấu hình tạo Link')
+            ->assertSee('Tạo short link affiliate')
+            ->assertDontSee('Cấu hình tạo link')
             ->assertDontSee('Quản lý rút tiền');
     }
 
@@ -108,8 +108,8 @@ class ShortLinkOperatorAccessTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('admin.affiliate-short-link.index'))
             ->assertOk()
-            ->assertSee('Tạo Short Link Affiliate')
-            ->assertSee('Cấu hình tạo Link')
+            ->assertSee('Tạo short link affiliate')
+            ->assertSee('Cấu hình tạo link')
             ->assertSee('Quản lý rút tiền');
     }
 }

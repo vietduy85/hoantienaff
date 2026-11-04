@@ -398,6 +398,43 @@
                     </p>
                 </div>
             </div>
+
+            {{-- Lưu chi tiêu theo danh mục của kỳ đang xem thành bộ có tên → tải lại ở "Tối ưu bộ thẻ". --}}
+            @php
+                $periodLabel = collect($periodOptions)->firstWhere('key', $periodKey)['label'] ?? '';
+                $defaultProfileName = \Illuminate\Support\Str::limit($report->name.' – '.$periodLabel, 150, '');
+            @endphp
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5" data-testid="spending-profile-panel">
+                @if ($saved = session('spending_profile_saved'))
+                    <div class="mb-3 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm text-emerald-800"
+                         data-testid="spending-profile-saved">
+                        Đã lưu bộ chi tiêu <span class="font-semibold">“{{ $saved['name'] }}”</span>.
+                        <a href="{{ route('credit-cards.compare', ['tab' => 'optimize', 'profile' => $saved['id']]) }}"
+                           class="font-semibold underline">Dùng ở Tối ưu bộ thẻ →</a>
+                    </div>
+                @endif
+                <form method="POST"
+                      action="{{ route('credit-cards.reports.spending-profile', ['report' => $report->id]) }}"
+                      class="flex flex-wrap items-end gap-3">
+                    @csrf
+                    <input type="hidden" name="period" value="{{ $periodKey }}">
+                    <div class="min-w-0 flex-1 basis-64">
+                        <label for="spending-profile-name" class="block text-sm font-semibold text-gray-700">Lưu chi tiêu theo danh mục</label>
+                        <p class="text-xs text-gray-500 mt-0.5 mb-1.5">
+                            Chốt số chi tiêu từng danh mục của kỳ đang xem (bỏ dòng “Chưa phân loại”) để tải lại ở
+                            Tối ưu bộ thẻ, khỏi nhập tay.
+                        </p>
+                        <input id="spending-profile-name" name="name" type="text" maxlength="150" required
+                               value="{{ old('name', $defaultProfileName) }}"
+                               data-testid="spending-profile-name"
+                               class="w-full h-10 rounded-xl border-gray-300 text-sm px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                    </div>
+                    <button type="submit" data-testid="spending-profile-save"
+                            class="h-10 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700">
+                        Lưu bộ chi tiêu
+                    </button>
+                </form>
+            </div>
         @endif
     </div>
 

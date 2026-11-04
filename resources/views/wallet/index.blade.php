@@ -13,18 +13,29 @@
     </x-slot>
 
     @php
-        $maskedAccount = $accountNumber ? str_repeat('*', max(0, strlen($accountNumber) - 4)) . substr($accountNumber, -4) : '';
+        $maskedAccount = $accountNumber ? '•••• ' . substr($accountNumber, -4) : '';
+
+        // Nhóm giao dịch theo ngày (Hôm nay / Hôm qua / d/m/Y), giữ thứ tự mới nhất trước.
+        $txGroups = $transactions->groupBy(function ($tx) {
+            $at = $tx->completed_at ?? $tx->created_at;
+
+            return $at->isToday() ? 'Hôm nay' : ($at->isYesterday() ? 'Hôm qua' : $at->format('d/m/Y'));
+        });
+
+        $txStatus = function ($tx): array {
+            return match (true) {
+                $tx->type === 'withdraw' && $tx->status === 'completed' => ['Đã thanh toán', 'text-emerald-600'],
+                $tx->status === 'completed' => [$tx->direction === 'credit' ? 'Đã cộng' : 'Đã trừ', 'text-emerald-600'],
+                $tx->status === 'pending' => ['Đang chờ xử lý', 'text-amber-600'],
+                $tx->status === 'cancelled' => ['Đã từ chối', 'text-gray-400'],
+                $tx->status === 'failed' => ['Thất bại', 'text-red-600'],
+                default => [$tx->status, 'text-gray-500'],
+            };
+        };
     @endphp
 
-    @if (session('success'))
-        <div class="py-6 px-4 max-w-lg mx-auto">
-            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-700">
-                {{ session('success') }}
-            </div>
-        </div>
-    @endif
-
-    <div x-data="{
+    <div class="min-h-screen bg-gradient-to-b from-emerald-50 to-white"
+         x-data="{
             showWithdraw: {{ (request()->boolean('rut') && $hasBankInfo) ? 'true' : 'false' }},
             loading: false,
             rawAmount: '',
@@ -47,292 +58,274 @@
             }
          }">
 
-        <div class="py-6 px-4 max-w-lg mx-auto space-y-4">
-        <x-wallet-tabs />
+        <div class="max-w-lg lg:max-w-7xl mx-auto px-4 lg:px-8 py-4 lg:py-6 space-y-3 lg:space-y-5">
+            <x-wallet-tabs />
 
-
-        {{-- Card 1: Số dư khả dụng --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
-            <div class="flex items-center justify-between">
-                <span class="text-sm font-medium text-gray-500">💰 Số dư khả dụng</span>
-            </div>
-            <div class="text-emerald-600 font-extrabold text-3xl tracking-tight">
-                {{ number_format(floor($available), 0, ',', '.') }}<span class="text-lg">đ</span>
-            </div>
-
-            @if ($hasBankInfo)
-                <div class="bg-gray-50 rounded-xl p-4 space-y-2 text-sm">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-2 text-gray-600">
-                            <span>🏦</span>
-                            <span class="font-medium">{{ $bankName }}</span>
-                        </div>
-                        <a href="{{ route('profile.edit') }}" class="text-xs text-emerald-600 hover:underline shrink-0">
-                            Đổi thông tin
-                        </a>
-                    </div>
-                    <div class="flex items-center gap-2 text-gray-600">
-                        <span>🔢</span>
-                        <span class="font-mono tracking-tight">{{ $maskedAccount }}</span>
-                    </div>
-                    <div class="flex items-center gap-2 text-gray-600">
-                        <span>👤</span>
-                        <span>{{ $accountName }}</span>
-                    </div>
+            @if (session('success'))
+                <div class="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-700">
+                    {{ session('success') }}
                 </div>
-                <button @click="showWithdraw = true"
-                        class="w-full h-12 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-semibold text-sm rounded-xl transition-colors shadow-sm">
-                    Rút tiền
-                </button>
-            @else
-                <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-4">
-                    <div class="flex items-start gap-3">
-                        <span class="text-lg shrink-0 mt-0.5">⚠️</span>
-                        <div class="space-y-1">
+            @endif
+
+            <div class="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:gap-6 lg:items-start">
+                {{-- Cột trái: số dư + tài khoản nhận tiền --}}
+                <div class="space-y-3 lg:sticky lg:top-6">
+                    <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white shadow-sm p-5 space-y-4" data-testid="wallet-balance-card">
+                        <div class="pointer-events-none absolute -right-12 -top-16 w-44 h-44 rounded-full bg-white/10" aria-hidden="true"></div>
+
+                        <div class="relative space-y-1">
+                            <div class="text-sm text-emerald-50/90">Số dư khả dụng</div>
+                            <div class="font-extrabold text-[2rem] leading-tight tracking-tight tabular-nums">
+                                {{ number_format(floor($available), 0, ',', '.') }}<span class="text-lg font-bold ml-0.5">đ</span>
+                            </div>
+                        </div>
+
+                        <div class="relative grid grid-cols-2 gap-2.5">
+                            <div class="rounded-xl bg-white/15 px-3 py-2.5">
+                                <div class="text-[15px] font-bold tabular-nums text-amber-100">{{ number_format(floor($pending), 0, ',', '.') }}đ</div>
+                                <div class="text-xs text-emerald-50/80">Tiền đang chờ về</div>
+                            </div>
+                            <div class="rounded-xl bg-white/15 px-3 py-2.5">
+                                <div class="text-[15px] font-bold tabular-nums">{{ number_format(floor($paid), 0, ',', '.') }}đ</div>
+                                <div class="text-xs text-emerald-50/80">Tổng đã thanh toán</div>
+                            </div>
+                        </div>
+
+                        @if ($hasBankInfo)
+                            <button type="button" @click="showWithdraw = true"
+                                    class="relative w-full h-12 inline-flex items-center justify-center gap-2 rounded-xl bg-white text-emerald-700 font-bold text-sm shadow-sm hover:bg-emerald-50 active:bg-emerald-100 transition-colors">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg>
+                                Rút tiền
+                            </button>
+                        @else
+                            <a href="{{ route('profile.edit') }}"
+                               class="relative w-full h-12 inline-flex items-center justify-center rounded-xl bg-white text-emerald-700 font-bold text-sm shadow-sm hover:bg-emerald-50 transition-colors">
+                                Cập nhật hồ sơ
+                            </a>
+                        @endif
+                    </div>
+
+                    @if ($hasBankInfo)
+                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-3 flex items-center gap-3">
+                            <div class="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 text-emerald-600 grid place-items-center">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M5 10v8m4-8v8m6-8v8m4-8v8M3 21h18M12 3l9 5H3l9-5z"/></svg>
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="text-sm font-semibold text-gray-800 truncate">{{ $bankName }}</div>
+                                <div class="text-xs text-gray-500 truncate"><span class="font-mono">{{ $maskedAccount }}</span> · {{ $accountName }}</div>
+                            </div>
+                            <a href="{{ route('profile.edit') }}" class="shrink-0 text-xs font-semibold text-emerald-600 hover:underline">Đổi thông tin</a>
+                        </div>
+                    @else
+                        <div class="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 space-y-1">
                             <p class="text-sm font-semibold text-amber-800">Chưa có tài khoản nhận tiền</p>
                             <p class="text-sm text-amber-700 leading-relaxed">
                                 Bạn cần cập nhật thông tin ngân hàng trong Hồ sơ để có thể gửi yêu cầu rút tiền.
                             </p>
                         </div>
+                    @endif
+
+                    <p class="hidden lg:block text-xs text-gray-400 leading-relaxed px-1">
+                        Tiền hoàn của đơn được cộng vào số dư khả dụng khi sàn xác nhận đơn hoàn thành. Rút tối thiểu 10.000đ.
+                    </p>
+                </div>
+
+                {{-- Cột phải: lịch sử giao dịch --}}
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100" data-testid="wallet-transactions">
+                    <div class="flex items-center justify-between px-4 lg:px-5 pt-4 pb-2">
+                        <h3 class="text-sm font-semibold text-gray-700">Lịch sử giao dịch</h3>
+                        <span class="text-xs text-gray-400">20 giao dịch gần nhất</span>
                     </div>
-                    <a href="{{ route('profile.edit') }}"
-                       class="block w-full h-12 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-semibold text-base rounded-xl transition-colors shadow-sm text-center leading-[3rem]">
-                        Cập nhật hồ sơ
-                    </a>
+
+                    {{-- Tiêu đề cột (chỉ PC) --}}
+                    <div class="hidden lg:grid grid-cols-[minmax(0,1fr)_140px_110px_110px] gap-4 px-5 py-2 border-y border-gray-100 bg-gray-50/60 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                        <span>Giao dịch</span>
+                        <span>Mã GD</span>
+                        <span>Trạng thái</span>
+                        <span class="text-right">Số tiền</span>
+                    </div>
+
+                    @forelse ($txGroups as $day => $group)
+                        <div class="px-4 lg:px-5 pt-3 pb-1 text-xs font-semibold text-gray-400">{{ $day }}</div>
+                        <div class="divide-y divide-gray-50">
+                            @foreach ($group as $tx)
+                                @php
+                                    [$stLabel, $stClass] = $txStatus($tx);
+                                    $isCredit = $tx->direction === 'credit';
+                                    $at = $tx->completed_at ?? $tx->created_at;
+                                    $iconClass = match ($tx->type) {
+                                        'cashback', 'referral', 'bonus', 'promotion' => 'bg-emerald-50 text-emerald-600',
+                                        'withdraw' => 'bg-sky-50 text-sky-600',
+                                        'refund' => 'bg-orange-50 text-orange-600',
+                                        default => 'bg-gray-100 text-gray-500',
+                                    };
+                                @endphp
+                                <div class="flex items-center gap-3 px-4 lg:px-5 py-3 lg:grid lg:grid-cols-[minmax(0,1fr)_140px_110px_110px] lg:gap-4" data-testid="wallet-tx-row">
+                                    <div class="flex items-center gap-3 min-w-0 flex-1">
+                                        <div class="w-9 h-9 shrink-0 rounded-full grid place-items-center {{ $iconClass }}">
+                                            @if ($tx->type === 'withdraw')
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg>
+                                            @elseif ($tx->type === 'adjustment')
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 7h10m4 0h2M4 17h4m4 0h8M14 5v4m-4 6v4"/></svg>
+                                            @elseif ($isCredit)
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m0 0l-6-6m6 6l6-6"/></svg>
+                                            @else
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" d="M5 12h14"/></svg>
+                                            @endif
+                                        </div>
+                                        <div class="min-w-0 flex-1">
+                                            <div class="text-sm font-semibold text-gray-800 line-clamp-2 break-words" data-testid="tx-description">
+                                                @if ($tx->type === 'cashback')
+                                                    Tiền hoàn {{ $tx->platform ?: 'đơn hàng' }}
+                                                @elseif ($tx->type === 'withdraw')
+                                                    Rút tiền về ngân hàng
+                                                @elseif ($tx->type === 'adjustment')
+                                                    {{ $tx->description ?: 'Điều chỉnh' }}
+                                                @elseif ($tx->type === 'refund')
+                                                    Thu hồi tiền hoàn (đơn bị hoàn/huỷ)
+                                                @elseif ($tx->type === 'referral')
+                                                    Thưởng giới thiệu
+                                                @else
+                                                    {{ $tx->description ?: $tx->type }}
+                                                @endif
+                                            </div>
+                                            <div class="text-xs text-gray-400 truncate">
+                                                @if (! empty($tx->metadata['order_id']))
+                                                    Đơn {{ $tx->metadata['order_id'] }} ·
+                                                @elseif (! empty($tx->metadata['withdraw_running_no']))
+                                                    {{ $tx->metadata['withdraw_running_no'] }} ·
+                                                @endif
+                                                {{ $at->format('H:i') }}<span class="lg:hidden"> · {{ $tx->running_no }}</span>
+                                            </div>
+                                            @if ($tx->type === 'withdraw' && $tx->status === 'cancelled' && ! empty($tx->metadata['reject_reason']))
+                                                <div class="text-xs text-red-500 mt-0.5">Lý do: {{ $tx->metadata['reject_reason'] }}</div>
+                                            @endif
+                                        </div>
+                                    </div>
+
+                                    <div class="hidden lg:block font-mono text-xs text-gray-500 truncate">{{ $tx->running_no }}</div>
+                                    <div class="hidden lg:block text-xs font-semibold {{ $stClass }}">{{ $stLabel }}</div>
+
+                                    <div class="shrink-0 text-right">
+                                        <div class="text-sm font-bold tabular-nums whitespace-nowrap {{ $isCredit ? 'text-emerald-600' : 'text-gray-800' }} {{ in_array($tx->status, ['cancelled', 'failed'], true) ? 'line-through opacity-60' : '' }}">
+                                            {{ $isCredit ? '+' : '-' }}{{ number_format($tx->amount, 0, ',', '.') }}đ
+                                        </div>
+                                        <div class="lg:hidden text-[11px] font-semibold {{ $stClass }}">{{ $stLabel }}</div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @empty
+                        <div class="px-5 py-10 text-center text-sm text-gray-400">
+                            Chưa có giao dịch nào
+                        </div>
+                    @endforelse
+                    <div class="h-2"></div>
                 </div>
-            @endif
-        </div>
-
-        {{-- Card 2: Tiền chờ xác nhận --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-3">
-            <div class="flex items-center gap-2">
-                <span class="text-lg">🕒</span>
-                <span class="text-sm font-medium text-gray-500">Tiền đang chờ về</span>
-            </div>
-            <div class="text-amber-500 font-bold text-xl tracking-tight">
-                {{ number_format(floor($pending), 0, ',', '.') }}<span class="text-sm">đ</span>
-            </div>
-        </div>
-
-        {{-- Card 3: Tổng tiền đã thanh toán --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-3">
-            <div class="flex items-center gap-2">
-                <span class="text-lg">💸</span>
-                <span class="text-sm font-medium text-gray-500">Tổng tiền đã thanh toán</span>
-            </div>
-            <div class="text-blue-500 font-bold text-xl tracking-tight">
-                {{ number_format(floor($paid), 0, ',', '.') }}<span class="text-sm">đ</span>
-            </div>
-        </div>
-
-        {{-- Card 4: Lịch sử giao dịch --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
-            <div class="flex items-center gap-2">
-                <span class="text-lg">📋</span>
-                <span class="text-sm font-medium text-gray-500">Lịch sử giao dịch</span>
-            </div>
-            <div class="overflow-x-auto -mx-5">
-                <table class="w-full text-sm">
-                    <thead>
-                        <tr class="border-b border-gray-100">
-                            <th class="px-5 py-3 text-left text-gray-400 font-medium text-xs uppercase">Mã GD</th>
-                            <th class="px-5 py-3 text-left text-gray-400 font-medium text-xs uppercase">Mô tả</th>
-                            <th class="px-5 py-3 text-right text-gray-400 font-medium text-xs uppercase">Số tiền</th>
-                            <th class="px-5 py-3 text-center text-gray-400 font-medium text-xs uppercase">Trạng thái</th>
-                            <th class="px-5 py-3 text-right text-gray-400 font-medium text-xs uppercase">Ngày</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($transactions as $tx)
-                            <tr class="border-b border-gray-50">
-                                <td class="px-5 py-3 text-left text-gray-700 font-mono text-xs">{{ $tx->running_no }}</td>
-                                <td class="px-5 py-3 text-left text-gray-600 text-xs max-w-40 truncate">
-                                    @if ($tx->type === 'cashback')
-                                        <span class="text-emerald-600 font-medium">Cashback</span>
-                                        @if (!empty($tx->metadata['order_id']))
-                                            <span class="text-gray-400">({{ $tx->metadata['order_id'] }})</span>
-                                        @endif
-                                    @elseif ($tx->type === 'withdraw')
-                                        <span class="text-blue-600 font-medium">Rút tiền</span>
-                                        @if (!empty($tx->metadata['withdraw_running_no']))
-                                            <span class="text-gray-400">({{ $tx->metadata['withdraw_running_no'] }})</span>
-                                        @endif
-                                        @if ($tx->status === 'cancelled' && !empty($tx->metadata['reject_reason']))
-                                            <br><span class="text-red-400 text-xs">Lý do: {{ $tx->metadata['reject_reason'] }}</span>
-                                        @endif
-                                    @elseif ($tx->type === 'adjustment')
-                                        <span class="text-gray-600 font-medium">{{ $tx->description ?: 'Điều chỉnh' }}</span>
-                                    @elseif ($tx->type === 'refund')
-                                        <span class="text-orange-600 font-medium">Hoàn tiền</span>
-                                    @else
-                                        <span class="text-gray-600">{{ $tx->type }}</span>
-                                    @endif
-                                </td>
-                                <td class="px-5 py-3 text-right font-semibold text-gray-800 whitespace-nowrap">
-                                    <span class="{{ $tx->direction === 'credit' ? 'text-emerald-600' : 'text-red-500' }}">
-                                        {{ $tx->direction === 'credit' ? '+' : '-' }}{{ number_format($tx->amount, 0, ',', '.') }}đ
-                                    </span>
-                                </td>
-                                <td class="px-5 py-3 text-center">
-                                    <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium
-                                        @if($tx->type === 'withdraw' && $tx->status === 'pending') bg-red-100 text-red-800
-                                        @elseif($tx->status === 'completed') bg-emerald-100 text-emerald-800
-                                        @elseif($tx->status === 'pending') bg-amber-100 text-amber-800
-                                        @elseif($tx->status === 'cancelled') bg-gray-100 text-gray-600
-                                        @elseif($tx->status === 'failed') bg-red-100 text-red-800
-                                        @else bg-gray-100 text-gray-800
-                                        @endif
-                                    ">
-                                        @if($tx->type === 'withdraw' && $tx->status === 'completed') Đã thanh toán
-                                        @elseif($tx->status === 'completed') Hoàn thành
-                                        @elseif($tx->status === 'pending') Đang chờ xử lý
-                                        @elseif($tx->status === 'cancelled') Đã từ chối
-                                        @elseif($tx->status === 'failed') Thất bại
-                                        @else {{ $tx->status }}
-                                        @endif
-                                    </span>
-                                </td>
-                                <td class="px-5 py-3 text-right text-gray-400 text-xs whitespace-nowrap">{{ $tx->completed_at?->format('d/m/Y H:i') ?? $tx->created_at->format('d/m/Y H:i') }}</td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="5" class="px-5 py-8 text-center text-gray-300">
-                                    Chưa có giao dịch nào
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
             </div>
         </div>
 
-    </div>
+        {{-- Form rút tiền: bottom sheet trên mobile, hộp giữa màn hình trên PC --}}
+        <div x-cloak
+             x-show="showWithdraw"
+             x-transition:enter="transition ease-out duration-300"
+             x-transition:enter-start="opacity-0 translate-y-8"
+             x-transition:enter-end="opacity-100 translate-y-0"
+             x-transition:leave="transition ease-in duration-200"
+             x-transition:leave-start="opacity-100 translate-y-0"
+             x-transition:leave-end="opacity-0 translate-y-8"
+             @keydown.escape.window="showWithdraw = false"
+             class="fixed inset-0 z-50 flex items-end lg:items-center lg:justify-center">
+            <div class="absolute inset-0 bg-black/40" @click="showWithdraw = false"></div>
 
-    {{-- Bottom Sheet --}}
-    <div x-cloak
-         x-show="showWithdraw"
-         x-transition:enter="transition ease-out duration-300"
-         x-transition:enter-start="translate-y-full"
-         x-transition:enter-end="translate-y-0"
-         x-transition:leave="transition ease-in duration-200"
-         x-transition:leave-start="translate-y-0"
-         x-transition:leave-end="translate-y-full"
-         class="fixed inset-0 z-50 flex items-end">
-        {{-- Backdrop --}}
-        <div class="absolute inset-0 bg-black/40" @click="showWithdraw = false"></div>
+            <form method="POST" action="{{ route('wallet.withdraw') }}"
+                  @submit="if (!canSubmit) $event.preventDefault(); loading = true"
+                  class="relative w-full lg:max-w-md bg-white rounded-t-2xl lg:rounded-2xl shadow-2xl px-5 pt-6 pb-8 lg:pb-6 space-y-5 max-h-[85vh] overflow-y-auto"
+                  style="padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));">
+                @csrf
+                <input type="hidden" name="amount" :value="rawAmount">
 
-        {{-- Sheet --}}
-        <form method="POST" action="{{ route('wallet.withdraw') }}"
-              @submit="if (!canSubmit) $event.preventDefault(); loading = true"
-              class="relative w-full bg-white rounded-t-2xl shadow-2xl px-5 pt-6 pb-8 space-y-5 max-h-[75vh] overflow-y-auto"
-              style="padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));">
-            @csrf
-            <input type="hidden" name="amount" :value="rawAmount">
-
-            <div class="flex items-center justify-between">
-                <h3 class="text-lg font-semibold text-gray-800">Rút tiền</h3>
-                <button @click="showWithdraw = false" type="button" class="text-gray-400 hover:text-gray-600 p-1">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
-                    </svg>
-                </button>
-            </div>
-
-            {{-- Error messages --}}
-            @if ($errors->any())
-                <div class="bg-red-50 border border-red-200 rounded-xl p-3.5">
-                    <ul class="list-disc list-inside text-sm text-red-600 space-y-1">
-                        @foreach ($errors->all() as $error)
-                            <li>{{ $error }}</li>
-                        @endforeach
-                    </ul>
+                <div class="flex items-center justify-between">
+                    <h3 class="text-lg font-bold text-gray-800">Rút tiền</h3>
+                    <button @click="showWithdraw = false" type="button" class="text-gray-400 hover:text-gray-600 p-1" aria-label="Đóng">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
                 </div>
-            @endif
 
-            {{-- Số dư khả dụng --}}
-            <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-sm">
-                    <span class="text-gray-500">Số dư khả dụng</span>
-                    <span class="font-semibold text-emerald-600">{{ number_format(floor($available), 0, ',', '.') }}đ</span>
-                </div>
-                <div class="flex items-center justify-between text-xs text-gray-400">
-                    <span>Có thể rút: <span class="font-medium text-gray-600">{{ number_format(floor($available), 0, ',', '.') }}đ</span></span>
-                    <span>Rút tối thiểu: <span class="font-medium text-gray-600">10.000đ</span></span>
-                </div>
-            </div>
+                @if ($errors->any())
+                    <div class="bg-red-50 border border-red-200 rounded-xl p-3.5">
+                        <ul class="list-disc list-inside text-sm text-red-600 space-y-1">
+                            @foreach ($errors->all() as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
 
-            {{-- Thông tin ngân hàng --}}
-            <div class="bg-gray-50 rounded-xl p-4 space-y-2 text-sm">
-                <div class="flex items-center gap-2 text-gray-600">
-                    <span>🏦</span>
-                    <span class="font-medium">{{ $bankName }}</span>
+                <div class="flex items-end justify-between rounded-xl bg-emerald-50 px-4 py-3">
+                    <div>
+                        <div class="text-xs text-emerald-700/80">Số dư khả dụng</div>
+                        <div class="text-xl font-extrabold text-emerald-600 tabular-nums">{{ number_format(floor($available), 0, ',', '.') }}đ</div>
+                    </div>
+                    <div class="text-xs text-gray-500">Rút tối thiểu <span class="font-semibold text-gray-700">10.000đ</span></div>
                 </div>
-                <div class="flex items-center gap-2 text-gray-600">
-                    <span>🔢</span>
-                    <span class="font-mono tracking-tight">{{ $maskedAccount }}</span>
-                </div>
-                <div class="flex items-center gap-2 text-gray-600">
-                    <span>👤</span>
-                    <span>{{ $accountName }}</span>
-                </div>
-            </div>
 
-            {{-- Ô nhập số tiền --}}
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1.5">Số tiền rút</label>
-                <div class="relative">
-                    <input type="text"
-                           :value="displayAmount"
-                           @input="rawAmount = $event.target.value.replace(/[^0-9]/g, '')"
-                           class="w-full h-12 pl-4 pr-12 rounded-xl border border-gray-200 bg-white text-lg font-semibold text-gray-800 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 transition-shadow shadow-sm"
-                           placeholder="0">
-                    <span class="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 font-medium">đ</span>
+                @if ($hasBankInfo)
+                    <div class="rounded-xl border border-gray-100 px-4 py-3 text-sm">
+                        <div class="text-xs text-gray-400 mb-0.5">Nhận tiền vào</div>
+                        <div class="font-semibold text-gray-800">{{ $bankName }} <span class="font-mono font-normal text-gray-500">{{ $maskedAccount }}</span></div>
+                        <div class="text-gray-500">{{ $accountName }}</div>
+                    </div>
+                @endif
+
+                <div>
+                    <label for="withdraw-amount" class="block text-sm font-medium text-gray-700 mb-1.5">Số tiền rút</label>
+                    <div class="relative">
+                        <input id="withdraw-amount" type="text" inputmode="numeric"
+                               :value="displayAmount"
+                               @input="rawAmount = $event.target.value.replace(/[^0-9]/g, '')"
+                               class="w-full h-12 pl-4 pr-12 rounded-xl border border-gray-200 bg-white text-lg font-semibold text-gray-800 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 transition-shadow shadow-sm"
+                               placeholder="0">
+                        <span class="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 font-medium">đ</span>
+                    </div>
                 </div>
-            </div>
 
-            {{-- Chips --}}
-            <div class="flex gap-2">
-                <button @click="setAmount(100000)" type="button"
-                        class="h-10 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-sm font-medium text-gray-700 transition-colors">
-                    100.000
-                </button>
-                <button @click="setAmount(200000)" type="button"
-                        class="h-10 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-sm font-medium text-gray-700 transition-colors">
-                    200.000
-                </button>
-                <button @click="setAmount(500000)" type="button"
-                        class="h-10 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-sm font-medium text-gray-700 transition-colors">
-                    500.000
-                </button>
-                <button @click="setAmount(maxWithdraw)" type="button"
-                        class="h-10 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-sm font-medium text-gray-700 transition-colors">
-                    Rút toàn bộ
-                </button>
-            </div>
+                <div class="grid grid-cols-4 gap-2">
+                    @foreach ([100000 => '100.000', 200000 => '200.000', 500000 => '500.000'] as $chipValue => $chipLabel)
+                        <button @click="setAmount({{ $chipValue }})" type="button"
+                                :class="numAmount === {{ $chipValue }} ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white border-gray-200 text-gray-700'"
+                                class="h-10 rounded-xl border text-sm font-medium transition-colors">
+                            {{ $chipLabel }}
+                        </button>
+                    @endforeach
+                    <button @click="setAmount(maxWithdraw)" type="button"
+                            :class="numAmount === maxWithdraw && maxWithdraw > 0 ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-white border-gray-200 text-gray-700'"
+                            class="h-10 rounded-xl border text-sm font-medium transition-colors">
+                        Tất cả
+                    </button>
+                </div>
 
-            {{-- Card cảnh báo --}}
-            <div class="bg-amber-50 border border-amber-200 rounded-xl p-3.5">
-                <p class="text-xs text-amber-700 leading-relaxed">
+                <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3 leading-relaxed">
                     Yêu cầu rút tiền sẽ được Admin kiểm tra. Số dư chỉ giảm khi yêu cầu được thanh toán.
                 </p>
-            </div>
 
-            {{-- Buttons --}}
-            <div class="space-y-3">
-                <button type="submit" :disabled="!canSubmit || loading"
-                        :class="canSubmit && !loading
-                            ? 'bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 shadow-sm'
-                            : 'bg-gray-200 cursor-not-allowed'"
-                        class="w-full h-12 text-white font-semibold text-sm rounded-xl transition-colors">
-                    <span x-show="!loading">Xác nhận</span>
-                    <span x-show="loading">Đang gửi...</span>
-                </button>
-                <button @click="showWithdraw = false" type="button"
-                        class="w-full h-12 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-semibold text-sm rounded-xl transition-colors">
-                    Hủy
-                </button>
-            </div>
-        </form>
-    </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <button @click="showWithdraw = false" type="button"
+                            class="h-12 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-semibold text-sm rounded-xl transition-colors">
+                        Hủy
+                    </button>
+                    <button type="submit" :disabled="!canSubmit || loading"
+                            :class="canSubmit && !loading
+                                ? 'bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 shadow-sm'
+                                : 'bg-gray-200 cursor-not-allowed'"
+                            class="h-12 text-white font-semibold text-sm rounded-xl transition-colors">
+                        <span x-show="!loading">Xác nhận</span>
+                        <span x-show="loading">Đang gửi...</span>
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 </x-app-layout>
