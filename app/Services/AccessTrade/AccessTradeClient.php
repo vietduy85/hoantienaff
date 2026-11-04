@@ -21,9 +21,26 @@ use Illuminate\Support\Facades\Http;
  */
 class AccessTradeClient
 {
+    /** Token của tài khoản Affiliate được chọn (null = token cấu hình hệ thống). */
+    private ?string $tokenOverride = null;
+
     public function __construct(
         private readonly AccessTradeConfig $config,
     ) {}
+
+    /** Bản sao client gọi API bằng token của tài khoản Affiliate khác. */
+    public function withToken(string $token): static
+    {
+        $clone = clone $this;
+        $clone->tokenOverride = trim($token);
+
+        return $clone;
+    }
+
+    private function token(): string
+    {
+        return $this->tokenOverride ?? $this->config->token();
+    }
 
     public function baseUrl(): string
     {
@@ -56,7 +73,7 @@ class AccessTradeClient
      */
     private function send(string $method, string $path, array $payload = [], array $query = [], bool $retry = true): array
     {
-        if (! $this->config->hasToken()) {
+        if (trim($this->token()) === '') {
             throw new AccessTradeException(
                 'AccessTrade token is not configured.',
                 0,
@@ -100,7 +117,7 @@ class AccessTradeClient
     private function request(bool $retry): PendingRequest
     {
         $request = Http::withHeaders([
-            'Authorization' => 'Token '.$this->config->token(),
+            'Authorization' => 'Token '.$this->token(),
             'Accept' => 'application/json',
         ])
             ->timeout((int) config('services.accesstrade.timeout', 15))

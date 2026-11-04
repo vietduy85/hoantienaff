@@ -10,6 +10,7 @@ class LinkRequest extends Model
         'user_id',
         'original_url',
         'platform',
+        'affiliate_account_id',
         'affiliate_url',
         'estimated_cashback',
         'status',

@@ -17,15 +17,16 @@ class TikTokAffiliateService
      *
      * @param  string  $productUrl  The TikTok product URL to monetize.
      * @param  string|null  $subId  Optional sub-id override.
+     * @param  string|null  $creatorUsername  Tài khoản Affiliate được chọn; null = creator trong .env.
      *
      * @throws TikTokServiceException On API errors.
      */
-    public function createAffiliateLink(string $productUrl, ?string $subId = null): TikTokAffiliateLinkDTO
+    public function createAffiliateLink(string $productUrl, ?string $subId = null, ?string $creatorUsername = null): TikTokAffiliateLinkDTO
     {
         $this->validateUrl($productUrl);
 
         try {
-            $response = $this->client->createAffiliateLink($productUrl, $subId);
+            $response = $this->client->createAffiliateLink($productUrl, $subId, $creatorUsername);
         } catch (RioHubException $e) {
             throw TikTokServiceException::fromRioHubException($e, 'createAffiliateLink');
         }

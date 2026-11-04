@@ -166,7 +166,10 @@
                            value="{{ old('affiliate_id', $settings['affiliate_id']) }}"
                            placeholder="VD: 17342330566"
                            class="block w-full h-11 px-3.5 text-sm border-2 border-gray-200 rounded-xl focus:border-emerald-400 focus:ring-emerald-400 transition placeholder:text-gray-400">
-                    <p class="text-xs text-gray-400 mt-1">Affiliate ID từ Shopee Affiliate</p>
+                    <p class="text-xs text-gray-400 mt-1">
+                        Affiliate ID dự phòng — chỉ dùng khi chưa có tài khoản mặc định trong
+                        <a href="{{ route('admin.affiliate-accounts.index') }}" class="font-semibold text-emerald-600 hover:text-emerald-700">Quản lý Affiliate ID</a>.
+                    </p>
                     @error('affiliate_id')
                         <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                     @enderror

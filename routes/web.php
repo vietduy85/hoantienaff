@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AccessTradeConfigController;
+use App\Http\Controllers\Admin\AffiliateAccountController;
 use App\Http\Controllers\Admin\AffiliateConfigController;
 use App\Http\Controllers\Admin\AffiliateDetectRuleController;
 use App\Http\Controllers\Admin\AffiliateShortLinkController;
@@ -416,6 +417,26 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     Route::put('/affiliate-config', [AffiliateConfigController::class, 'update'])
         ->middleware('role:Admin')
         ->name('affiliate-config.update');
+
+    // Quản lý tài khoản Affiliate ID theo sàn + gán tài khoản cho từng người dùng.
+    Route::get('/affiliate-accounts', [AffiliateAccountController::class, 'index'])
+        ->middleware('role:Admin')
+        ->name('affiliate-accounts.index');
+    Route::post('/affiliate-accounts', [AffiliateAccountController::class, 'store'])
+        ->middleware('role:Admin')
+        ->name('affiliate-accounts.store');
+    Route::put('/affiliate-accounts/{account}', [AffiliateAccountController::class, 'update'])
+        ->middleware('role:Admin')
+        ->name('affiliate-accounts.update');
+    Route::post('/affiliate-accounts/{account}/default', [AffiliateAccountController::class, 'makeDefault'])
+        ->middleware('role:Admin')
+        ->name('affiliate-accounts.default');
+    Route::delete('/affiliate-accounts/{account}', [AffiliateAccountController::class, 'destroy'])
+        ->middleware('role:Admin')
+        ->name('affiliate-accounts.destroy');
+    Route::put('/users/{user}/affiliate-accounts', [AffiliateAccountController::class, 'assign'])
+        ->middleware('role:Admin')
+        ->name('users.affiliate-accounts.assign');
 
     // Cập nhật link cào xu Shopee hiển thị trong thông báo trên trang chủ.
     Route::get('/shopee-fashion-alert-config', [ShopeeFashionAlertConfigController::class, 'index'])

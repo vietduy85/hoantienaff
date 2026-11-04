@@ -2,8 +2,10 @@
 
 namespace App\Services\Lazada;
 
+use App\Models\AffiliateAccount;
 use App\Models\LinkRequest;
 use App\Models\User;
+use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Support\LinkEnrichment;
 
 /**
@@ -21,6 +23,7 @@ class LazadaLinkEstimateService
         private readonly LazadaUrlParser $urlParser,
         private readonly LazadaProductService $productService,
         private readonly LazadaCashbackCalculator $cashbackCalculator,
+        private readonly ?AffiliateAccountResolver $affiliateAccounts = null,
     ) {}
 
     /**
@@ -38,12 +41,12 @@ class LazadaLinkEstimateService
         // Có worker queue: link trả về ngay sau 1 lần gọi getlink; feed sản phẩm chạy trong worker.
         $defer = ! $fast && $deferProduct && LinkEnrichment::viaQueue();
 
-        $dto = $this->productService->createLink(
-            $url,
-            (string) $user->id,
-            (string) $user->username,
-            ! $fast && ! $defer,
-        );
+        $userToken = ($this->affiliateAccounts ?? app(AffiliateAccountResolver::class))
+            ->externalIdFor($user, AffiliateAccount::LAZADA);
+
+        $dto = $userToken !== null
+            ? $this->productService->createLink($url, (string) $user->id, (string) $user->username, ! $fast && ! $defer, $userToken)
+            : $this->productService->createLink($url, (string) $user->id, (string) $user->username, ! $fast && ! $defer);
 
         $update = [
             'affiliate_url'  => $dto->getAffiliateUrl(),

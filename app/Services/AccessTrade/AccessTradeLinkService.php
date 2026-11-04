@@ -28,7 +28,7 @@ class AccessTradeLinkService
      * @throws AccessTradeException when no campaign matches or the API returns
      *                              no usable link.
      */
-    public function createForUrl(string $url, ?string $campaignId = null, ?string $subId = null): array
+    public function createForUrl(string $url, ?string $campaignId = null, ?string $subId = null, ?string $token = null): array
     {
         $campaignId = trim((string) $campaignId);
 
@@ -48,7 +48,7 @@ class AccessTradeLinkService
         }
 
         return [
-            'affiliate_url' => $this->create($url, $campaignId, $subId),
+            'affiliate_url' => $this->create($url, $campaignId, $subId, $token),
             'campaign_id' => $campaignId,
         ];
     }
@@ -56,10 +56,14 @@ class AccessTradeLinkService
     /**
      * POST /v1/product_link/create and return the best link.
      *
+     * @param  string|null  $token  token tài khoản Affiliate được chọn; null = token cấu hình hệ thống.
+     *
      * @throws AccessTradeException
      */
-    public function create(string $url, string $campaignId, ?string $subId = null): string
+    public function create(string $url, string $campaignId, ?string $subId = null, ?string $token = null): string
     {
+        $client = ($token !== null && trim($token) !== '') ? $this->client->withToken($token) : $this->client;
+
         $url = trim($url);
         $campaignId = trim($campaignId);
 
@@ -81,7 +85,7 @@ class AccessTradeLinkService
             $payload['sub1'] = trim($subId);
         }
 
-        $data = $this->client->post('/v1/product_link/create', $payload);
+        $data = $client->post('/v1/product_link/create', $payload);
 
         if (($data['success'] ?? true) === false) {
             throw new AccessTradeException(

@@ -37,6 +37,15 @@ class LazadaApiClient
         $this->baseUrl   = rtrim((string) ($baseUrl ?? config('services.lazada.base_url', '')), '/');
     }
 
+    /** Bản sao client dùng userToken của tài khoản Affiliate khác (app key/secret giữ nguyên). */
+    public function withUserToken(string $userToken): static
+    {
+        $clone = clone $this;
+        $clone->userToken = $userToken;
+
+        return $clone;
+    }
+
     public function request(string $apiName, array $params = []): array
     {
         if ($this->appKey === '' || $this->appSecret === '' || $this->userToken === '') {

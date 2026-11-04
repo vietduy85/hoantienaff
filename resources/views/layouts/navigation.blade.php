@@ -24,6 +24,7 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->hasRole(['Admin', 'Operator']) ? ['Đồng bộ đơn hàng', 'admin.tiktok-order-sync.index', 'admin.tiktok-order-sync.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tạo short link affiliate', 'admin.affiliate-short-link.index', 'admin.affiliate-short-link.*'] : null,
             $navUser->hasRole('Admin') ? ['Cấu hình tạo link', 'admin.affiliate-config.index', 'admin.affiliate-config.*'] : null,
+            $navUser->hasRole('Admin') ? ['Quản lý Affiliate ID', 'admin.affiliate-accounts.index', 'admin.affiliate-accounts.*'] : null,
             $navUser->hasRole('Admin') ? ['Link cào xu (đơn thời trang)', 'admin.shopee-fashion-alert-config.index', 'admin.shopee-fashion-alert-config.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tin tức khuyến mãi', 'admin.promotion-news.index', 'admin.promotion-news.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Thông báo trang chủ', 'admin.announcements.index', 'admin.announcements.*'] : null,

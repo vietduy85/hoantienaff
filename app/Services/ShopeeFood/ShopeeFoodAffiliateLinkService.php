@@ -119,7 +119,10 @@ final class ShopeeFoodAffiliateLinkService
         return null;
     }
 
-    public function buildAffiliateUrl(string $restaurantId, string|int $subId1): ?string
+    /**
+     * @param  string|null  $affiliateId  ID tài khoản Affiliate ShopeeFood được chọn; null = Affiliate ID Shopee trong settings.
+     */
+    public function buildAffiliateUrl(string $restaurantId, string|int $subId1, ?string $affiliateId = null): ?string
     {
         if (preg_match('/^\d{3,12}$/', $restaurantId) !== 1) {
             Log::warning('[ShopeeFoodLink] Invalid restaurant id', [
@@ -129,7 +132,9 @@ final class ShopeeFoodAffiliateLinkService
             return null;
         }
 
-        $affiliateId = Setting::get('affiliate.direct.shopee_affiliate_id', '');
+        if ($affiliateId === null || trim($affiliateId) === '') {
+            $affiliateId = Setting::get('affiliate.direct.shopee_affiliate_id', '');
+        }
 
         if (! is_string($affiliateId) || trim($affiliateId) === '') {
             Log::warning('[ShopeeFoodLink] Missing affiliate id setting', [

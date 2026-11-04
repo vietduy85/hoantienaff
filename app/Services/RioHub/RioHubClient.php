@@ -56,15 +56,20 @@ class RioHubClient
      *
      * @param  string  $originalUrl  The product URL to monetize.
      * @param  string  $subId        Creator sub-id (typically the username).
+     * @param  string|null  $creatorUsername  Tài khoản Affiliate được chọn; null/rỗng = creator trong .env.
      *
      * @throws RioHubException On any non-2xx response.
      */
-    public function createAffiliateLink(string $originalUrl, ?string $subId = null): RioHubResponse
+    public function createAffiliateLink(string $originalUrl, ?string $subId = null, ?string $creatorUsername = null): RioHubResponse
     {
+        $creator = ($creatorUsername !== null && trim($creatorUsername) !== '')
+            ? trim($creatorUsername)
+            : $this->creatorUsername;
+
         $payload = [
             'product_url'    => $originalUrl,
-            'creator_username' => $this->creatorUsername,
-            'sub_id'         => $subId ?? $this->creatorUsername,
+            'creator_username' => $creator,
+            'sub_id'         => $subId ?? $creator,
         ];
 
         return $this->send('POST', '/partner/tiktok/affiliate/links', payload: $payload, context: 'createAffiliateLink');

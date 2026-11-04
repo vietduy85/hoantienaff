@@ -2,6 +2,9 @@
 
 namespace App\Services\AffiliateSearchLinks\Providers;
 
+use App\Models\AffiliateAccount;
+use App\Models\User;
+use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Services\AffiliateSearchLinks\Contracts\AffiliateSearchLinkProvider;
 use App\Services\Lazada\LazadaApiClient;
 use App\Services\Lazada\LazadaException;
@@ -40,7 +43,10 @@ class LazadaAffiliateSearchLinkProvider implements AffiliateSearchLinkProvider
     private function fetchAffiliateLink(string $keyword, string $searchUrl, ?string $username): array
     {
         try {
-            $payload = $this->client->request('marketing/getlink', [
+            $userToken = $this->userTokenFor($username);
+            $client = $userToken !== null ? $this->client->withUserToken($userToken) : $this->client;
+
+            $payload = $client->request('marketing/getlink', [
                 'inputType'  => 'url',
                 'inputValue' => $searchUrl,
                 'subId1'     => $username ?? '',
@@ -107,6 +113,18 @@ class LazadaAffiliateSearchLinkProvider implements AffiliateSearchLinkProvider
                 'affiliate_url' => null,
                 'status'        => 'unavailable',
             ];
+        }
+    }
+
+    /** userToken của tài khoản Affiliate gán cho user; lỗi tra cứu → null (token trong .env). */
+    private function userTokenFor(?string $username): ?string
+    {
+        try {
+            $user = ($username !== null && $username !== '') ? User::where('username', $username)->first() : null;
+
+            return app(AffiliateAccountResolver::class)->externalIdFor($user, AffiliateAccount::LAZADA);
+        } catch (\Throwable) {
+            return null;
         }
     }
 

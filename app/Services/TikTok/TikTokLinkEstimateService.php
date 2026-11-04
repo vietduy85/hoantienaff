@@ -2,8 +2,10 @@
 
 namespace App\Services\TikTok;
 
+use App\Models\AffiliateAccount;
 use App\Models\LinkRequest;
 use App\Models\User;
+use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Services\TikTok\DTOs\TikTokProductDTO;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -21,6 +23,7 @@ class TikTokLinkEstimateService
         private readonly TikTokAffiliateService $affiliateService,
         private readonly TikTokProductService $productService,
         private readonly TikTokCashbackCalculator $cashbackCalculator,
+        private readonly ?AffiliateAccountResolver $affiliateAccounts = null,
     ) {}
 
     /**
@@ -33,7 +36,10 @@ class TikTokLinkEstimateService
      */
     public function create(LinkRequest $link, string $url, User $user, bool $fast = false, bool $deferProduct = false): void
     {
-        $linkDTO = $this->affiliateService->createAffiliateLink($url, $user->username);
+        $creator = ($this->affiliateAccounts ?? app(AffiliateAccountResolver::class))
+            ->externalIdFor($user, AffiliateAccount::TIKTOK);
+
+        $linkDTO = $this->affiliateService->createAffiliateLink($url, $user->username, $creator);
 
         $affiliateUrl = $linkDTO->getAffiliateUrl();
         if (!$affiliateUrl) {

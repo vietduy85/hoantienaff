@@ -211,6 +211,46 @@
         </div>
         @endcan
 
+        {{-- Tài khoản Affiliate dùng tạo link cho user này --}}
+        @if (auth()->user()->hasRole('Admin') && ! empty($affiliateAccounts ?? []))
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6" data-testid="user-affiliate-accounts">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h4 class="text-sm font-semibold text-gray-700">Tài khoản Affiliate tạo link</h4>
+                <a href="{{ route('admin.affiliate-accounts.index') }}" class="text-xs font-semibold text-emerald-600 hover:text-emerald-700">Quản lý Affiliate ID →</a>
+            </div>
+
+            <form method="POST" action="{{ route('admin.users.affiliate-accounts.assign', $user) }}">
+                @csrf
+                @method('PUT')
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    @foreach ($affiliateAccounts as $key => $option)
+                        <div>
+                            <label for="aff-{{ $key }}" class="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{{ $option['label'] }}</label>
+                            <select id="aff-{{ $key }}" name="accounts[{{ $key }}]" class="w-full rounded-xl border-gray-200 text-sm">
+                                <option value="">Mặc định{{ $option['default'] ? ' ('.$option['default']->name.')' : ' (cấu hình hệ thống)' }}</option>
+                                @foreach ($option['accounts'] as $account)
+                                    <option value="{{ $account->id }}" @selected($option['assigned'] === $account->id)>
+                                        {{ $account->name }} — {{ $account->maskedId() }}{{ $account->is_active ? '' : ' (đã tắt)' }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endforeach
+                </div>
+
+                <p class="text-xs text-gray-400 mt-3">Tài khoản đã tắt sẽ không được dùng; khi đó link quay về tài khoản mặc định.</p>
+
+                <div class="mt-4">
+                    <button type="submit"
+                            class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl transition-colors shadow-sm">
+                        Lưu tài khoản Affiliate
+                    </button>
+                </div>
+            </form>
+        </div>
+        @endif
+
         {{-- Bank Info --}}
         @if ($user->bank_name || $user->bank_account_number || $user->bank_account_name)
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">

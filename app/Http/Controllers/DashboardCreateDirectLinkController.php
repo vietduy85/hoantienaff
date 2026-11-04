@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AffiliateAccount;
 use App\Models\AffiliateCache;
 use App\Models\LinkRequest;
 use App\Models\Setting;
@@ -9,6 +10,7 @@ use App\Services\AccessTrade\AccessTradeConfig;
 use App\Services\AccessTrade\AccessTradeException;
 use App\Services\AccessTrade\AccessTradeLinkEnricher;
 use App\Services\AccessTrade\AccessTradeLinkService;
+use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Services\AffiliateCacheService;
 use App\Services\CashbackCalculator;
 use App\Services\Lazada\LazadaException;
@@ -36,6 +38,7 @@ class DashboardCreateDirectLinkController extends Controller
         private readonly PlatformResolver $platformResolver,
         private readonly AccessTradeConfig $accessTradeConfig,
         private readonly AccessTradeLinkService $accessTradeLink,
+        private readonly AffiliateAccountResolver $affiliateAccounts,
     ) {}
 
     public function store(Request $request): JsonResponse|RedirectResponse
@@ -53,10 +56,21 @@ class DashboardCreateDirectLinkController extends Controller
         // không cache affiliate_cache, không dispatch closure sau response.
         $fastMode = $request->boolean('fast_mode');
 
+        $accountPlatform = match (true) {
+            $isShopee => AffiliateAccount::SHOPEE,
+            $target->isTikTok() => AffiliateAccount::TIKTOK,
+            $target->isLazada() => AffiliateAccount::LAZADA,
+            $target->isAccessTrade() => AffiliateAccount::ACCESSTRADE,
+            default => null,
+        };
+
         $link = LinkRequest::create([
             'user_id' => $user->id,
             'original_url' => $validated['original_url'],
             'platform' => $platform,
+            'affiliate_account_id' => $accountPlatform !== null
+                ? $this->affiliateAccounts->forUser($user, $accountPlatform)?->id
+                : null,
             'status' => $isShopee ? 'processing' : 'completed',
         ]);
 
@@ -291,11 +305,12 @@ class DashboardCreateDirectLinkController extends Controller
                 // it AND a token is configured. It never intercepts Shopee /
                 // TikTok / Lazada / ShopeeFood, which are handled above.
                 try {
-                    $result = $this->accessTradeLink->createForUrl(
-                        $validated['original_url'],
-                        $target->campaignId,
-                        $user->affiliateSubId() ?? $user->username ?? null,
-                    );
+                    $accessTradeToken = $this->affiliateAccounts->externalIdFor($user, AffiliateAccount::ACCESSTRADE);
+                    $subId = $user->affiliateSubId() ?? $user->username ?? null;
+
+                    $result = $accessTradeToken !== null
+                        ? $this->accessTradeLink->createForUrl($validated['original_url'], $target->campaignId, $subId, $accessTradeToken)
+                        : $this->accessTradeLink->createForUrl($validated['original_url'], $target->campaignId, $subId);
 
                     $link->update([
                         'affiliate_url' => $result['affiliate_url'],
@@ -652,7 +667,8 @@ class DashboardCreateDirectLinkController extends Controller
 
     private function buildAffiliateUrl(string $resolvedUrl, $user): string
     {
-        $affiliateId = Setting::get('affiliate.direct.shopee_affiliate_id', '');
+        $affiliateId = $this->affiliateAccounts->externalIdFor($user, AffiliateAccount::SHOPEE)
+            ?? Setting::get('affiliate.direct.shopee_affiliate_id', '');
         $cleanUrl = $this->cleanShopeeProductUrl($resolvedUrl);
         $encodedUrl = rawurlencode($cleanUrl);
         $subId = $user->username ?? '';

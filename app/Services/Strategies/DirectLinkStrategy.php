@@ -3,8 +3,10 @@
 namespace App\Services\Strategies;
 
 use App\Contracts\AffiliateLinkStrategy;
+use App\Models\AffiliateAccount;
 use App\Models\LinkRequest;
 use App\Models\Setting;
+use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Services\UrlResolverService;
 use Illuminate\Support\Facades\Log;
 
@@ -12,11 +14,15 @@ class DirectLinkStrategy implements AffiliateLinkStrategy
 {
     public function __construct(
         private readonly UrlResolverService $urlResolver,
+        private readonly AffiliateAccountResolver $affiliateAccounts,
     ) {}
 
     public function handle(LinkRequest $linkRequest): void
     {
-        $affiliateId = Setting::get('affiliate.direct.shopee_affiliate_id', '');
+        $account = $this->affiliateAccounts->forUser($linkRequest->user, AffiliateAccount::SHOPEE);
+        $affiliateId = trim((string) $account?->external_id) !== ''
+            ? trim((string) $account->external_id)
+            : Setting::get('affiliate.direct.shopee_affiliate_id', '');
 
         $originalUrl = $linkRequest->original_url;
 
@@ -54,6 +60,7 @@ class DirectLinkStrategy implements AffiliateLinkStrategy
 
         $linkRequest->update([
             'affiliate_url' => $affiliateUrl,
+            'affiliate_account_id' => $account?->id,
             'status' => 'completed',
         ]);
     }

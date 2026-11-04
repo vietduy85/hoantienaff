@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AffiliateAccount;
 use App\Models\LinkRequest;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Services\AffiliateLinkService;
 use App\Services\ShopeeFashionAlertService;
 use App\Services\ShopeeFood\ShopeeFoodAffiliateLinkService;
@@ -22,6 +24,7 @@ class DashboardController extends Controller
         private readonly AffiliateLinkService $affiliateLinkService,
         private readonly ShopeeFoodPreviewService $shopeeFoodPreview,
         private readonly ShopeeFoodAffiliateLinkService $shopeeFoodAffiliateLink,
+        private readonly AffiliateAccountResolver $affiliateAccounts,
     ) {}
 
     public function index(): View
@@ -168,10 +171,14 @@ class DashboardController extends Controller
     {
         $user = auth()->user();
 
+        $account = $this->affiliateAccounts->forUser($user, AffiliateAccount::SHOPEEFOOD);
+        $accountAffiliateId = trim((string) $account?->external_id);
+
         $link = LinkRequest::create([
             'user_id' => $user->id,
             'original_url' => $originalUrl,
             'platform' => 'ShopeeFood',
+            'affiliate_account_id' => $account?->id,
             'status' => 'processing',
         ]);
 
@@ -179,9 +186,11 @@ class DashboardController extends Controller
         $restaurantId = $pipeline['restaurant_id'];
         $fastMode = $request->boolean('fast_mode');
 
-        $affiliateUrl = $restaurantId !== null
-            ? $this->shopeeFoodAffiliateLink->buildAffiliateUrl($restaurantId, $user->affiliateSubId())
-            : null;
+        $affiliateUrl = match (true) {
+            $restaurantId === null => null,
+            $accountAffiliateId !== '' => $this->shopeeFoodAffiliateLink->buildAffiliateUrl($restaurantId, $user->affiliateSubId(), $accountAffiliateId),
+            default => $this->shopeeFoodAffiliateLink->buildAffiliateUrl($restaurantId, $user->affiliateSubId()),
+        };
 
         if ($affiliateUrl === null) {
             Log::warning('[ShopeeFood] Deep link generation failed', [

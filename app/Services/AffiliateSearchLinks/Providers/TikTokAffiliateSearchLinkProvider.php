@@ -2,6 +2,9 @@
 
 namespace App\Services\AffiliateSearchLinks\Providers;
 
+use App\Models\AffiliateAccount;
+use App\Models\User;
+use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Services\AffiliateSearchLinks\Contracts\AffiliateSearchLinkProvider;
 use App\Services\RioHub\RioHubClient;
 use App\Services\RioHub\RioHubException;
@@ -41,7 +44,11 @@ class TikTokAffiliateSearchLinkProvider implements AffiliateSearchLinkProvider
     private function fetchAffiliateLink(string $keyword, string $searchUrl, ?string $username): array
     {
         try {
-            $response = $this->client->createAffiliateLink($searchUrl, $username);
+            $creator = $this->creatorFor($username);
+
+            $response = $creator !== null
+                ? $this->client->createAffiliateLink($searchUrl, $username, $creator)
+                : $this->client->createAffiliateLink($searchUrl, $username);
 
             $data = $response->getResult();
 
@@ -89,6 +96,19 @@ class TikTokAffiliateSearchLinkProvider implements AffiliateSearchLinkProvider
                 'affiliate_url' => null,
                 'status'        => 'unavailable',
             ];
+        }
+    }
+
+    /** creator_username của tài khoản Affiliate gán cho user (null = creator trong .env). */
+    private function creatorFor(?string $username): ?string
+    {
+        // Lỗi tra tài khoản không được làm hỏng link tìm kiếm — quay về creator trong .env.
+        try {
+            $user = ($username !== null && $username !== '') ? User::where('username', $username)->first() : null;
+
+            return app(AffiliateAccountResolver::class)->externalIdFor($user, AffiliateAccount::TIKTOK);
+        } catch (\Throwable) {
+            return null;
         }
     }
 

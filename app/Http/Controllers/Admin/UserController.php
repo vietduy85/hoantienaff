@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\InsufficientBalanceException;
 use App\Http\Controllers\Controller;
+use App\Models\AffiliateAccount;
 use App\Models\AffiliateOrderItem;
 use App\Models\User;
 use App\Models\WalletTransaction;
@@ -12,6 +13,7 @@ use App\Services\WalletService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class UserController extends Controller
@@ -194,7 +196,42 @@ class UserController extends Controller
             'pending_cashback' => (float) $pendingCashbackItems->sum('cashback_amount'),
         ];
 
-        return view('admin.users.show', compact('user', 'pendingCashbackItems', 'recentOrders', 'recentWithdrawals', 'recentTransactions', 'stats'));
+        $affiliateAccounts = $this->affiliateAccountOptions($user);
+
+        return view('admin.users.show', compact('user', 'pendingCashbackItems', 'recentOrders', 'recentWithdrawals', 'recentTransactions', 'stats', 'affiliateAccounts'));
+    }
+
+    /**
+     * Mỗi sàn: danh sách tài khoản Affiliate để chọn, tài khoản đang gán riêng
+     * và tài khoản mặc định (dùng khi không gán riêng).
+     *
+     * @return array<string, array{label: string, accounts: \Illuminate\Support\Collection, assigned: ?int, default: ?AffiliateAccount}>
+     */
+    private function affiliateAccountOptions(User $user): array
+    {
+        if (! Schema::hasTable('affiliate_accounts')) {
+            return [];
+        }
+
+        $accounts = AffiliateAccount::query()->orderByDesc('is_default')->orderBy('name')->get()->groupBy('platform');
+        $assigned = DB::table('affiliate_account_user')
+            ->where('user_id', $user->id)
+            ->pluck('affiliate_account_id', 'platform');
+
+        $options = [];
+
+        foreach (AffiliateAccount::PLATFORMS as $key => $meta) {
+            $list = $accounts->get($key, collect());
+
+            $options[$key] = [
+                'label' => $meta['label'],
+                'accounts' => $list,
+                'assigned' => isset($assigned[$key]) ? (int) $assigned[$key] : null,
+                'default' => $list->first(fn (AffiliateAccount $a) => $a->is_default && $a->is_active),
+            ];
+        }
+
+        return $options;
     }
 
     public function adjustWallet(Request $request, User $user, WalletService $walletService): RedirectResponse

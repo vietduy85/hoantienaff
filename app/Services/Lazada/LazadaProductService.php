@@ -28,18 +28,26 @@ class LazadaProductService
     {
     }
 
-    public function createLink(string $url, ?string $subId1 = null, ?string $subId2 = null, bool $withDetails = true): LazadaProductLinkDTO
+    /**
+     * @param  string|null  $userToken  userToken của tài khoản Affiliate được chọn; null = token trong .env.
+     */
+    public function createLink(string $url, ?string $subId1 = null, ?string $subId2 = null, bool $withDetails = true, ?string $userToken = null): LazadaProductLinkDTO
     {
-        $cacheKey = 'lazada:link:v1:' . sha1($url . '|' . ($subId1 ?? '') . '|' . ($subId2 ?? '') . ($withDetails ? '' : '|nodetails'));
+        $userToken = ($userToken !== null && trim($userToken) !== '') ? trim($userToken) : null;
 
-        return Cache::remember($cacheKey, 600, function () use ($url, $subId1, $subId2, $withDetails) {
-            return $this->fetchLink($url, $subId1, $subId2, $withDetails);
+        $cacheKey = 'lazada:link:v1:' . sha1($url . '|' . ($subId1 ?? '') . '|' . ($subId2 ?? '') . ($withDetails ? '' : '|nodetails')
+            . ($userToken !== null ? '|acct:' . sha1($userToken) : ''));
+
+        return Cache::remember($cacheKey, 600, function () use ($url, $subId1, $subId2, $withDetails, $userToken) {
+            return $this->fetchLink($url, $subId1, $subId2, $withDetails, $userToken);
         });
     }
 
-    private function fetchLink(string $url, ?string $subId1, ?string $subId2, bool $withDetails = true): LazadaProductLinkDTO
+    private function fetchLink(string $url, ?string $subId1, ?string $subId2, bool $withDetails = true, ?string $userToken = null): LazadaProductLinkDTO
     {
-        $payload = $this->client->request('marketing/getlink', [
+        $client = $userToken !== null ? $this->client->withUserToken($userToken) : $this->client;
+
+        $payload = $client->request('marketing/getlink', [
             'inputType'  => 'url',
             'inputValue' => $url,
             'subId1'     => $subId1,
