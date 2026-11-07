@@ -19,43 +19,83 @@
     subtitle="Tra cứu chính sách hoàn tiền và mã MCC (Merchant Category Code)"
     active="lookup">
 
-    <div x-data="cardLookup(@js(['policyEndpoint' => route('credit-cards.lookup.policy'), 'mccEndpoint' => route('credit-cards.lookup.mcc'), 'categoryEndpoint' => route('credit-cards.lookup.category')]))"
-         class="space-y-4 sm:space-y-5">
+    @php
+        // Gợi ý nhanh dưới thanh chế độ (bản thiết kế): lấy từ chính dữ liệu tra cứu.
+        $ccHintCategories = collect($categoryOptions)->take(5)->values();
+        $ccHintPolicies = collect($policyTemplates)->take(4)->values();
+        $ccHintMcc = [['5812', 'Nhà hàng'], ['5411', 'Siêu thị'], ['8062', 'Bệnh viện'], ['5912', 'Nhà thuốc'], ['8220', 'Đại học']];
+    @endphp
 
-        {{-- ===== Chuyển chế độ ===== --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-2 flex gap-1.5"
-             role="tablist" aria-label="Chế độ tra cứu">
-            <button type="button"
-                    role="tab"
-                    data-testid="cc-lookup-tab-policy"
-                    @click="tab = 'policy'"
-                    :aria-selected="tab === 'policy' ? 'true' : 'false'"
-                    class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-11 rounded-xl text-sm font-semibold transition-colors"
-                    :class="tab === 'policy' ? 'bg-emerald-500 text-white shadow-sm' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'">
-                <span aria-hidden="true">💳</span>
-                <span>Tra cứu thẻ</span>
-            </button>
-            <button type="button"
-                    role="tab"
-                    data-testid="cc-lookup-tab-mcc"
-                    @click="tab = 'mcc'"
-                    :aria-selected="tab === 'mcc' ? 'true' : 'false'"
-                    class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-11 rounded-xl text-sm font-semibold transition-colors"
-                    :class="tab === 'mcc' ? 'bg-emerald-500 text-white shadow-sm' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'">
-                <span aria-hidden="true">🔢</span>
-                <span>Tra cứu MCC</span>
-            </button>
-            <button type="button"
-                    role="tab"
-                    data-testid="cc-lookup-tab-category"
-                    @click="tab = 'category'"
-                    :aria-selected="tab === 'category' ? 'true' : 'false'"
-                    class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-11 rounded-xl text-sm font-semibold transition-colors"
-                    :class="tab === 'category' ? 'bg-emerald-500 text-white shadow-sm' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'">
-                <span aria-hidden="true">🗂️</span>
-                <span>Tra cứu danh mục</span>
-            </button>
+    <div x-data="cardLookup(@js(['policyEndpoint' => route('credit-cards.lookup.policy'), 'mccEndpoint' => route('credit-cards.lookup.mcc'), 'categoryEndpoint' => route('credit-cards.lookup.category')]))"
+         class="space-y-4 sm:space-y-5 lk-page">
+
+        <div class="page-head">
+            <div>
+                <h1>Tra cứu ưu đãi &amp; MCC</h1>
+                <p>Tra theo danh mục, mã MCC hoặc thẻ để biết thẻ nào đang được hoàn tiền và còn bao nhiêu quota</p>
+            </div>
         </div>
+
+        {{-- ===== Chuyển chế độ + gợi ý nhanh ===== --}}
+        <section class="panel lk-search" aria-label="Tìm kiếm">
+            <div class="seg lk-modes" role="tablist" aria-label="Chế độ tra cứu">
+                <button type="button"
+                        role="tab"
+                        data-testid="cc-lookup-tab-category"
+                        @click="tab = 'category'"
+                        :aria-selected="tab === 'category' ? 'true' : 'false'"
+                        class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-11 rounded-xl text-sm font-semibold transition-colors">
+                    <span aria-hidden="true">🗂️</span>
+                    <span>Tra cứu danh mục</span>
+                </button>
+                <button type="button"
+                        role="tab"
+                        data-testid="cc-lookup-tab-mcc"
+                        @click="tab = 'mcc'"
+                        :aria-selected="tab === 'mcc' ? 'true' : 'false'"
+                        class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-11 rounded-xl text-sm font-semibold transition-colors">
+                    <span aria-hidden="true">🔢</span>
+                    <span>Tra cứu MCC</span>
+                </button>
+                <button type="button"
+                        role="tab"
+                        data-testid="cc-lookup-tab-policy"
+                        @click="tab = 'policy'"
+                        :aria-selected="tab === 'policy' ? 'true' : 'false'"
+                        class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-11 rounded-xl text-sm font-semibold transition-colors">
+                    <span aria-hidden="true">💳</span>
+                    <span>Tra cứu thẻ</span>
+                </button>
+            </div>
+
+            <div class="lk-hints" data-testid="cc-lookup-hints">
+                <span>Gợi ý:</span>
+                <template x-if="tab === 'category'">
+                    <span style="display:contents">
+                        @foreach ($ccHintCategories as $hint)
+                            <button type="button" class="chipbtn" :aria-pressed="String(categoryKey) === @js((string) $hint['id']) ? 'true' : 'false'"
+                                    @click="categoryKey = @js((string) $hint['id']); runCategory()">{{ $hint['label'] }}</button>
+                        @endforeach
+                    </span>
+                </template>
+                <template x-if="tab === 'mcc'">
+                    <span style="display:contents">
+                        @foreach ($ccHintMcc as [$code, $label])
+                            <button type="button" class="chipbtn" :aria-pressed="mccCode === '{{ $code }}' ? 'true' : 'false'"
+                                    @click="mccCode = '{{ $code }}'; runMcc()">{{ $code }} · {{ $label }}</button>
+                        @endforeach
+                    </span>
+                </template>
+                <template x-if="tab === 'policy'">
+                    <span style="display:contents">
+                        @foreach ($ccHintPolicies as $hint)
+                            <button type="button" class="chipbtn" :aria-pressed="String(policyId) === '{{ $hint['id'] }}' ? 'true' : 'false'"
+                                    @click="policyId = '{{ $hint['id'] }}'; runPolicy()">{{ $hint['label'] }}</button>
+                        @endforeach
+                    </span>
+                </template>
+            </div>
+        </section>
 
         {{-- ================================================================= --}}
         {{-- TAB 1 — TRA CỨU THẺ =====}}
@@ -395,6 +435,99 @@
             </template>
         </section>
 
+        {{-- ===== Chính sách hoàn tiền các thẻ CỦA TÔI (bản thiết kế) =====
+             Quota còn lại kỳ này, trần/kỳ, chi tiêu tối thiểu, điều kiện đặc biệt, kỳ —
+             số do server tính (cùng nguồn trang Tổng quan), Blade chỉ in. --}}
+        <section class="panel" style="overflow:hidden" aria-labelledby="lk-pol-h" data-testid="cc-lookup-my-policies">
+            <div class="lk-pol-head">
+                <h2 id="lk-pol-h">Chính sách hoàn tiền các thẻ</h2>
+                <button type="button" class="btn" style="font-size:13px" disabled title="Tính năng đang phát triển">
+                    So sánh thẻ <span class="soon">Sắp có</span>
+                </button>
+            </div>
+
+            @if (count($myCards) === 0)
+                <div class="empty">
+                    Bạn chưa thêm thẻ nào. <a href="{{ route('credit-cards.manage') }}" class="link" style="font-weight:600">Thêm thẻ ở Quản lý thẻ</a>
+                </div>
+            @else
+                <div class="lk-pol-wrap">
+                    <table class="data-table lk-pol">
+                        <thead>
+                            <tr>
+                                <th scope="col">Thẻ</th>
+                                <th scope="col">Danh mục hoàn · còn lại kỳ này</th>
+                                <th scope="col" class="right">Trần / kỳ</th>
+                                <th scope="col" class="right">Chi tiêu tối thiểu</th>
+                                <th scope="col">Điều kiện đặc biệt</th>
+                                <th scope="col">Kỳ chi tiêu</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($myCards as $card)
+                                <tr>
+                                    <td>
+                                        <div class="nm">
+                                            <span class="chip-color" style="background:{{ $card['color'] }}"></span>
+                                            <div style="min-width:0">
+                                                <div style="font-weight:600;font-size:14px">{{ $card['name'] }}</div>
+                                                @if ($card['last4'])<div class="muted">•••• {{ $card['last4'] }}</div>@endif
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td>@include('credit-card.partials.lookup-quota-tags', ['quotas' => $card['quotas']])</td>
+                                    <td class="right nowrap" style="font-weight:600">
+                                        {{ $card['cashback']['tier_max'] === null ? 'Không giới hạn' : \App\Support\CreditCard\CreditCardMoneyFormatter::compact($card['cashback']['tier_max']) }}
+                                    </td>
+                                    <td class="right nowrap">
+                                        {{ $card['spend']['has_minimum'] ? \App\Support\CreditCard\CreditCardMoneyFormatter::compact($card['spend']['minimum_spend']) : '—' }}
+                                    </td>
+                                    <td>@include('credit-card.partials.lookup-special', ['special' => $card['special']])</td>
+                                    <td class="nowrap">{{ $card['time']['range_label'] ?? '—' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="lk-pol-m">
+                    @foreach ($myCards as $card)
+                        <details>
+                            <summary>
+                                <span class="chip-color" style="background:{{ $card['color'] }}"></span>
+                                <span style="flex:1;min-width:0">
+                                    <span style="display:block;font-weight:600">{{ $card['name'] }}</span>
+                                    <span class="muted" style="display:block;font-size:12px;white-space:nowrap">
+                                        Trần {{ $card['cashback']['tier_max'] === null ? 'không giới hạn' : \App\Support\CreditCard\CreditCardMoneyFormatter::compact($card['cashback']['tier_max']) }}
+                                    </span>
+                                </span>
+                                <x-credit-card.icon name="chev" :size="16" />
+                            </summary>
+                            <div class="body">
+                                @include('credit-card.partials.lookup-quota-tags', ['quotas' => $card['quotas']])
+                                <dl>
+                                    <dt>Tối thiểu</dt><dd>{{ $card['spend']['has_minimum'] ? \App\Support\CreditCard\CreditCardMoneyFormatter::compact($card['spend']['minimum_spend']) : '—' }}</dd>
+                                    <dt>Đặc biệt</dt><dd>@include('credit-card.partials.lookup-special', ['special' => $card['special']])</dd>
+                                    <dt>Kỳ</dt><dd>{{ $card['time']['range_label'] ?? '—' }}</dd>
+                                </dl>
+                            </div>
+                        </details>
+                    @endforeach
+                </div>
+            @endif
+        </section>
+
+        <div class="panel lk-watch">
+            <span class="ic"><x-credit-card.icon name="star" :size="18" /></span>
+            <div style="flex:1;min-width:0">
+                <div style="font-size:14px;font-weight:600">Theo dõi thay đổi chính sách <span class="soon">Sắp có</span></div>
+                <div class="muted" style="font-size:12px">Báo khi ngân hàng đổi tỷ lệ, trần hoặc danh mục hoàn của thẻ bạn đang dùng</div>
+            </div>
+            <button type="button" class="switch" aria-checked="false" aria-label="Theo dõi thay đổi chính sách (sắp có)" disabled>
+                <span class="track"><span class="knob"></span></span>
+            </button>
+        </div>
+
     </div>
 
     @once
@@ -552,7 +685,7 @@
              */
             function cardLookup(config) {
                 return {
-                    tab: 'policy',
+                    tab: 'category',
                     policyEndpoint: config.policyEndpoint,
                     mccEndpoint: config.mccEndpoint,
                     categoryEndpoint: config.categoryEndpoint,

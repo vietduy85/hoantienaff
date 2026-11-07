@@ -39,7 +39,7 @@ class TikTokLinkEstimateService
         $creator = ($this->affiliateAccounts ?? app(AffiliateAccountResolver::class))
             ->externalIdFor($user, AffiliateAccount::TIKTOK);
 
-        $linkDTO = $this->affiliateService->createAffiliateLink($url, $user->username, $creator);
+        $linkDTO = $this->affiliateService->createAffiliateLink($url, app(\App\Services\Affiliate\AffiliateSubId::class)->subIdFor($user, 'tiktok', (string) $user->username), $creator);
 
         $affiliateUrl = $linkDTO->getAffiliateUrl();
         if (!$affiliateUrl) {

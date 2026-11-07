@@ -271,7 +271,7 @@ HELP;
 
             // User mapping checks keep the Phase 1/2 semantics: a mapping
             // conflict is reported (and now FAILS the audit) — never fixed here.
-            $csvUser = User::where('username', trim((string) ($csv['sub_id1'] ?? '')))->first();
+            $csvUser = app(\App\Services\Affiliate\AffiliateSubId::class)->resolveUser(trim((string) ($csv['sub_id1'] ?? '')));
             $dbUserId = $db->user_id;
             $csvUserId = $csvUser?->id;
 

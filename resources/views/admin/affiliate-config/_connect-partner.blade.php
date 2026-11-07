@@ -108,6 +108,69 @@
                 </div>
             </div>
 
+            {{-- Thiết lập tạo link (sửa được): phương thức (Shopee) + SubID dùng username hay mã ẩn --}}
+            @if (! empty($provider['subid_supported']))
+                <form method="POST" action="{{ route('admin.affiliate-config.provider.update', $provider['key']) }}"
+                      class="rounded-xl border border-gray-100 bg-gray-50 p-4 space-y-4">
+                    @csrf
+                    @method('PUT')
+
+                    @if ($provider['key'] === 'shopee')
+                        <div>
+                            <div class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Chọn phương thức tạo link</div>
+                            <div class="space-y-2">
+                                @foreach ([
+                                    'direct' => ['Direct Link (tự tạo)', 'Ghép link s.shopee.vn/an_redir từ Affiliate ID. Không phụ thuộc dịch vụ ngoài.', true],
+                                    'addlivetag' => ['API AddLiveTag', 'Tạo link s.shopee.vn/xxx qua API AddLiveTag; lỗi thì tự quay về Direct Link.', $shopeeChoices['addlivetag_key_set']],
+                                    'extension' => ['Extension Worker', 'Dùng Browser Extension tạo link (bất đồng bộ).', $shopeeChoices['extension_enabled']],
+                                ] as $key => [$label, $hint, $enabled])
+                                    <label class="flex items-start gap-3 p-3 rounded-xl border-2 bg-white {{ $enabled ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed' }} {{ $shopeeChoices['current'] === $key ? 'border-emerald-400' : 'border-gray-200' }}">
+                                        <input type="radio" name="method" value="{{ $key }}" @checked($shopeeChoices['current'] === $key) @disabled(! $enabled)
+                                               class="mt-0.5 text-emerald-500 focus:ring-emerald-400">
+                                        <div>
+                                            <div class="text-sm font-medium text-gray-800">{{ $label }}</div>
+                                            <div class="text-xs text-gray-500">{{ $hint }}@unless ($enabled) (chưa dùng được: thiếu cấu hình)@endunless</div>
+                                        </div>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+                    @else
+                        <div class="text-xs text-gray-500">
+                            Hiện {{ $provider['name'] }} chỉ có một phương thức tạo link
+                            (<span class="font-medium text-gray-700">{{ $provider['method'] }}</span>), chưa có phương thức khác để chọn.
+                        </div>
+                    @endif
+
+                    <div>
+                        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">SubID gắn vào link</div>
+                        <div class="space-y-2">
+                            <label class="flex items-start gap-3 p-3 rounded-xl border-2 bg-white cursor-pointer {{ $provider['subid_mode'] === 'username' ? 'border-emerald-400' : 'border-gray-200' }}">
+                                <input type="radio" name="subid_mode" value="username" @checked($provider['subid_mode'] === 'username')
+                                       class="mt-0.5 text-emerald-500 focus:ring-emerald-400">
+                                <div>
+                                    <div class="text-sm font-medium text-gray-800">Username (như cũ)</div>
+                                    <div class="text-xs text-gray-500">Username của khách nằm trong link. Username có ký tự đặc biệt (vd dấu gạch dưới) có thể bị sàn bỏ ký tự.</div>
+                                </div>
+                            </label>
+                            <label class="flex items-start gap-3 p-3 rounded-xl border-2 bg-white cursor-pointer {{ $provider['subid_mode'] === 'code' ? 'border-emerald-400' : 'border-gray-200' }}">
+                                <input type="radio" name="subid_mode" value="code" @checked($provider['subid_mode'] === 'code')
+                                       class="mt-0.5 text-emerald-500 focus:ring-emerald-400">
+                                <div>
+                                    <div class="text-sm font-medium text-gray-800">Mã ẩn</div>
+                                    <div class="text-xs text-gray-500">Mã ngẫu nhiên 12 ký tự (chữ và số) thay username: không lộ username, không lỗi ký tự lạ. Chỉ áp dụng cho link tạo mới; đơn từ link cũ (username) vẫn đối soát bình thường.</div>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <button type="submit"
+                            class="h-10 px-4 text-sm font-semibold text-white bg-emerald-500 hover:bg-emerald-600 rounded-xl transition-colors">
+                        Lưu thiết lập {{ $provider['name'] }}
+                    </button>
+                </form>
+            @endif
+
             {{-- Chuỗi nhận diện URL (code baseline, read-only) --}}
             <div>
                 <div class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Chuỗi nhận diện URL</div>

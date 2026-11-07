@@ -28,6 +28,10 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        then: function (): void {
+            // Agent API Gateway (mặc định tắt, xem config/agent.php).
+            \Illuminate\Support\Facades\Route::middleware('api')->group(__DIR__.'/../routes/agent.php');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
@@ -42,6 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
             'forensic' => ForensicObserver::class,
+            'agent.auth' => \App\Http\Middleware\AuthenticateAgent::class,
         ]);
 
         $middleware->validateCsrfTokens(except: [

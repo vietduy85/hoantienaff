@@ -32,6 +32,98 @@
              */
             const ccDisplayStorageKey = 'cc-display-v3';
 
+            /**
+             * Nhập bằng giọng nói / ảnh — các hàm thuần (không đụng state Alpine).
+             *
+             * Ghi âm của trình duyệt ra webm/mp4 tuỳ máy, còn Gemini chắc chắn đọc
+             * được WAV ⇒ đổi mọi bản ghi sang WAV 16kHz mono (≈ 32KB/giây, 30 giây
+             * ≈ 1MB). Ảnh thu nhỏ cạnh dài ≤ 2000px + JPEG để tải nhanh trên 4G.
+             */
+            const ccAiMaxRecordSeconds = 30;
+
+            // Im lặng liên tục chừng này giây thì tự kết thúc và gửi (nếu chưa ai nói
+            // câu nào thì HỦY, không gửi tệp im lặng lên AI vì vẫn tốn tiền).
+            const ccAiSilenceSeconds = 5;
+            const ccAiVoiceLevel = 0.015; // RMS tối thiểu coi là "đang nói"
+
+            // Đối tượng gốc của trình duyệt (MediaRecorder/stream) phải đứng NGOÀI state
+            // Alpine: bị bọc Proxy thì gọi phương thức sẽ lỗi "Illegal invocation".
+            let ccAiRecorder = null;
+            let ccAiStream = null;
+            let ccAiTimer = null;
+            let ccAiCancelled = false;
+            let ccAiCtx = null;
+            let ccAiWatch = null;
+
+            async function ccBlobToWav(blob) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new Ctx();
+
+                try {
+                    const raw = await blob.arrayBuffer();
+                    // Dạng callback cho Safari cũ chưa trả Promise.
+                    const decoded = await new Promise((resolve, reject) => ctx.decodeAudioData(raw, resolve, reject));
+                    const rate = 16000;
+                    const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * rate)), rate);
+                    const source = offline.createBufferSource();
+
+                    source.buffer = decoded;
+                    source.connect(offline.destination);
+                    source.start();
+
+                    const samples = (await offline.startRendering()).getChannelData(0);
+                    const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+                    const text = (offset, value) => [...value].forEach((ch, i) => view.setUint8(offset + i, ch.charCodeAt(0)));
+
+                    text(0, 'RIFF');
+                    view.setUint32(4, 36 + samples.length * 2, true);
+                    text(8, 'WAVEfmt ');
+                    view.setUint32(16, 16, true);
+                    view.setUint16(20, 1, true);
+                    view.setUint16(22, 1, true);
+                    view.setUint32(24, rate, true);
+                    view.setUint32(28, rate * 2, true);
+                    view.setUint16(32, 2, true);
+                    view.setUint16(34, 16, true);
+                    text(36, 'data');
+                    view.setUint32(40, samples.length * 2, true);
+
+                    samples.forEach((s, i) => {
+                        const v = Math.max(-1, Math.min(1, s));
+                        view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+                    });
+
+                    return new Blob([view], { type: 'audio/wav' });
+                } finally {
+                    ctx.close?.();
+                }
+            }
+
+            async function ccShrinkImage(file, maxEdge = 2000) {
+                const bitmap = await (window.createImageBitmap
+                    ? createImageBitmap(file)
+                    : new Promise((resolve, reject) => {
+                        const img = new Image();
+                        img.onload = () => resolve(img);
+                        img.onerror = reject;
+                        img.src = URL.createObjectURL(file);
+                    }));
+                const w = bitmap.width || bitmap.naturalWidth;
+                const h = bitmap.height || bitmap.naturalHeight;
+                const scale = Math.min(1, maxEdge / Math.max(w, h));
+                const canvas = document.createElement('canvas');
+
+                canvas.width = Math.max(1, Math.round(w * scale));
+                canvas.height = Math.max(1, Math.round(h * scale));
+                canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+                return new Promise((resolve, reject) => canvas.toBlob(
+                    (blob) => (blob ? resolve(blob) : reject(new Error('encode'))),
+                    'image/jpeg',
+                    0.85,
+                ));
+            }
+
             /** Số thẻ hiện trước khi bấm "Xem thêm". */
             const ccCardPageSize = 9;
 
@@ -332,6 +424,452 @@
                     scrollLocked: false,
                     savedScrollY: 0,
 
+                    // Nhập bằng giọng nói / ảnh. AI chỉ cho ra các dòng NHÁP; mỗi
+                    // dòng người dùng xác nhận rồi mới lưu qua `store_url` như nhập tay.
+                    aiEnabled: !! state.ai_enabled,
+                    aiUrl: state.ai_extract_url ?? '',
+                    aiBusy: false,
+                    aiRecording: false,
+                    aiSeconds: 0,
+                    aiError: '',
+                    aiWarnings: [],
+                    aiRows: [],
+                    // Phí AI hôm nay + ngưỡng cảnh báo + đã chọn "tiếp tục" hôm nay chưa.
+                    aiDaily: {
+                        charge: Number(state.ai_daily?.charge ?? 0),
+                        threshold: Number(state.ai_daily?.threshold ?? 0),
+                        acked: !! state.ai_daily?.acked,
+                    },
+                    aiCostAckUrl: state.ai_cost_ack_url ?? '',
+                    aiWarnOpen: false,
+                    aiWarnAction: '',
+                    aiAppliedNote: '',
+                    aiDefaultCardId: '',
+                    aiReviewOpen: false,
+                    aiSaving: false,
+
+                    aiClock() {
+                        const m = Math.floor(this.aiSeconds / 60);
+                        const s = String(this.aiSeconds % 60).padStart(2, '0');
+
+                        return m + ':' + s;
+                    },
+
+                    /** Đã vượt ngưỡng phí AI hôm nay và chưa chọn "tiếp tục" ⇒ phải cảnh báo. */
+                    aiNeedsWarning() {
+                        return this.aiDaily.threshold > 0
+                            && this.aiDaily.charge > this.aiDaily.threshold
+                            && ! this.aiDaily.acked;
+                    },
+
+                    aiChargeLabel() {
+                        return ccMoneyVnd(Math.round(this.aiDaily.charge));
+                    },
+
+                    aiChooseVoice() {
+                        if (this.aiNeedsWarning()) {
+                            this.aiWarnAction = 'voice';
+                            this.aiWarnOpen = true;
+                            return;
+                        }
+
+                        this.aiStartRecording();
+                    },
+
+                    /** Gắn vào nhãn "Tải ảnh": chặn mở hộp chọn tệp khi cần cảnh báo. */
+                    aiGuardImage(event) {
+                        if (this.aiNeedsWarning()) {
+                            event.preventDefault();
+                            this.aiWarnAction = 'image';
+                            this.aiWarnOpen = true;
+                        }
+                    },
+
+                    aiWarnCancel() {
+                        this.aiWarnOpen = false;
+                        this.aiWarnAction = '';
+                    },
+
+                    /**
+                     * "Tiếp tục": đánh dấu đã xác nhận NGAY (không đợi mạng) rồi mở micro /
+                     * hộp chọn ảnh trong cùng cú bấm — trình duyệt di động chỉ cho mở khi còn
+                     * nằm trong thao tác của người dùng. Việc ghi nhớ trên server chạy nền.
+                     */
+                    aiWarnContinue() {
+                        const action = this.aiWarnAction;
+
+                        this.aiDaily.acked = true;
+                        this.aiWarnOpen = false;
+                        this.aiWarnAction = '';
+
+                        fetch(this.aiCostAckUrl, {
+                            method: 'POST',
+                            headers: {
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                            },
+                        }).catch(() => {});
+
+                        if (action === 'image') {
+                            document.querySelector('[data-testid="ai-image-input"]')?.click();
+                        } else {
+                            this.aiStartRecording();
+                        }
+                    },
+
+                    async aiStartRecording() {
+                        this.aiError = '';
+
+                        if (! navigator.mediaDevices?.getUserMedia || ! window.MediaRecorder) {
+                            this.aiError = 'Trình duyệt này không hỗ trợ ghi âm. Hãy tải ảnh hoặc nhập tay.';
+                            return;
+                        }
+
+                        // Tạo AudioContext NGAY trong cú bấm (Safari iOS chỉ cho phép lúc này)
+                        // để đo âm lượng phát hiện im lặng.
+                        try {
+                            const Ctx = window.AudioContext || window.webkitAudioContext;
+                            ccAiCtx = Ctx ? new Ctx() : null;
+                        } catch (e) {
+                            ccAiCtx = null;
+                        }
+
+                        try {
+                            ccAiStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                        } catch (e) {
+                            ccAiCtx?.close?.();
+                            ccAiCtx = null;
+                            this.aiError = 'Không mở được micro. Hãy cho phép dùng micro cho trang này.';
+                            return;
+                        }
+
+                        const chunks = [];
+                        ccAiCancelled = false;
+                        ccAiRecorder = new MediaRecorder(ccAiStream);
+                        ccAiRecorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+                        ccAiRecorder.onstop = async () => {
+                            clearInterval(ccAiTimer);
+                            clearInterval(ccAiWatch);
+                            ccAiCtx?.close?.();
+                            ccAiCtx = null;
+                            ccAiStream?.getTracks().forEach((track) => track.stop());
+                            this.aiRecording = false;
+
+                            if (ccAiCancelled) return;
+
+                            if (this.aiSeconds < 1) {
+                                this.aiError = 'Bản ghi quá ngắn. Hãy nói rõ giao dịch rồi bấm Dừng.';
+                                return;
+                            }
+
+                            this.aiBusy = true;
+
+                            try {
+                                const wav = await ccBlobToWav(new Blob(chunks, { type: ccAiRecorder.mimeType }));
+                                await this.aiSend(wav, 'ghi-am.wav');
+                            } catch (e) {
+                                this.aiError = 'Không xử lý được bản ghi âm. Vui lòng thử lại hoặc nhập tay.';
+                            } finally {
+                                this.aiBusy = false;
+                            }
+                        };
+
+                        this.aiSeconds = 0;
+                        this.aiRecording = true;
+                        ccAiRecorder.start();
+                        this.aiWatchSilence();
+                        ccAiTimer = setInterval(() => {
+                            this.aiSeconds += 1;
+
+                            if (this.aiSeconds >= ccAiMaxRecordSeconds) this.aiStopRecording();
+                        }, 1000);
+                    },
+
+                    /**
+                     * Theo dõi âm lượng: im lặng liên tục `ccAiSilenceSeconds` giây thì tự
+                     * dừng. Không đo được (trình duyệt cũ, AudioContext bị treo ⇒ mẫu toàn
+                     * 0) thì BỎ QUA — người dùng vẫn bấm "Dừng và gửi" như thường, và trần
+                     * 30 giây vẫn có hiệu lực.
+                     */
+                    aiWatchSilence() {
+                        if (! ccAiCtx || ! ccAiStream) return;
+
+                        ccAiCtx.resume?.();
+
+                        const analyser = ccAiCtx.createAnalyser();
+
+                        if (typeof analyser.getFloatTimeDomainData !== 'function') return;
+
+                        analyser.fftSize = 1024;
+                        ccAiCtx.createMediaStreamSource(ccAiStream).connect(analyser);
+
+                        const samples = new Float32Array(analyser.fftSize);
+                        const startedAt = Date.now();
+                        let lastVoice = startedAt;
+                        let spoke = false;
+                        let measurable = false;
+
+                        ccAiWatch = setInterval(() => {
+                            analyser.getFloatTimeDomainData(samples);
+
+                            let sum = 0;
+
+                            for (const v of samples) {
+                                sum += v * v;
+                                if (v !== 0) measurable = true;
+                            }
+
+                            const now = Date.now();
+
+                            if (Math.sqrt(sum / samples.length) >= ccAiVoiceLevel) {
+                                spoke = true;
+                                lastVoice = now;
+                            }
+
+                            if (! measurable) {
+                                if (now - startedAt >= 2000) clearInterval(ccAiWatch);
+                                return;
+                            }
+
+                            if (now - lastVoice < ccAiSilenceSeconds * 1000) return;
+
+                            clearInterval(ccAiWatch);
+
+                            if (spoke) {
+                                this.aiStopRecording();
+                            } else {
+                                this.aiCancelRecording();
+                                this.aiError = 'Không nghe thấy giọng nói. Bấm Nói rồi đọc giao dịch, ví dụ: “hôm nay, ăn uống, 300 nghìn”.';
+                            }
+                        }, 200);
+                    },
+
+                    aiStopRecording() {
+                        if (ccAiRecorder && ccAiRecorder.state !== 'inactive') ccAiRecorder.stop();
+                    },
+
+                    aiCancelRecording() {
+                        ccAiCancelled = true;
+                        this.aiStopRecording();
+                    },
+
+                    async aiPickImage(event) {
+                        const file = event.target.files?.[0];
+
+                        event.target.value = '';
+
+                        if (! file) return;
+
+                        this.aiError = '';
+                        this.aiBusy = true;
+
+                        try {
+                            await this.aiSend(await ccShrinkImage(file), 'anh.jpg');
+                        } catch (e) {
+                            this.aiError = 'Không đọc được ảnh này. Hãy chọn ảnh JPG/PNG khác.';
+                        } finally {
+                            this.aiBusy = false;
+                        }
+                    },
+
+                    /** Gửi tệp lên server (server gọi AI) và mở màn hình xác nhận. */
+                    async aiSend(blob, name) {
+                        const body = new FormData();
+
+                        body.append('file', blob, name);
+
+                        let response;
+                        let payload = {};
+
+                        try {
+                            response = await fetch(this.aiUrl, {
+                                method: 'POST',
+                                headers: {
+                                    'Accept': 'application/json',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                                },
+                                body,
+                            });
+                            payload = await response.json().catch(() => ({}));
+                        } catch (e) {
+                            this.aiError = 'Không kết nối được máy chủ. Vui lòng thử lại.';
+                            return;
+                        }
+
+                        if (! response.ok) {
+                            this.aiError = this.firstError(payload) || `Yêu cầu thất bại (${response.status}).`;
+                            return;
+                        }
+
+                        if (payload.daily) {
+                            this.aiDaily = {
+                                charge: Number(payload.daily.charge ?? 0),
+                                threshold: Number(payload.daily.threshold ?? 0),
+                                acked: this.aiDaily.acked || !! payload.daily.acked,
+                            };
+                        }
+
+                        const only = this.cards.length === 1 ? this.cards[0].id : '';
+
+                        // Ngày/thẻ người dùng ĐÃ CHỌN trước khi bấm Nói/Tải ảnh (khác giá trị
+                        // mặc định lúc mở form) áp cho TẤT CẢ dòng; chưa chọn thì dùng điều AI
+                        // nghe/đọc được. Mỗi dòng vẫn sửa được ở màn xác nhận.
+                        const pickedDate = this.form.transaction_date && this.form.transaction_date !== this.today
+                            ? this.form.transaction_date : '';
+                        const pickedCard = this.form.user_card_id
+                            && String(this.form.user_card_id) !== String(this.aiDefaultCardId)
+                            ? this.form.user_card_id : '';
+                        const applied = [];
+
+                        if (pickedDate) applied.push('ngày ' + this.formatShortDate(pickedDate));
+                        if (pickedCard) applied.push('thẻ ' + (this.cards.find((c) => String(c.id) === String(pickedCard))?.name ?? ''));
+
+                        this.aiAppliedNote = applied.length > 0
+                            ? 'Đã áp dụng ' + applied.join(' và ') + ' bạn chọn cho tất cả giao dịch. Sửa từng dòng nếu khác.'
+                            : '';
+
+                        const rows = (payload.data ?? []).map((row) => ({
+                            key: this.newSubmissionId(),
+                            transaction_date: pickedDate || row.date,
+                            amount: String(row.amount),
+                            user_card_id: pickedCard || (row.card_id ?? only),
+                            category_id: row.category_id ?? '',
+                            status: 'draft',
+                            message: '',
+                            dupToken: '',
+                        }));
+
+                        this.aiWarnings = payload.warnings ?? [];
+
+                        if (rows.length === 0) {
+                            this.aiError = 'AI không tìm thấy giao dịch nào. Hãy thử lại hoặc nhập tay.';
+                            return;
+                        }
+
+                        this.aiRows = rows;
+                        this.aiReviewOpen = true;
+                    },
+
+                    aiRemoveRow(key) {
+                        this.aiRows = this.aiRows.filter((row) => row.key !== key);
+
+                        if (this.aiRows.length === 0) this.aiCloseReview();
+                    },
+
+                    aiCloseReview() {
+                        this.aiReviewOpen = false;
+                        this.aiRows = [];
+                        this.aiWarnings = [];
+                        this.aiAppliedNote = '';
+                    },
+
+                    aiRowReady(row) {
+                        const amount = Number(row.amount);
+
+                        return row.status !== 'saved' && row.status !== 'duplicate'
+                            && Number.isFinite(amount) && amount > 0
+                            && !! row.transaction_date && !! row.user_card_id && !! row.category_id;
+                    },
+
+                    get aiPendingCount() {
+                        return this.aiRows.filter((row) => row.status !== 'saved').length;
+                    },
+
+                    get aiReadyCount() {
+                        return this.aiRows.filter((row) => this.aiRowReady(row)).length;
+                    },
+
+                    /**
+                     * Lưu từng dòng đã xác nhận qua ĐÚNG endpoint nhập tay: cảnh báo
+                     * trùng (409), kỳ sao kê và cashback vẫn do server xử lý. `key` của
+                     * dòng là `submission_id` nên bấm lại / mạng chập chờn không tạo trùng.
+                     * Dòng nghi trùng KHÔNG tự lưu — người dùng bấm "Vẫn lưu" từng dòng.
+                     */
+                    async aiSaveAll() {
+                        if (this.aiSaving) return;
+
+                        this.aiSaving = true;
+
+                        try {
+                            for (const row of this.aiRows) {
+                                if (this.aiRowReady(row) && row.status !== 'duplicate') {
+                                    await this.aiSaveRow(row, null);
+                                }
+                            }
+
+                            await this.aiAfterSave();
+                        } finally {
+                            this.aiSaving = false;
+                        }
+                    },
+
+                    async aiForceSave(row) {
+                        if (this.aiSaving) return;
+
+                        this.aiSaving = true;
+
+                        try {
+                            await this.aiSaveRow(row, row.dupToken);
+                            await this.aiAfterSave();
+                        } finally {
+                            this.aiSaving = false;
+                        }
+                    },
+
+                    async aiSaveRow(row, duplicateAck) {
+                        row.message = '';
+
+                        try {
+                            const response = await fetch(this.store_url, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                                },
+                                body: JSON.stringify({
+                                    transaction_date: row.transaction_date,
+                                    amount: row.amount,
+                                    category_id: row.category_id,
+                                    user_card_id: row.user_card_id,
+                                    note: null,
+                                    duplicate_ack: duplicateAck,
+                                    submission_id: row.key,
+                                }),
+                            });
+                            const payload = await response.json().catch(() => ({}));
+
+                            if (response.ok) {
+                                row.status = 'saved';
+                            } else if (response.status === 409 && payload.duplicate) {
+                                row.status = 'duplicate';
+                                row.dupToken = payload.duplicate_token ?? '';
+                                row.message = 'Nghi trùng với giao dịch đã có.';
+                            } else {
+                                row.status = 'error';
+                                row.message = this.firstError(payload) || `Lưu thất bại (${response.status}).`;
+                            }
+                        } catch (e) {
+                            row.status = 'error';
+                            row.message = 'Không kết nối được máy chủ.';
+                        }
+                    },
+
+                    async aiAfterSave() {
+                        await this.refreshOverview();
+
+                        if (this.aiPendingCount === 0) {
+                            const saved = this.aiRows.length;
+
+                            this.aiCloseReview();
+                            this.closeForm();
+                            this.notice = 'Đã lưu ' + saved + ' giao dịch.';
+                        }
+                    },
+
                     /** Nhãn thẻ trong ô chọn: tên + ngân hàng + 4 số cuối. KHÔNG
                      *  bao giờ hiện số thẻ đầy đủ. Ngân hàng giữ ở ô CHỌN (cần để
                      *  phân biệt khi có nhiều thẻ), không lặp lại ở danh sách thẻ. */
@@ -550,6 +1088,8 @@
                         // Ngày mặc định là hôm nay — TIỆN ÍCH cho người dùng, không
                         // phải ràng buộc: sau đó họ chọn ngày nào cũng được.
                         this.form.transaction_date = this.today;
+                        // Thẻ mặc định lúc mở: so với nó để biết người dùng có CHỦ ĐỘNG đổi thẻ.
+                        this.aiDefaultCardId = cardId !== null ? '' : this.form.user_card_id;
                         this.formOpen = true;
 
                         // Mã thao tác chống double-submit cho lần lưu tới. Sinh lại
@@ -577,6 +1117,10 @@
                     },
 
                     closeForm() {
+                        this.aiCancelRecording();
+                        this.aiCloseReview();
+                        this.aiWarnOpen = false;
+                        this.aiError = '';
                         this.formOpen = false;
                         this.form = ccBlankTransactionForm(this.today);
                         this.fieldErrors = {};

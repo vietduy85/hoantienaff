@@ -159,6 +159,38 @@
                  x-show="dashboardStrategy === 'direct' || adminStrategy === 'direct'" x-transition>
                 <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wide">Cài đặt Direct Link</h3>
 
+                {{-- Cách tạo link Shopee --}}
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">Cách tạo link Shopee</label>
+                    <div class="space-y-2">
+                        <label class="flex items-start gap-3 p-3 rounded-xl border-2 border-gray-200 cursor-pointer">
+                            <input type="radio" name="shopee_link_source" value="self"
+                                   {{ old('shopee_link_source', $settings['shopee_link_source']) === 'self' ? 'checked' : '' }}
+                                   class="mt-0.5 text-emerald-500 focus:ring-emerald-400">
+                            <div>
+                                <div class="text-sm font-medium text-gray-800">Tự tạo (an_redir)</div>
+                                <div class="text-xs text-gray-500">Ghép link s.shopee.vn/an_redir từ Affiliate ID bên dưới. Không phụ thuộc dịch vụ ngoài.</div>
+                            </div>
+                        </label>
+                        <label class="flex items-start gap-3 p-3 rounded-xl border-2 border-gray-200 cursor-pointer">
+                            <input type="radio" name="shopee_link_source" value="addlivetag"
+                                   {{ old('shopee_link_source', $settings['shopee_link_source']) === 'addlivetag' ? 'checked' : '' }}
+                                   class="mt-0.5 text-emerald-500 focus:ring-emerald-400">
+                            <div>
+                                <div class="text-sm font-medium text-gray-800">API AddLiveTag</div>
+                                <div class="text-xs text-gray-500">Tạo link s.shopee.vn/xxx qua API AddLiveTag (dùng chung API key đồng bộ đơn), SubID vẫn là username của user.
+                                    Nếu API lỗi, hết thời gian chờ, hoặc user dùng tài khoản affiliate riêng thì tự quay về cách "Tự tạo".</div>
+                                @unless ($settings['addlivetag_key_set'])
+                                    <div class="text-xs text-amber-600 mt-1">Chưa có ADDLIVETAG_API_KEY trong cấu hình, chọn mục này sẽ chưa có tác dụng.</div>
+                                @endunless
+                            </div>
+                        </label>
+                    </div>
+                    @error('shopee_link_source')
+                        <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+
                 {{-- Affiliate ID --}}
                 <div>
                     <label for="affiliate_id" class="block text-sm font-semibold text-gray-700 mb-1">Affiliate ID</label>
@@ -215,6 +247,7 @@
                 'providers' => $providers,
                 'dbRules' => $dbRules,
                 'accessTrade' => $accessTrade,
+                'shopeeChoices' => $shopeeChoices,
             ])
         </div>
     </div>

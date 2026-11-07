@@ -46,6 +46,9 @@ class AppServiceProvider extends ServiceProvider
         // admin-managed detect-rule overlay.
         $this->app->singleton(AffiliateDetectRuleRepository::class);
 
+        // Dùng chung một instance để cache mã SubID đã tra khi importer xử lý nhiều dòng.
+        $this->app->singleton(\App\Services\Affiliate\AffiliateSubId::class);
+
         $this->app->tag([
             ShopeeProvider::class,
             LazadaProvider::class,

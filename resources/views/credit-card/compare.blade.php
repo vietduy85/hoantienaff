@@ -1,18 +1,18 @@
 {{--
-    /thetindung/so-sanh — "Lựa chọn thẻ".
+    /thetindung/so-sanh — "Lựa chọn thẻ" (bản thiết kế nen-quet.html, giữ tên
+    "Lựa chọn thẻ" và ĐẦY ĐỦ chức năng hiện có).
 
-    Hai tab trong CÙNG một state Alpine `cardRecommendation`:
-      - "Nhu cầu chi tiêu": nhập số tiền + danh mục chi tiêu dự kiến; gọi JSON
-        `credit-cards.compare.recommend` để server mô phỏng trên engine cashback
-        và trả hai nhóm "Thẻ của tôi" + "Thẻ trên thị trường".
-      - "Tối ưu bộ thẻ": nhập chi tiêu theo DANH MỤC/tháng (nhiều dòng), chọn
-        phạm vi + tiêu chí; gọi JSON `credit-cards.compare.optimize`
+    Hai chế độ trong CÙNG một state Alpine `cardRecommendation`:
+      - "Gợi ý thẻ" (`tab = 'need'`): một khoản chi (số tiền + danh mục) → JSON
+        `credit-cards.compare.recommend`, server mô phỏng trên engine cashback và trả
+        "Thẻ của tôi" + "Thẻ trên thị trường" (template hệ thống do quản trị cấu hình).
+        Tự tính lại khi đổi danh mục / số tiền.
+      - "Tối ưu thẻ" (`tab = 'optimize'`): chi tiêu theo DANH MỤC/tháng (nhiều dòng),
+        phạm vi + tiêu chí → JSON `credit-cards.compare.optimize`
         (`PortfolioOptimizerService`) trả tối đa 3 phương án phân bổ thực khác.
 
-    Cả hai CHỈ ĐỌC — không tạo kỳ sao kê, không ghi snapshot, không commit.
-    Cấu trúc state `need` (tab 1) / `budget` (tab 2) là OBJECT để các component
-    con (`x-credit-card.money-input`, `searchable-select`) ghi ngược vào đúng
-    thuộc tính của state cha.
+    Cả hai CHỈ ĐỌC — không tạo kỳ sao kê, không ghi snapshot. Bộ chi tiêu (dùng chung
+    với Báo cáo) lưu qua API theo tài khoản (`credit-cards.api.spending-profiles.*`).
 --}}
 <x-credit-card.layout
     title="Lựa chọn thẻ"
@@ -22,6 +22,13 @@
     @php
         $scopes = \App\Services\CreditCard\Optimizer\OptimizerScope::labels();
         $criteria = \App\Services\CreditCard\Optimizer\OptimizationCriterion::labels();
+
+        // Chip danh mục nhanh: danh mục hay dùng nhất; chưa có giao dịch ⇒ 6 danh mục đầu.
+        $ccCategoryById = collect($categories)->keyBy('id');
+        $ccQuick = collect($quickCategoryIds)->map(fn ($id) => $ccCategoryById->get($id))->filter()->values();
+        if ($ccQuick->isEmpty()) {
+            $ccQuick = collect($categories)->take(6)->values();
+        }
     @endphp
 
     <div x-data="cardRecommendation(@js([
@@ -35,522 +42,501 @@
             'reportSpendingEndpoint' => route('credit-cards.api.reports.spending', ['report' => '__ID__']),
             'initialTab' => $initialTab,
             'initialProfileId' => $initialProfileId,
+            'initialCategoryId' => $initialCategoryId,
+            'cardColors' => $cardColors,
+            'palette' => $palette,
         ]))"
-         class="space-y-4 sm:space-y-5">
+         style="display:flex;flex-direction:column;gap:16px">
 
-        {{-- ===== Thanh tab ===== --}}
-        <div class="flex items-center gap-1 bg-white rounded-2xl shadow-sm border border-gray-100 p-1">
-            <button type="button"
-                    @click="tab = 'need'"
-                    class="flex-1 h-10 rounded-xl text-sm font-semibold px-3 transition"
-                    :class="tab === 'need'
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'text-gray-600 hover:bg-gray-100'">
-                ☝️ Nhu cầu chi tiêu
-            </button>
-            <button type="button"
-                    @click="tab = 'optimize'"
-                    class="flex-1 h-10 rounded-xl text-sm font-semibold px-3 transition"
-                    :class="tab === 'optimize'
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'text-gray-600 hover:bg-gray-100'">
-                🎯 Tối ưu bộ thẻ
-            </button>
-        </div>
-
-        <div x-show="tab === 'need'" x-cloak class="space-y-4 sm:space-y-5">
-
-        {{-- ===== Tab 1 — Nhu cầu chi tiêu ===== --}}
-        <form class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4"
-              @submit.prevent="run()">
+        <div class="page-head">
             <div>
-                <h4 class="font-semibold text-gray-800 text-sm">Nhu cầu chi tiêu</h4>
-                <p class="text-xs text-gray-500 mt-1">
-                    Nhập số tiền và danh mục bạn dự định chi — hệ thống ước tính tiền hoàn cho từng thẻ.
-                </p>
+                <h1>Lựa chọn thẻ</h1>
+                <p>Gợi ý thẻ cho một khoản chi, hoặc tối ưu cả tháng chi tiêu trên nhiều danh mục</p>
             </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div class="space-y-1.5">
-                    <label for="rc-amount" class="block text-sm font-semibold text-gray-700">Số tiền dự kiến</label>
-                    <x-credit-card.money-input
-                        id="rc-amount"
-                        expr="need.amount"
-                        example="1555000"
-                        class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
-                    <p class="text-xs text-red-600" x-show="fieldErrors.amount" x-cloak x-text="fieldErrors.amount"></p>
-                </div>
-
-                <div class="space-y-1.5">
-                    <label for="rc-category" class="block text-sm font-semibold text-gray-700">Danh mục chi tiêu</label>
-                    <x-credit-card.searchable-select
-                        id="rc-category"
-                        x-model="need.category_id"
-                        :options="$categories"
-                        placeholder="— Chọn danh mục —"
-                        search-placeholder="Tìm danh mục…"
-                        empty-text="Không tìm thấy danh mục nào khớp."
-                        class="w-full" />
-                    <p class="text-xs text-red-600" x-show="fieldErrors.category_id" x-cloak x-text="fieldErrors.category_id"></p>
-                </div>
-            </div>
-
-            <div class="flex items-center gap-3">
-                <button type="submit"
-                        :disabled="loading"
-                        class="inline-flex items-center gap-2 px-4 h-11 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-sm hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed">
-                    <span x-show="! loading">Gợi ý thẻ</span>
-                    <span x-show="loading" x-cloak>Đang tính…</span>
-                </button>
-                <p class="text-xs text-gray-500">Chỉ mô phỏng — không thay đổi dữ liệu của bạn.</p>
-            </div>
-
-            <p class="text-sm text-red-600" x-show="error" x-cloak x-text="error"></p>
-        </form>
-
-        {{-- ===== Chưa có kết quả ===== --}}
-        <div x-show="! result && ! loading" x-cloak
-             class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-            <p class="text-sm text-gray-500">Nhập nhu cầu rồi bấm “Gợi ý thẻ” để xem đề xuất.</p>
         </div>
 
-        {{-- ===== Kết quả ===== --}}
-        <template x-if="result">
-            <div class="space-y-4 sm:space-y-5">
-                <p class="text-sm text-gray-600">
-                    Với
-                    <span class="font-semibold text-gray-800" x-text="ccMoneyVnd(result.scenario.amount)"></span>
-                    ở danh mục
-                    <span class="font-semibold text-gray-800" x-text="result.scenario.category_name ?? '—'"></span>:
-                </p>
+        {{-- ===== Chế độ ===== --}}
+        <div class="seg cs-modes" role="tablist" aria-label="Chức năng">
+            <button type="button" role="tab" data-testid="compare-mode-need"
+                    :aria-selected="tab === 'need' ? 'true' : 'false'"
+                    @click="setTab('need')">
+                <span><b>Gợi ý thẻ · Nhu cầu chi tiêu</b><small>Một khoản chi · thẻ của tôi &amp; thị trường</small></span>
+            </button>
+            <button type="button" role="tab" data-testid="compare-mode-optimize"
+                    :aria-selected="tab === 'optimize' ? 'true' : 'false'"
+                    @click="setTab('optimize')">
+                <span><b>Tối ưu bộ thẻ</b><small>Nhiều danh mục · phương án cả tháng</small></span>
+            </button>
+        </div>
 
-                {{-- --- Thẻ của tôi --- --}}
-                <section class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-3">
-                    <h4 class="font-semibold text-gray-800 text-sm">💳 Thẻ của tôi</h4>
-                    <p class="text-xs text-gray-500"
-                       x-show="! (result.my_cards.length && result.my_cards[0].low_rate_regime)">
-                        Tiền hoàn thực tế tính theo quota còn lại của thẻ. Chỉ hiển thị bậc có tỷ lệ từ
-                        2% trở lên; bậc chưa đạt được ghi rõ là tiềm năng, không phải khoản chắc chắn.
-                    </p>
-                    <p class="text-xs text-gray-500"
-                       x-show="result.my_cards.length && result.my_cards[0].low_rate_regime"
-                       x-cloak>
-                        Không có bậc nào đạt trên 2% cho danh mục này. Danh sách chuyển sang chế độ tối ưu
-                        mốc chi tiêu: hiển thị cả thẻ tỷ lệ thấp và ưu tiên thẻ mà khoản chi này được tính
-                        vào mốc, giúp tiến gần bậc kế tiếp.
-                    </p>
+        {{-- ================= CHẾ ĐỘ 1 — GỢI Ý THẺ ================= --}}
+        <div x-show="tab === 'need'" x-cloak class="cs-split">
 
-                    <p class="text-sm text-gray-500" x-show="result.my_cards.length === 0" x-cloak>
-                        Bạn chưa có thẻ nào đang dùng.
-                    </p>
+            <form class="panel cs-inp" @submit.prevent="run()" aria-label="Khoản sắp chi">
+                <div>
+                    <span class="cs-lbl">Danh mục chi tiêu</span>
+                    <div class="chips" data-testid="compare-quick-categories">
+                        @foreach ($ccQuick as $category)
+                            <button type="button" class="chipbtn"
+                                    :aria-pressed="String(need.category_id) === '{{ $category['id'] }}' ? 'true' : 'false'"
+                                    @click="pickCategory({{ $category['id'] }})">{!! $category['label'] !!}</button>
+                        @endforeach
+                    </div>
+                    <div style="margin-top:10px">
+                        <label for="rc-category" class="sr-only">Danh mục chi tiêu khác</label>
+                        <x-credit-card.searchable-select
+                            id="rc-category"
+                            x-model="need.category_id"
+                            :options="$categories"
+                            placeholder="— Danh mục khác —"
+                            search-placeholder="Tìm danh mục…"
+                            empty-text="Không tìm thấy danh mục nào khớp."
+                            class="w-full" />
+                    </div>
+                    <p class="cs-err" x-show="fieldErrors.category_id" x-cloak x-text="fieldErrors.category_id"></p>
+                </div>
 
-                    <ul class="space-y-2">
-                        <template x-for="(row, index) in result.my_cards" :key="row.card_id">
-                            <li class="rounded-xl border p-3 sm:p-4"
-                                :class="index === 0 && row.eligible && Number(row.cashback) > 0
-                                    ? 'border-emerald-300 bg-emerald-50/60'
-                                    : 'border-gray-100'">
-                                <div class="flex items-start justify-between gap-3">
-                                    <div class="min-w-0">
-                                        <p class="font-medium text-gray-800 truncate">
-                                            <span x-text="row.card_name"></span>
-                                            <template x-if="index === 0 && row.eligible && Number(row.cashback) > 0">
-                                                <span class="ms-1 text-xs font-semibold text-emerald-700">· tốt nhất</span>
-                                            </template>
-                                            <template x-if="row.needs_spend">
-                                                <span class="ms-1 text-xs font-semibold text-sky-700">· giúp đạt mốc chi tiêu</span>
-                                            </template>
-                                        </p>
-                                        <p class="text-xs text-gray-500 truncate">
-                                            <span x-show="row.bank_name" x-text="row.bank_name"></span>
-                                            <span x-show="row.tier_label" x-text="(row.bank_name ? ' · ' : '') + row.tier_label"></span>
-                                        </p>
-                                    </div>
-                                    <div class="text-right shrink-0">
-                                        <p class="font-bold"
-                                           :class="Number(row.cashback) > 0 ? 'text-emerald-700' : 'text-gray-400'"
-                                           x-text="ccMoneyVnd(row.cashback)"></p>
-                                        <p class="text-xs text-gray-500"
-                                           x-show="Number(row.cashback) > 0"
-                                           x-text="ccNumber(row.rate) + '% trên chi tiêu'"></p>
-                                    </div>
-                                </div>
-
-                                <p class="text-xs text-amber-700 mt-2"
-                                   x-show="! row.eligible"
-                                   x-text="ccReasonLabel(row.reason)"></p>
-                                <p class="text-xs text-amber-700 mt-2"
-                                   x-show="row.eligible && row.caps_applied.length"
-                                   x-text="'Đã chạm giới hạn: ' + ccCapsLabel(row.caps_applied)"></p>
-
-                                {{-- "Nên chi tối đa": nhấn mạnh bằng khối lớn, đậm, có nền
-                                     tương phản tốt; cảnh báo vượt mức tách riêng bên dưới. --}}
-                                <div class="mt-3 rounded-xl border border-sky-200 bg-sky-50 p-3"
-                                     x-show="row.eligible && row.max_spend && row.max_spend.amount"
-                                     x-cloak>
-                                    <p class="text-[11px] font-semibold uppercase tracking-wide text-sky-700">
-                                        Nên chi tối đa
-                                    </p>
-                                    <p class="text-2xl font-extrabold leading-tight text-sky-900 mt-0.5"
-                                       x-text="ccMoneyVnd(row.max_spend.amount)"></p>
-                                    <p class="text-sm font-semibold text-sky-800 mt-0.5"
-                                       x-show="row.cashback_percent"
-                                       x-text="'để nhận ' + ccNumber(row.cashback_percent) + '% hoàn tiền cho khoản này'"></p>
-                                    <template x-if="row.max_spend && Number(row.max_spend.over_limit) > 0">
-                                        <p class="text-sm font-semibold text-amber-800 mt-2 pt-2 border-t border-amber-200"
-                                           x-text="'Cảnh báo: ' + ccMoneyVnd(row.max_spend.over_limit) + ' vượt mức sẽ không được hoàn.'"></p>
-                                    </template>
-                                </div>
-                                <p class="text-xs text-amber-700 mt-1"
-                                   x-show="row.eligible && row.max_spend && row.max_spend.reason === 'quota_exhausted'"
-                                   x-cloak
-                                   x-text="row.max_spend.message"></p>
-                                <p class="text-xs text-gray-500 mt-1"
-                                   x-show="row.eligible && row.max_spend && row.max_spend.amount === null && row.max_spend.reason !== 'quota_exhausted' && row.max_spend.message"
-                                   x-cloak
-                                   x-text="row.max_spend.message"></p>
-                                <p class="text-xs text-sky-700 mt-1"
-                                   x-show="row.spend_goal && row.spend_goal.status === 'short'"
-                                   x-cloak
-                                   x-text="row.spend_goal.message"></p>
-                                <p class="text-xs text-gray-500 mt-1"
-                                   x-show="row.spend_goal && row.spend_goal.status === 'not_counted'"
-                                   x-cloak
-                                   x-text="row.spend_goal.message"></p>
-
-                                @include('credit-card.partials.compare-tiers')
-                            </li>
+                <div>
+                    <label for="rc-amount" class="cs-lbl">Số tiền dự kiến</label>
+                    <div class="cs-amount">
+                        <x-credit-card.money-input
+                            id="rc-amount"
+                            expr="need.amount"
+                            example="1555000"
+                            class="w-full" />
+                    </div>
+                    <div class="cs-presets">
+                        <template x-for="v in [500000, 1000000, 2000000, 5000000]" :key="v">
+                            <button type="button" class="chipbtn" :aria-pressed="Number(need.amount) === v ? 'true' : 'false'"
+                                    @click="need.amount = v" x-text="ccShort(v)"></button>
                         </template>
-                    </ul>
-                </section>
+                    </div>
+                    <p class="cs-err" x-show="fieldErrors.amount" x-cloak x-text="fieldErrors.amount"></p>
+                </div>
 
-                {{-- --- Thẻ trên thị trường --- --}}
-                <section class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-3">
-                    <h4 class="font-semibold text-gray-800 text-sm">🏦 Thẻ trên thị trường</h4>
-                    <p class="text-xs text-gray-500">
-                        Tiền hoàn tính độc lập cho từng bậc theo khoản chi bạn nhập; chỉ hiển thị bậc có tỷ lệ
-                        từ 2% trở lên. Hạn mức hiển thị là giới hạn theo chính sách của thẻ — không phải quota
-                        còn lại của bạn. Bậc chưa đạt được ghi rõ là tiềm năng.
-                    </p>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                    <button type="submit" class="btn btn-primary" style="height:44px" :disabled="loading">
+                        <span x-show="! loading">Gợi ý thẻ</span>
+                        <span x-show="loading" x-cloak>Đang tính…</span>
+                    </button>
+                    <span class="muted" style="font-size:12px">Tự tính lại khi đổi danh mục hoặc số tiền · chỉ mô phỏng, không thay đổi dữ liệu.</span>
+                </div>
 
-                    <p class="text-sm text-gray-500" x-show="result.market_cards.length === 0" x-cloak>
-                        Không có thẻ nào trong danh mục mẫu hoàn tiền cho nhu cầu này.
-                    </p>
+                <p class="cs-err" x-show="error" x-cloak x-text="error"></p>
+            </form>
 
-                    <ul class="space-y-2">
-                        <template x-for="(row, index) in result.market_cards" :key="row.template_id">
-                            <li class="rounded-xl border p-3 sm:p-4"
-                                :class="index === 0 && row.applies && Number(row.cashback) > 0
-                                    ? 'border-emerald-300 bg-emerald-50/60'
-                                    : 'border-gray-100'">
-                                <div class="flex items-start justify-between gap-3">
-                                    <div class="min-w-0">
-                                        <p class="font-medium text-gray-800 truncate">
-                                            <span x-text="row.name"></span>
-                                            <template x-if="index === 0">
-                                                <span class="ms-1 text-xs font-semibold text-emerald-700">· tỷ lệ cao nhất</span>
-                                            </template>
-                                        </p>
-                                        <p class="text-xs text-gray-500 truncate" x-show="row.tier_label">
-                                            <span x-text="row.tier_label"></span>
-                                            <span x-show="row.applies" class="text-emerald-700 font-semibold"> · bậc đang áp dụng</span>
-                                        </p>
+            <section class="cs-res" aria-label="Kết quả gợi ý">
+                <div class="seg" role="tablist" aria-label="Nguồn thẻ">
+                    <button type="button" role="tab" :aria-selected="src === 'mine' ? 'true' : 'false'" @click="src = 'mine'">💳 Thẻ của tôi</button>
+                    <button type="button" role="tab" :aria-selected="src === 'market' ? 'true' : 'false'" @click="src = 'market'">🏦 Thẻ trên thị trường</button>
+                </div>
+
+                <div x-show="! result && ! loading" x-cloak class="panel empty" style="border-style:dashed">
+                    Chọn danh mục và số tiền để xem thẻ nên quẹt.
+                </div>
+                <div x-show="loading" x-cloak class="panel empty">Đang tính…</div>
+
+                <template x-if="result">
+                    <div class="cs-res">
+                        <p class="muted" style="margin:0;font-size:13px">
+                            Với
+                            <b style="color:var(--ink)" x-text="ccMoneyVnd(result.scenario.amount)"></b>
+                            ở danh mục
+                            <b style="color:var(--ink)" x-text="result.scenario.category_name ?? '—'"></b>:
+                        </p>
+
+                        {{-- --- Thẻ của tôi --- --}}
+                        <div x-show="src === 'mine'" class="cs-res">
+                            {{-- Thẻ tốt nhất (khung nổi bật). --}}
+                            <template x-if="bestMine()">
+                                <div class="cs-best" data-testid="compare-best-card">
+                                    <div class="head">
+                                        <span class="chip-color" :style="'background:' + colorOfCard(bestMine().card_id)"></span>
+                                        <div style="flex:1;min-width:0">
+                                            <div class="k">Nên quẹt</div>
+                                            <div class="n" x-text="bestMine().card_name"></div>
+                                            <div class="h" x-text="[bestMine().bank_name, bestMine().tier_label].filter(Boolean).join(' · ')"></div>
+                                        </div>
+                                        <div class="earn"><small>Cashback</small><b x-text="'+' + ccMoneyVnd(bestMine().cashback)"></b></div>
                                     </div>
-                                    <div class="text-right shrink-0">
-                                        <p class="font-bold text-emerald-700" x-text="ccMoneyVnd(row.cashback)"></p>
-                                        <p class="text-xs text-gray-500" x-text="ccNumber(row.rate) + '% trên chi tiêu'"></p>
+                                    <div class="facts">
+                                        <div>Tỷ lệ<b x-text="ccNumber(bestMine().rate) + '%'"></b></div>
+                                        <div>Nên chi tối đa<b x-text="bestMine().max_spend && bestMine().max_spend.amount ? ccShort(bestMine().max_spend.amount) : '—'"></b></div>
+                                        <div>Hoàn trên khoản này<b x-text="bestMine().cashback_percent ? ccNumber(bestMine().cashback_percent) + '%' : '—'"></b></div>
                                     </div>
+                                    <ul class="notes">
+                                        <template x-for="(n, i) in notesFor(bestMine())" :key="i">
+                                            <li :class="'n-' + n[0]" x-text="n[1]"></li>
+                                        </template>
+                                    </ul>
                                 </div>
+                            </template>
+                            <div class="panel empty" style="border-style:dashed" x-show="! bestMine()" x-cloak>
+                                Chưa có thẻ nào của bạn hoàn ngay cho khoản này. Xem tab “Thẻ trên thị trường”.
+                            </div>
 
-                                {{-- Liệt kê các bậc đạt ngưỡng cho danh mục — không gộp;
-                                     bậc đang áp dụng vs bậc tiềm năng được đánh dấu. --}}
-                                @include('credit-card.partials.compare-tiers')
+                            <p class="muted" style="margin:0;font-size:12px"
+                               x-show="! (result.my_cards.length && result.my_cards[0].low_rate_regime)">
+                                Tiền hoàn thực tế tính theo quota còn lại của thẻ. Chỉ hiển thị bậc có tỷ lệ từ
+                                2% trở lên; bậc chưa đạt được ghi rõ là tiềm năng, không phải khoản chắc chắn.
+                            </p>
+                            <p class="muted" style="margin:0;font-size:12px"
+                               x-show="result.my_cards.length && result.my_cards[0].low_rate_regime"
+                               x-cloak>
+                                Không có bậc nào đạt trên 2% cho danh mục này. Danh sách chuyển sang chế độ tối ưu
+                                mốc chi tiêu: hiển thị cả thẻ tỷ lệ thấp và ưu tiên thẻ mà khoản chi này được tính
+                                vào mốc, giúp tiến gần bậc kế tiếp.
+                            </p>
+                            <p class="muted" style="margin:0" x-show="result.my_cards.length === 0" x-cloak>
+                                Bạn chưa có thẻ nào đang dùng.
+                            </p>
 
-                                <p class="text-xs text-gray-400 mt-2" x-show="row.assumption" x-text="row.assumption"></p>
-                                <p class="text-xs text-amber-700 mt-1"
-                                   x-show="row.qualification_notice"
-                                   x-text="row.qualification_notice"></p>
-                            </li>
-                        </template>
-                    </ul>
-                </section>
-            </div>
-        </template>
+                            <div class="panel cs-list" x-show="result.my_cards.length" data-testid="compare-my-cards">
+                                <template x-for="(row, index) in result.my_cards" :key="row.card_id">
+                                    <details class="cs-li" :open="false">
+                                        <summary>
+                                            <span class="chip-color" :style="'background:' + colorOfCard(row.card_id)"></span>
+                                            <span style="flex:1;min-width:0">
+                                                <span class="t">
+                                                    <span x-text="row.card_name"></span>
+                                                    <template x-if="index === 0 && row.eligible && Number(row.cashback) > 0">
+                                                        <span class="pill pill-good" style="margin-left:4px">tốt nhất</span>
+                                                    </template>
+                                                    <template x-if="row.needs_spend">
+                                                        <span class="pill pill-blue" style="margin-left:4px">giúp đạt mốc chi tiêu</span>
+                                                    </template>
+                                                </span>
+                                                <span class="d" x-text="[row.bank_name, row.tier_label].filter(Boolean).join(' · ')"></span>
+                                                <span class="d warn" x-show="! row.eligible" x-text="ccReasonLabel(row.reason)"></span>
+                                                <span class="d warn" x-show="row.min_spend_notice" x-text="row.min_spend_notice"></span>
+                                                <span class="d warn" x-show="row.eligible && row.caps_applied.length"
+                                                      x-text="'Đã chạm giới hạn: ' + ccCapsLabel(row.caps_applied)"></span>
+                                            </span>
+                                            <span class="e">
+                                                <span :class="Number(row.cashback) > 0 ? '' : 'zero'" x-text="(Number(row.cashback) > 0 ? '+' : '') + ccMoneyVnd(row.cashback)"></span>
+                                                <small x-show="Number(row.cashback) > 0" x-text="ccNumber(row.rate) + '% trên chi tiêu'"></small>
+                                                <span class="pill pill-warn" x-show="! row.eligible">Không nên</span>
+                                            </span>
+                                        </summary>
+                                        <div class="cs-li-body">
+                                            {{-- "Nên chi tối đa" + cảnh báo vượt mức. --}}
+                                            <div class="cs-max"
+                                                 x-show="row.eligible && row.max_spend && row.max_spend.amount"
+                                                 x-cloak>
+                                                <p class="k">Nên chi tối đa</p>
+                                                <p class="v" x-text="ccMoneyVnd(row.max_spend.amount)"></p>
+                                                <p class="s" x-show="row.cashback_percent"
+                                                   x-text="'để nhận ' + ccNumber(row.cashback_percent) + '% hoàn tiền cho khoản này'"></p>
+                                                <template x-if="row.max_spend && Number(row.max_spend.over_limit) > 0">
+                                                    <p class="w" x-text="'Cảnh báo: ' + ccMoneyVnd(row.max_spend.over_limit) + ' vượt mức sẽ không được hoàn.'"></p>
+                                                </template>
+                                            </div>
+                                            <p class="d warn"
+                                               x-show="row.eligible && row.max_spend && row.max_spend.reason === 'quota_exhausted'"
+                                               x-cloak
+                                               x-text="row.max_spend.message"></p>
+                                            <p class="d"
+                                               x-show="row.eligible && row.max_spend && row.max_spend.amount === null && row.max_spend.reason !== 'quota_exhausted' && row.max_spend.message"
+                                               x-cloak
+                                               x-text="row.max_spend.message"></p>
+                                            <p class="d info"
+                                               x-show="row.spend_goal && row.spend_goal.status === 'short'"
+                                               x-cloak
+                                               x-text="row.spend_goal.message"></p>
+                                            <p class="d"
+                                               x-show="row.spend_goal && row.spend_goal.status === 'not_counted'"
+                                               x-cloak
+                                               x-text="row.spend_goal.message"></p>
 
+                                            @include('credit-card.partials.compare-tiers')
+                                        </div>
+                                    </details>
+                                </template>
+                            </div>
+                            <p class="muted" style="margin:0;font-size:12px">Cashback là ước tính theo chính sách đã cài; ngân hàng ghi nhận theo MCC thực tế của giao dịch.</p>
+                        </div>
+
+                        {{-- --- Thẻ trên thị trường (template hệ thống — nguồn quản trị) --- --}}
+                        <div x-show="src === 'market'" x-cloak class="cs-res">
+                            <p class="muted" style="margin:0;font-size:12px">
+                                Tiền hoàn tính độc lập cho từng bậc theo khoản chi bạn nhập; chỉ hiển thị bậc có tỷ lệ
+                                từ 2% trở lên. Hạn mức hiển thị là giới hạn theo chính sách của thẻ — không phải quota
+                                còn lại của bạn. Bậc chưa đạt được ghi rõ là tiềm năng.
+                            </p>
+
+                            <div class="panel empty" x-show="result.market_cards.length === 0" x-cloak>
+                                Không có thẻ nào trong danh mục mẫu hoàn tiền cho nhu cầu này.
+                            </div>
+
+                            <div class="panel cs-list" x-show="result.market_cards.length" data-testid="compare-market-cards">
+                                <template x-for="(row, index) in result.market_cards" :key="row.template_id">
+                                    <details class="cs-li">
+                                        <summary>
+                                            <span class="chip-color" :style="'background:' + colorOfTemplate(row.template_id)"></span>
+                                            <span style="flex:1;min-width:0">
+                                                <span class="t">
+                                                    <span x-text="row.name"></span>
+                                                    <template x-if="index === 0">
+                                                        <span class="pill pill-good" style="margin-left:4px">tỷ lệ cao nhất</span>
+                                                    </template>
+                                                </span>
+                                                <span class="d" x-show="row.tier_label">
+                                                    <span x-text="row.tier_label"></span>
+                                                    <span x-show="row.applies" style="color:var(--ok);font-weight:600"> · bậc đang áp dụng</span>
+                                                </span>
+                                            </span>
+                                            <span class="e">
+                                                <span x-text="'+' + ccMoneyVnd(row.cashback)"></span>
+                                                <small x-text="ccNumber(row.rate) + '% trên chi tiêu'"></small>
+                                            </span>
+                                        </summary>
+                                        <div class="cs-li-body">
+                                            @include('credit-card.partials.compare-tiers')
+                                            <p class="d" x-show="row.assumption" x-text="row.assumption"></p>
+                                            <p class="d warn" x-show="row.qualification_notice" x-text="row.qualification_notice"></p>
+                                        </div>
+                                    </details>
+                                </template>
+                                <div class="cs-foot-note" x-show="result.market_cards.length">
+                                    So với thẻ tốt nhất bạn đang có:
+                                    <b style="color:var(--ink)" x-text="marketGapLabel()"></b>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </section>
         </div>{{-- /tab need --}}
 
-        <div x-show="tab === 'optimize'" x-cloak class="space-y-4 sm:space-y-5">
+        {{-- ================= CHẾ ĐỘ 2 — TỐI ƯU THẺ ================= --}}
+        <div x-show="tab === 'optimize'" x-cloak class="cs-split">
 
-            {{-- ===== Tab 2 — Form chi tiêu theo danh mục ===== --}}
-            <form class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4"
-                  @submit.prevent="optimizeRun()">
-                <div>
-                    <h4 class="font-semibold text-gray-800 text-sm">Chi tiêu dự kiến theo danh mục</h4>
-                    <p class="text-xs text-gray-500 mt-1">
-                        Nhập số tiền bạn định chi cho từng danh mục trong một tháng. Hệ thống phân bổ
-                        các danh mục vào bộ thẻ để hoàn tiền tốt nhất theo tiêu chí bạn chọn (có thể
-                        tách một danh mục cho nhiều thẻ).
-                    </p>
+            <form class="panel cs-plan" @submit.prevent="optimizeRun()" aria-label="Chi tiêu dự kiến">
+
+                {{-- Bộ chi tiêu đã lưu (lưu theo tài khoản, dùng chung với Báo cáo). --}}
+                <div class="cs-load" data-testid="spending-load-panel">
+                    <label for="opt-profile" class="cs-lbl" style="margin:0">Dùng bộ chi tiêu đã lưu</label>
+                    <div style="display:flex;gap:8px">
+                        <select id="opt-profile" x-model="load.profileId" data-testid="spending-profile-select"
+                                @change="if (load.profileId) loadProfile()"
+                                class="f-select" style="flex:1;min-width:0;height:44px">
+                            <option value="">Tự nhập</option>
+                            <template x-for="p in profiles" :key="p.id">
+                                <option :value="String(p.id)" x-text="p.name + ' · ' + ccMoneyVnd(p.total)"></option>
+                            </template>
+                        </select>
+                        <button type="button" @click="loadProfile()" :disabled="! load.profileId" class="btn" style="height:44px">Tải</button>
+                        <button type="button" @click="deleteProfile()" x-show="load.profileId" x-cloak title="Xoá bộ đã chọn"
+                                class="btn btn-danger" style="height:44px">Xoá</button>
+                    </div>
+                    <p class="muted" style="margin:0;font-size:12px" x-show="! profiles.length">Chưa có bộ nào — lưu từ trang Báo cáo hoặc bằng nút “Lưu” bên dưới.</p>
+
+                    <details class="cs-more">
+                        <summary>Tải từ báo cáo theo danh mục</summary>
+                        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+                            <label for="opt-report" class="sr-only">Báo cáo</label>
+                            <select id="opt-report" x-model="load.reportId" @change="load.period = 'current'" data-testid="spending-report-select"
+                                    class="f-select" style="flex:1 1 160px;min-width:0">
+                                <option value="">— Chọn báo cáo —</option>
+                                <template x-for="r in reports" :key="r.id">
+                                    <option :value="String(r.id)" x-text="r.name"></option>
+                                </template>
+                            </select>
+                            <select x-model="load.period" x-show="load.reportId" x-cloak aria-label="Kỳ sao kê"
+                                    class="f-select" style="flex:1 1 160px;min-width:0">
+                                <template x-for="o in selectedReportPeriods()" :key="o.key">
+                                    <option :value="o.key" x-text="o.label"></option>
+                                </template>
+                            </select>
+                            <button type="button" @click="loadReport()" :disabled="! load.reportId || loadBusy" class="btn">
+                                Tải từ báo cáo
+                            </button>
+                        </div>
+                        <p class="muted" style="margin:6px 0 0;font-size:12px" x-show="! reports.length">
+                            Chưa có báo cáo kiểu “Chi tiêu theo danh mục” —
+                            <a href="{{ route('credit-cards.reports.create') }}" class="link">tạo báo cáo</a>.
+                        </p>
+                    </details>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div class="space-y-1.5">
-                        <label class="block text-sm font-semibold text-gray-700">Phạm vi thẻ</label>
-                        <div class="space-y-1.5">
+                <div class="cs-plan-head">
+                    <label for="opt-filter" style="font-size:13px;font-weight:600">Số tiền dự kiến theo danh mục (tháng)</label>
+                    <input id="opt-filter" type="text" x-model="budget.filter" placeholder="Lọc danh mục…" class="cs-filter">
+                </div>
+                <p class="muted" style="margin:-4px 0 0;font-size:12px" x-text="coveredText()"></p>
+
+                <ul class="cs-rows">
+                    @foreach ($categories as $category)
+                        <li class="row"
+                            x-show="! budget.filter || String(@js($category['label'])).toLowerCase().includes(budget.filter.toLowerCase())">
+                            <span class="nm">
+                                <span>{!! $category['label'] !!}</span>
+                                <small x-text="'Danh mục ' + @js($category['sublabel'])"></small>
+                            </span>
+                            <span class="money-in">
+                                {{-- `expr` là thuộc tính Blade component ⇒ chỉ `{{ }}` mới được biên
+                                     dịch; id danh mục là số nguyên nên nội suy trực tiếp là an toàn. --}}
+                                <x-credit-card.money-input
+                                    expr="budget.amounts[{{ $category['id'] }}]"
+                                    example="2000000"
+                                    class="w-full" />
+                            </span>
+                        </li>
+                    @endforeach
+                </ul>
+
+                <div class="cs-total"><span class="muted">Tổng chi dự kiến</span><b class="num" x-text="ccMoneyVnd(planTotal())"></b></div>
+
+                {{-- Lưu bộ chi tiêu theo tài khoản. --}}
+                <div class="cs-save">
+                    <label for="opt-save-name" class="cs-lbl" style="margin:0">Tên bộ chi tiêu</label>
+                    <input id="opt-save-name" type="text" maxlength="150" x-model="save.name" placeholder="Ví dụ: Chi tiêu tháng 10/2026" class="cs-filter" style="width:100%">
+                    <div style="display:flex;flex-wrap:wrap;gap:8px">
+                        <button type="button" @click="saveProfile(false)" x-show="currentProfileId" x-cloak :disabled="loadBusy" class="btn">
+                            Lưu đè bộ đang dùng
+                        </button>
+                        <button type="button" @click="saveProfile(true)" :disabled="loadBusy" class="btn btn-soft">
+                            Lưu thành bộ mới
+                        </button>
+                    </div>
+                    <p style="margin:0;font-size:12px" x-show="loadMessage" x-cloak
+                       :style="loadError ? 'color:var(--danger)' : 'color:var(--accent-ink)'" x-text="loadMessage"></p>
+                </div>
+
+                {{-- Tuỳ chọn tối ưu (đầy đủ chức năng của engine). --}}
+                <details class="cs-more" data-testid="optimize-options">
+                    <summary>Tuỳ chọn tối ưu · phạm vi, tiêu chí, số thẻ</summary>
+                    <div class="cs-opts">
+                        <div>
+                            <span class="cs-lbl">Phạm vi thẻ</span>
                             <template x-for="(label, key) in scopes" :key="key">
-                                <label class="flex items-start gap-2 text-sm text-gray-600 cursor-pointer">
-                                    <input type="radio" name="optimize-scope" :value="key"
-                                           x-model="budget.scope"
-                                           class="mt-0.5 text-emerald-600 focus:ring-emerald-500 border-gray-300">
+                                <label class="cs-radio">
+                                    <input type="radio" name="optimize-scope" :value="key" x-model="budget.scope">
                                     <span>
-                                        <span class="font-medium text-gray-700" x-text="label.split(':')[0]"></span>
+                                        <b x-text="label.split(':')[0]"></b>
                                         <template x-if="label.includes(':')">
-                                            <span class="text-gray-500" x-text="': ' + label.split(':').slice(1).join(':')"></span>
+                                            <span class="muted" x-text="': ' + label.split(':').slice(1).join(':')"></span>
                                         </template>
                                     </span>
                                 </label>
                             </template>
                         </div>
-                    </div>
-
-                    <div class="space-y-1.5">
-                        <label for="opt-criterion" class="block text-sm font-semibold text-gray-700">Tiêu chí tối ưu</label>
-                        <select id="opt-criterion" x-model="budget.criterion"
-                                class="w-full h-12 rounded-xl border-gray-300 text-sm px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                            <template x-for="(label, key) in criteria" :key="key">
-                                <option :value="key" x-text="label"></option>
-                            </template>
-                        </select>
-                        <p class="text-xs text-gray-400" x-text="criteria[budget.criterion] ?? ''"></p>
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div class="space-y-1.5">
-                        <label for="opt-max-copies" class="block text-sm font-semibold text-gray-700">
-                            Số thẻ tối đa cho mỗi loại thẻ
+                        <label for="opt-criterion" class="cs-lbl" style="margin:0">Tiêu chí tối ưu
+                            <select id="opt-criterion" x-model="budget.criterion" class="f-select" style="height:44px;margin-top:6px">
+                                <template x-for="(label, key) in criteria" :key="key">
+                                    <option :value="key" x-text="label"></option>
+                                </template>
+                            </select>
                         </label>
-                        <input id="opt-max-copies" type="number" min="1" max="{{ \App\Services\CreditCard\Optimizer\PortfolioOptimizerService::MAX_COPIES_LIMIT }}"
-                               x-model.number="budget.max_copies"
-                               class="w-full h-12 rounded-xl border-gray-300 text-sm px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                        <p class="text-xs text-gray-400">
-                            Cho phép dùng tối đa bao nhiêu thẻ cùng một sản phẩm trong cùng phương án
-                            (1 = mỗi loại thẻ dùng một lần). Hệ thống chỉ dùng thêm bản khi thật sự tăng hoàn tiền.
-                        </p>
-                    </div>
-
-                    <div class="space-y-1.5">
-                        <label for="opt-max-desired-cards" class="block text-sm font-semibold text-gray-700">
-                            Số thẻ tối đa mong muốn
+                        <label for="opt-max-copies" class="cs-lbl" style="margin:0">Số thẻ tối đa cho mỗi loại thẻ
+                            <input id="opt-max-copies" type="number" min="1" max="{{ \App\Services\CreditCard\Optimizer\PortfolioOptimizerService::MAX_COPIES_LIMIT }}"
+                                   x-model.number="budget.max_copies" class="cs-filter" style="width:100%;margin-top:6px">
+                            <span class="muted" style="display:block;font-weight:400;font-size:12px;margin-top:4px">
+                                Cho phép dùng tối đa bao nhiêu thẻ cùng một sản phẩm trong cùng phương án
+                                (1 = mỗi loại thẻ dùng một lần). Hệ thống chỉ dùng thêm bản khi thật sự tăng hoàn tiền.
+                            </span>
                         </label>
-                        <input id="opt-max-desired-cards" type="number" min="1"
-                               max="{{ \App\Services\CreditCard\Optimizer\PortfolioOptimizerService::MAX_DESIRED_CARDS_LIMIT }}"
-                               x-model.number="budget.max_desired_cards"
-                               title="Giới hạn tổng số thẻ khác nhau được sử dụng trong một phương án tối ưu. Không phải số thẻ được hiển thị."
-                               class="w-full h-12 rounded-xl border-gray-300 text-sm px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                        <p class="text-xs text-gray-400"
-                           title="Giới hạn tổng số thẻ khác nhau được sử dụng trong một phương án tối ưu. Không phải số thẻ được hiển thị.">
-                            Tổng số thẻ KHÁC NHAU tối đa được dùng trong một phương án (ví dụ 3, 5, 8, 10).
-                            Độc lập với “số thẻ tối đa cho mỗi loại thẻ”. Giới hạn này được áp ngay trong
-                            quá trình tối ưu, không phải cắt bớt sau khi tính.
-                        </p>
+                        <label for="opt-max-desired-cards" class="cs-lbl" style="margin:0">Số thẻ tối đa mong muốn
+                            <input id="opt-max-desired-cards" type="number" min="1"
+                                   max="{{ \App\Services\CreditCard\Optimizer\PortfolioOptimizerService::MAX_DESIRED_CARDS_LIMIT }}"
+                                   x-model.number="budget.max_desired_cards"
+                                   title="Giới hạn tổng số thẻ khác nhau được sử dụng trong một phương án tối ưu. Không phải số thẻ được hiển thị."
+                                   class="cs-filter" style="width:100%;margin-top:6px">
+                            <span class="muted" style="display:block;font-weight:400;font-size:12px;margin-top:4px"
+                                  title="Giới hạn tổng số thẻ khác nhau được sử dụng trong một phương án tối ưu. Không phải số thẻ được hiển thị.">
+                                Tổng số thẻ KHÁC NHAU tối đa được dùng trong một phương án (ví dụ 3, 5, 8, 10).
+                                Độc lập với “số thẻ tối đa cho mỗi loại thẻ”. Giới hạn này được áp ngay trong
+                                quá trình tối ưu, không phải cắt bớt sau khi tính.
+                            </span>
+                        </label>
                     </div>
-                </div>
+                </details>
 
-                {{-- Tải chi tiêu theo danh mục (bộ đã lưu / báo cáo) để khỏi nhập tay; sửa xong lưu lại. --}}
-                <div class="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3 sm:p-4 space-y-3" data-testid="spending-load-panel">
-                    <div>
-                        <p class="text-sm font-semibold text-gray-800">Tải chi tiêu theo danh mục</p>
-                        <p class="text-xs text-gray-500 mt-0.5">Chọn bộ đã lưu hoặc lấy thẳng từ báo cáo “Chi tiêu theo danh mục”, số sẽ điền vào các ô bên dưới để sửa tiếp.</p>
-                    </div>
-
-                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                        <div class="space-y-1.5">
-                            <label for="opt-profile" class="block text-xs font-semibold text-gray-600">Bộ chi tiêu đã lưu</label>
-                            <div class="flex gap-2">
-                                <select id="opt-profile" x-model="load.profileId" data-testid="spending-profile-select"
-                                        class="min-w-0 flex-1 h-10 rounded-lg border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                                    <option value="">— Chọn bộ đã lưu —</option>
-                                    <template x-for="p in profiles" :key="p.id">
-                                        <option :value="String(p.id)" x-text="p.name + ' · ' + ccMoneyVnd(p.total)"></option>
-                                    </template>
-                                </select>
-                                <button type="button" @click="loadProfile()" :disabled="! load.profileId"
-                                        class="h-10 shrink-0 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-                                    Tải
-                                </button>
-                                <button type="button" @click="deleteProfile()" x-show="load.profileId" x-cloak title="Xoá bộ đã chọn"
-                                        class="h-10 shrink-0 rounded-lg border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-600 hover:bg-rose-50">
-                                    Xoá
-                                </button>
-                            </div>
-                            <p class="text-xs text-gray-400" x-show="! profiles.length">Chưa có bộ nào — lưu từ trang báo cáo hoặc bằng nút “Lưu” bên dưới.</p>
-                        </div>
-
-                        <div class="space-y-1.5">
-                            <label for="opt-report" class="block text-xs font-semibold text-gray-600">Từ báo cáo theo danh mục</label>
-                            <div class="flex flex-wrap gap-2">
-                                <select id="opt-report" x-model="load.reportId" @change="load.period = 'current'" data-testid="spending-report-select"
-                                        class="min-w-0 flex-1 basis-40 h-10 rounded-lg border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                                    <option value="">— Chọn báo cáo —</option>
-                                    <template x-for="r in reports" :key="r.id">
-                                        <option :value="String(r.id)" x-text="r.name"></option>
-                                    </template>
-                                </select>
-                                <select x-model="load.period" x-show="load.reportId" x-cloak aria-label="Kỳ sao kê"
-                                        class="min-w-0 basis-40 h-10 rounded-lg border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                                    <template x-for="o in selectedReportPeriods()" :key="o.key">
-                                        <option :value="o.key" x-text="o.label"></option>
-                                    </template>
-                                </select>
-                                <button type="button" @click="loadReport()" :disabled="! load.reportId || loadBusy"
-                                        class="h-10 shrink-0 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-                                    Tải từ báo cáo
-                                </button>
-                            </div>
-                            <p class="text-xs text-gray-400" x-show="! reports.length">
-                                Chưa có báo cáo kiểu “Chi tiêu theo danh mục” —
-                                <a href="{{ route('credit-cards.reports.create') }}" class="underline">tạo báo cáo</a>.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div class="flex flex-wrap items-end gap-2 border-t border-emerald-100 pt-3">
-                        <div class="min-w-0 flex-1 basis-56">
-                            <label for="opt-save-name" class="block text-xs font-semibold text-gray-600">Tên bộ chi tiêu</label>
-                            <input id="opt-save-name" type="text" maxlength="150" x-model="save.name" placeholder="Ví dụ: Chi tiêu tháng 10/2026"
-                                   class="mt-1 w-full h-10 rounded-lg border-gray-300 text-sm px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                        </div>
-                        <button type="button" @click="saveProfile(false)" x-show="currentProfileId" x-cloak :disabled="loadBusy"
-                                class="h-10 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-                            Lưu đè bộ đang dùng
-                        </button>
-                        <button type="button" @click="saveProfile(true)" :disabled="loadBusy"
-                                class="h-10 rounded-lg border border-emerald-300 bg-white px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">
-                            Lưu thành bộ mới
-                        </button>
-                    </div>
-
-                    <p class="text-xs" x-show="loadMessage" x-cloak
-                       :class="loadError ? 'text-rose-600' : 'text-emerald-700'" x-text="loadMessage"></p>
-                </div>
-
-                <div>
-                    <div class="flex items-center justify-between gap-3">
-                        <label for="opt-filter" class="block text-sm font-semibold text-gray-700">Số tiền theo danh mục</label>
-                        <input id="opt-filter" type="text" x-model="budget.filter"
-                               placeholder="Lọc danh mục…"
-                               class="w-48 h-9 rounded-lg border-gray-300 text-sm px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                    </div>
-                    <p class="text-xs text-gray-400 mt-1" x-text="coveredText()"></p>
-                </div>
-
-                <ul class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    @foreach ($categories as $category)
-                        <li class="rounded-xl border border-gray-100 p-3 flex items-center justify-between gap-3"
-                            x-show="! budget.filter || String(@js($category['label'])).toLowerCase().includes(budget.filter.toLowerCase())">
-                            <div class="min-w-0">
-                                <p class="font-medium text-gray-700 text-sm truncate">{!! $category['label'] !!}</p>
-                                <p class="text-xs text-gray-400" x-text="'Danh mục ' + @js($category['sublabel'])"></p>
-                            </div>
-                            <div class="w-40 shrink-0">
-                                {{-- LƯU Ý: `expr` là thuộc tính của Blade component ⇒ chỉ `{{ }}` mới được
-                                     biên dịch; `@js(...)` KHÔNG chạy trong attribute component và sẽ để lại
-                                     biểu thức Alpine sai (`budget.amounts[@js(...)]`). Vì id danh mục là số
-                                     nguyên nên nội suy trực tiếp là an toàn. --}}
-                                <x-credit-card.money-input
-                                    expr="budget.amounts[{{ $category['id'] }}]"
-                                    example="2000000"
-                                    class="w-full h-10 rounded-lg border-gray-300 text-sm px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
-                            </div>
-                        </li>
-                    @endforeach
-                </ul>
-
-                <div class="flex items-center gap-3">
-                    <button type="submit"
-                            :disabled="optimizeLoading"
-                            class="inline-flex items-center gap-2 px-4 h-11 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-sm hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                    <button type="submit" class="btn btn-primary" style="height:44px" :disabled="optimizeLoading">
                         <span x-show="! optimizeLoading">Tối ưu bộ thẻ</span>
                         <span x-show="optimizeLoading" x-cloak>Đang tối ưu…</span>
                     </button>
-                    <p class="text-xs text-gray-500">Chỉ mô phỏng — không mở thẻ, không ghi dữ liệu.</p>
+                    <span class="muted" style="font-size:12px">Chỉ mô phỏng — không mở thẻ, không ghi dữ liệu.</span>
                 </div>
 
-                <p class="text-sm text-red-600" x-show="optimizeError" x-cloak x-text="optimizeError"></p>
-                <p class="text-xs text-red-600" x-show="optimizeFieldErrors.amounts" x-cloak x-text="optimizeFieldErrors.amounts"></p>
+                <p class="cs-err" x-show="optimizeError" x-cloak x-text="optimizeError"></p>
+                <p class="cs-err" x-show="optimizeFieldErrors.amounts" x-cloak x-text="optimizeFieldErrors.amounts"></p>
             </form>
 
-            {{-- ===== Tab 2 — Chưa có kết quả ===== --}}
-            <div x-show="! optimizeResult && ! optimizeLoading" x-cloak
-                 class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                <p class="text-sm text-gray-500">Nhập chi tiêu theo danh mục rồi bấm “Tối ưu bộ thẻ”.</p>
-            </div>
+            <section class="cs-res" aria-label="Phương án tối ưu">
+                <div x-show="! optimizeResult && ! optimizeLoading" x-cloak class="panel empty" style="border-style:dashed">
+                    Nhập chi tiêu theo danh mục rồi bấm “Tối ưu bộ thẻ”.
+                </div>
+                <div x-show="optimizeLoading" x-cloak class="panel empty">Đang tối ưu…</div>
 
-            {{-- ===== Tab 2 — Kết quả tối ưu ===== --}}
             <template x-if="optimizeResult">
-                <div class="space-y-4">
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                        <p class="text-sm text-gray-600">
+                <div class="cs-res">
+                    {{-- Tổng quan phương án đề xuất (bản thiết kế: khung tóm tắt). --}}
+                    <div class="cs-sum" x-show="optimizeResult.plans.length" data-testid="optimize-summary">
+                        <div>
+                            <small>Cashback tối đa với phương án đề xuất</small>
+                            <div class="big" x-text="ccMoneyVnd(proposed().total_cashback)"></div>
+                            <small x-text="'Tỷ lệ hoàn ' + ccNumber(proposed().total_rate) + '% · ' + (proposed().cards_count ?? 0) + ' thẻ'"></small>
+                        </div>
+                        <div style="text-align:right">
+                            <small>Chi tiêu chưa phân bổ</small>
+                            <div style="font-size:18px;font-weight:700"
+                                 x-text="Number(proposed().unallocated_total) > 0 ? ccMoneyVnd(proposed().unallocated_total) : '0 đ'"></div>
+                        </div>
+                    </div>
+
+                    <div class="panel" style="padding:14px 16px">
+                        <p style="margin:0;font-size:13px;color:var(--muted)">
                             Tổng chi
-                            <span class="font-semibold text-gray-800" x-text="ccMoneyVnd(optimizeResult.total_input_number)"></span>
+                            <b style="color:var(--ink)" x-text="ccMoneyVnd(optimizeResult.total_input_number)"></b>
                             · tiêu chí
-                            <span class="font-semibold text-gray-800" x-text="optimizeResult.criterion_label"></span>.
+                            <b style="color:var(--ink)" x-text="optimizeResult.criterion_label"></b>.
                         </p>
-                        <p class="text-xs text-gray-500 mt-1"
-                           x-show="optimizeResult.plan_count === 0">
+                        <p class="muted" style="margin:4px 0 0;font-size:12px" x-show="optimizeResult.plan_count === 0">
                             Không tìm được phương án nào khả thi với dữ liệu hiện tại.
                         </p>
-                        <p class="text-xs text-gray-500 mt-1"
-                           x-show="optimizeResult.plan_count === 1">
+                        <p class="muted" style="margin:4px 0 0;font-size:12px" x-show="optimizeResult.plan_count === 1">
                             Chỉ tìm được một phương án phân bổ khác biệt với dữ liệu hiện tại.
                         </p>
-                        <p class="text-xs text-gray-500 mt-1"
-                           x-show="optimizeResult.plan_count > 1"
+                        <p class="muted" style="margin:4px 0 0;font-size:12px" x-show="optimizeResult.plan_count > 1"
                            x-text="optimizeResult.plans.length + ' / ' + optimizeResult.max_plans + ' phương án khác nhau được hiển thị.'"></p>
-                        <p class="text-xs text-gray-400 mt-1">
+                        <p class="muted" style="margin:4px 0 0;font-size:12px;color:var(--muted-2)">
                             Các phương án được coi là trùng (gộp lại) khi phân bổ danh mục↔thẻ giống hệt nhau, kể cả tỷ lệ chia tiền.
                         </p>
-                        <p class="text-xs text-gray-500 mt-1"
-                           x-show="optimizeResult.max_desired_cards">
+                        <p class="muted" style="margin:4px 0 0;font-size:12px" x-show="optimizeResult.max_desired_cards">
                             Giới hạn số thẻ mong muốn:
-                            <span class="font-semibold text-gray-700" x-text="optimizeResult.max_desired_cards + ' thẻ/phương án'"></span>.
+                            <b x-text="optimizeResult.max_desired_cards + ' thẻ/phương án'"></b>.
                         </p>
-                        <p class="text-xs text-gray-500 mt-1"
-                           x-show="optimizeResult.computation_time_label">
+                        <p class="muted" style="margin:4px 0 0;font-size:12px" x-show="optimizeResult.computation_time_label">
                             Thời gian tính toán (máy chủ):
-                            <span class="font-semibold text-gray-700" x-text="optimizeResult.computation_time_label"></span>.
+                            <b x-text="optimizeResult.computation_time_label"></b>.
                         </p>
-                        <p class="text-xs text-amber-700 mt-1"
-                           x-show="optimizeResult.timed_out">
+                        <p style="margin:4px 0 0;font-size:12px;color:var(--warn)" x-show="optimizeResult.timed_out">
                             Thuật toán đã chạm ngân sách thời gian cho phép nên dừng an toàn. Kết quả bên dưới là
                             phương án tốt nhất đã được tính và kiểm chứng đầy đủ (không có phân bổ dở dang).
                         </p>
                     </div>
 
-                    {{-- ===== Tab 2 — Tóm tắt nhu cầu chi tiêu tháng ===== --}}
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5"
-                         x-show="optimizeResult.categories.length">
-                        <p class="text-sm font-semibold text-gray-800">Tóm tắt nhu cầu chi tiêu tháng</p>
-                        <dl class="mt-2 divide-y divide-gray-100">
+                    {{-- Tóm tắt nhu cầu chi tiêu tháng --}}
+                    <details class="panel cs-more" style="padding:14px 16px" x-show="optimizeResult.categories.length">
+                        <summary>Tóm tắt nhu cầu chi tiêu tháng · <span x-text="optimizeResult.categories.length + ' danh mục có chi tiêu.'"></span></summary>
+                        <dl style="margin:8px 0 0">
                             <template x-for="cat in optimizeResult.categories" :key="cat.id">
-                                <div class="flex items-center justify-between gap-3 py-1.5">
-                                    <dt class="text-sm text-gray-600 truncate" x-text="cat.name"></dt>
-                                    <dd class="text-sm font-medium text-gray-800 tabular-nums shrink-0" x-text="ccMoneyVnd(cat.amount)"></dd>
+                                <div class="cs-kv">
+                                    <dt x-text="cat.name"></dt>
+                                    <dd class="num" x-text="ccMoneyVnd(cat.amount)"></dd>
                                 </div>
                             </template>
                         </dl>
-                        <div class="mt-2 flex items-center justify-between gap-3 border-t border-gray-100 pt-2">
-                            <span class="text-sm font-semibold text-gray-700">Tổng chi tiêu dự kiến</span>
-                            <span class="text-sm font-bold text-gray-900 tabular-nums shrink-0"
-                                  x-text="ccMoneyVnd(optimizeResult.total_input_number)"></span>
+                        <div class="cs-kv" style="border-top:1px solid var(--line-2);margin-top:4px;padding-top:6px;font-weight:600">
+                            <span>Tổng chi tiêu dự kiến</span>
+                            <span class="num" x-text="ccMoneyVnd(optimizeResult.total_input_number)"></span>
                         </div>
-                        <p class="text-xs text-gray-400 mt-1"
-                           x-text="optimizeResult.categories.length + ' danh mục có chi tiêu.'"></p>
-                    </div>
+                    </details>
 
                     <template x-for="plan in optimizeResult.plans" :key="plan.rank">
-                        <section class="bg-white rounded-2xl shadow-sm border p-5 space-y-3"
+                        <section class="panel cs-plancard p-5 space-y-3"
                                  :class="plan.rank === 1 ? 'border-emerald-300 bg-emerald-50/40' : 'border-gray-100'">
                             <div class="flex items-start justify-between gap-3">
                                 <div>
@@ -923,7 +909,7 @@
                     </template>
 
                     {{-- ===== Tab 2 — Tổng kết và đánh giá phương án ===== --}}
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4"
+                    <div class="panel p-5 space-y-4"
                          x-show="optimizeResult.plans.length">
                         <p class="text-sm font-semibold text-gray-800">Tổng kết và đánh giá phương án</p>
 
@@ -1010,7 +996,7 @@
                         </div>
                     </div>
 
-                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-1"
+                    <div class="panel p-5 space-y-1"
                          x-show="optimizeResult.notes.length">
                         <p class="text-sm font-semibold text-gray-800">Lưu ý</p>
                         <template x-for="(note, i) in optimizeResult.notes" :key="i">
@@ -1019,7 +1005,7 @@
                     </div>
                 </div>
             </template>
-
+            </section>
         </div>{{-- /tab optimize --}}
 
     </div>
@@ -1118,16 +1104,108 @@
                     loadBusy: false,
                     loadMessage: '',
                     loadError: false,
+                    /** Nguồn danh sách kết quả "Gợi ý thẻ": `mine` | `market`. */
+                    src: 'mine',
+                    runTimer: null,
+                    cardColors: config.cardColors ?? {},
+                    palette: config.palette ?? ['#667085'],
 
                     init() {
-                        if (config.initialTab === 'optimize') {
+                        if (config.initialTab === 'optimize' || window.location.hash === '#toi-uu') {
                             this.tab = 'optimize';
                         }
+
+                        if (config.initialCategoryId) {
+                            this.need.category_id = String(config.initialCategoryId);
+                        }
+
+                        // Bản thiết kế: kết quả tự tính lại khi đổi danh mục / số tiền.
+                        this.$watch('need.amount', () => this.autoRun());
+                        this.$watch('need.category_id', () => this.autoRun());
+
+                        window.addEventListener('hashchange', () => {
+                            this.tab = window.location.hash === '#toi-uu' ? 'optimize' : 'need';
+                        });
 
                         if (config.initialProfileId && this.profiles.some((p) => p.id === config.initialProfileId)) {
                             this.load.profileId = String(config.initialProfileId);
                             this.loadProfile();
                         }
+                    },
+
+                    /** Đổi chế độ + giữ `#toi-uu` trên URL (link từ Báo cáo mở thẳng tab Tối ưu). */
+                    setTab(next) {
+                        this.tab = next;
+                        history.replaceState(null, '', next === 'optimize' ? '#toi-uu' : window.location.pathname + window.location.search);
+                    },
+
+                    pickCategory(id) {
+                        this.need.category_id = String(id);
+                    },
+
+                    /** Gọi lại gợi ý sau khoảng lặng khi đủ số tiền + danh mục. */
+                    autoRun() {
+                        clearTimeout(this.runTimer);
+
+                        if (! (Number(this.need.amount) > 0) || this.need.category_id === '' || this.need.category_id === null) {
+                            return;
+                        }
+
+                        this.runTimer = setTimeout(() => this.run(), 450);
+                    },
+
+                    /** Số tiền dạng gọn (500K, 1,5tr) cho nút chọn nhanh / ô tóm tắt. */
+                    ccShort(value) {
+                        const n = Number(value ?? 0);
+
+                        if (n >= 1e6) return (n / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + 'tr';
+                        if (n >= 1e3) return Math.round(n / 1e3) + 'K';
+
+                        return Math.round(n) + 'đ';
+                    },
+
+                    /** Thẻ của tôi tốt nhất cho khoản chi (server đã xếp hạng). */
+                    bestMine() {
+                        const first = this.result?.my_cards?.[0];
+
+                        return first && first.eligible && Number(first.cashback) > 0 ? first : null;
+                    },
+
+                    /** Ghi chú cho khung "Nên quẹt" — câu chữ đều do server trả. */
+                    notesFor(row) {
+                        const notes = [];
+
+                        if (! row) return notes;
+                        if (row.caps_applied?.length) notes.push(['warn', 'Đã chạm giới hạn: ' + ccCapsLabel(row.caps_applied)]);
+                        if (row.max_spend && Number(row.max_spend.over_limit) > 0) notes.push(['warn', 'Cảnh báo: ' + ccMoneyVnd(row.max_spend.over_limit) + ' vượt mức sẽ không được hoàn.']);
+                        if (row.max_spend?.reason === 'quota_exhausted' && row.max_spend.message) notes.push(['warn', row.max_spend.message]);
+                        if (row.spend_goal?.status === 'short') notes.push(['info', row.spend_goal.message]);
+                        if (row.spend_goal?.status === 'not_counted') notes.push(['info', row.spend_goal.message]);
+                        if (row.needs_spend) notes.push(['good', 'Giúp thẻ đạt mốc chi tiêu của kỳ']);
+
+                        return notes;
+                    },
+
+                    colorOfCard(id) {
+                        return this.cardColors[id] ?? '#667085';
+                    },
+
+                    colorOfTemplate(id) {
+                        return this.palette[Number(id) % this.palette.length] ?? '#667085';
+                    },
+
+                    /** Thẻ thị trường tốt nhất hơn/kém thẻ tốt nhất đang có bao nhiêu. */
+                    marketGapLabel() {
+                        const market = Number(this.result?.market_cards?.[0]?.cashback ?? 0);
+                        const mine = Number(this.bestMine()?.cashback ?? 0);
+                        const gap = market - mine;
+
+                        return gap > 0.5 ? 'nhiều hơn ' + ccMoneyVnd(gap) : 'thẻ của bạn đang tốt hơn hoặc bằng';
+                    },
+
+                    /** Tổng chi dự kiến của bảng nhập Tối ưu. */
+                    planTotal() {
+                        return Object.values(this.budget.amounts).reduce((sum, v) => sum + Number(v ?? 0), 0);
                     },
 
                     selectedReportPeriods() {

@@ -47,10 +47,6 @@ class CreditCardOverviewPageService
      * ngân hàng cùng màu như bản thiết kế. Chỉ là màu trang trí, không phải màu
      * thương hiệu chính thức.
      */
-    private const CARD_COLORS = ['#1D4ED8', '#0F7B4A', '#B4236C', '#C2410C', '#7C3AED', '#0E7490', '#B45309', '#4338CA', '#BE123C', '#15803D'];
-
-    private const NO_BANK_COLOR = '#667085';
-
     public function __construct(
         private readonly StatementPeriodService $periods,
         private readonly CreditCardOverviewService $overview,
@@ -91,8 +87,9 @@ class CreditCardOverviewPageService
             $mode = $this->sort->normalizeMode($sortMode);
             $sorted = $this->sort->sort($mode, $cards, $today);
 
-            // Số ngày nhắc là thiết lập CHUNG của user — đọc MỘT LẦN.
-            $reminderDays = $this->settings->reminderDaysFor($userId);
+            // Số ngày nhắc là thiết lập CHUNG của user — đọc MỘT LẦN. Tắt nhắc
+            // trước hạn ⇒ 0 (vẫn cảnh báo đến hạn/quá hạn), cùng quy tắc trang Sao kê.
+            $reminderDays = $this->settings->effectiveReminderDaysFor($userId);
 
             $periodBounds = $this->periodBounds($sorted, $today);
             $spendingTime = $this->spendingTime($sorted, $cardMetrics, $today);
@@ -557,11 +554,7 @@ class CreditCardOverviewPageService
 
     private function colorFor(UserCard $card): string
     {
-        if ($card->bank_id === null) {
-            return self::NO_BANK_COLOR;
-        }
-
-        return self::CARD_COLORS[(int) $card->bank_id % count(self::CARD_COLORS)];
+        return \App\Support\CreditCard\CardColor::for($card);
     }
 
     /**

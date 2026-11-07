@@ -188,8 +188,8 @@ class DashboardController extends Controller
 
         $affiliateUrl = match (true) {
             $restaurantId === null => null,
-            $accountAffiliateId !== '' => $this->shopeeFoodAffiliateLink->buildAffiliateUrl($restaurantId, $user->affiliateSubId(), $accountAffiliateId),
-            default => $this->shopeeFoodAffiliateLink->buildAffiliateUrl($restaurantId, $user->affiliateSubId()),
+            $accountAffiliateId !== '' => $this->shopeeFoodAffiliateLink->buildAffiliateUrl($restaurantId, app(\App\Services\Affiliate\AffiliateSubId::class)->subIdFor($user, 'shopeefood', $user->affiliateSubId()), $accountAffiliateId),
+            default => $this->shopeeFoodAffiliateLink->buildAffiliateUrl($restaurantId, app(\App\Services\Affiliate\AffiliateSubId::class)->subIdFor($user, 'shopeefood', $user->affiliateSubId())),
         };
 
         if ($affiliateUrl === null) {

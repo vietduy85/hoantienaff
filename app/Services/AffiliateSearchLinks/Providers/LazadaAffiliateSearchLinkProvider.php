@@ -49,7 +49,7 @@ class LazadaAffiliateSearchLinkProvider implements AffiliateSearchLinkProvider
             $payload = $client->request('marketing/getlink', [
                 'inputType'  => 'url',
                 'inputValue' => $searchUrl,
-                'subId1'     => $username ?? '',
+                'subId1'     => app(\App\Services\Affiliate\AffiliateSubId::class)->subIdForUsername($username, 'lazada') ?? '',
             ]);
 
             $data = $payload['result']['data'] ?? $payload['data'] ?? [];

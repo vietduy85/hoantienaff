@@ -58,6 +58,23 @@ class CreditCardReportService
     /** Giá trị kỳ đặc biệt: kỳ sao kê HIỆN TẠI của RIÊNG từng thẻ. */
     public const PERIOD_CURRENT = 'current';
 
+    /**
+     * Khoảng NHIỀU KỲ (theo bản thiết kế Báo cáo: "3 / 6 tháng gần nhất"): mỗi thẻ
+     * lấy N kỳ gần nhất của chính nó, tính từ kỳ đang mở trở về trước.
+     */
+    public const PERIOD_LAST_3 = 'last3';
+
+    public const PERIOD_LAST_6 = 'last6';
+
+    /** @var array<string, int> khoá khoảng ⇒ số kỳ */
+    public const RANGE_PERIODS = [self::PERIOD_LAST_3 => 3, self::PERIOD_LAST_6 => 6];
+
+    /** Số kỳ mà một khoá kỳ bao gồm (1 cho kỳ đơn). */
+    public static function periodCount(string $periodKey): int
+    {
+        return self::RANGE_PERIODS[$periodKey] ?? 1;
+    }
+
     public function __construct(
         private readonly StatementPeriodService $periods,
     ) {}
@@ -228,10 +245,11 @@ class CreditCardReportService
      */
     public function periodOptions(Collection $cards, ?CarbonInterface $today = null): array
     {
-        $options = [[
-            'key' => self::PERIOD_CURRENT,
-            'label' => 'Kỳ hiện tại của từng thẻ',
-        ]];
+        $options = [
+            ['key' => self::PERIOD_CURRENT, 'label' => 'Kỳ hiện tại của từng thẻ'],
+            ['key' => self::PERIOD_LAST_3, 'label' => '3 kỳ gần nhất'],
+            ['key' => self::PERIOD_LAST_6, 'label' => '6 kỳ gần nhất'],
+        ];
 
         $months = [];
 
@@ -299,12 +317,14 @@ class CreditCardReportService
 
         $resolved = [];
 
+        $isRange = isset(self::RANGE_PERIODS[$periodKey]);
+
         foreach ($cards as $card) {
             [$start, $end] = $this->boundariesFor($card, $periodKey, $today);
 
             $periodId = null;
 
-            if ($start !== null && $end !== null) {
+            if ($start !== null && $end !== null && ! $isRange) {
                 $key = $start->toDateString().'|'.$end->toDateString();
                 $periodId = $records[(int) $card->id][$key] ?? null;
             }
@@ -315,7 +335,9 @@ class CreditCardReportService
                 'end' => $end,
                 'period_id' => $periodId,
                 'label' => $start === null ? null : $start->format('d/m/Y').' – '.$end->format('d/m/Y'),
-                'has_record' => $periodId !== null,
+                // Khoảng nhiều kỳ không ứng với MỘT bản ghi kỳ: số liệu lọc theo
+                // ngày giao dịch nên coi như luôn có dữ liệu để đọc.
+                'has_record' => $isRange ? $start !== null : $periodId !== null,
             ];
         }
 
@@ -334,6 +356,17 @@ class CreditCardReportService
             return $this->periods->currentBoundaries($card, $today);
         }
 
+        if (isset(self::RANGE_PERIODS[$periodKey])) {
+            // Mới nhất trước: phần tử đầu là kỳ đang mở, phần tử cuối là kỳ cũ nhất.
+            $list = $this->periods->selectableBoundaries($card, $today, self::RANGE_PERIODS[$periodKey]);
+
+            if ($list === []) {
+                return [null, null];
+            }
+
+            return [end($list)[0], $list[0][1]];
+        }
+
         foreach ($this->periods->selectableBoundaries($card, $today) as [$start, $end]) {
             if ($end->format('Y-m') === $periodKey) {
                 return [$start, $end];
@@ -341,6 +374,47 @@ class CreditCardReportService
         }
 
         return [null, null];
+    }
+
+    /**
+     * "Xu hướng" của báo cáo: tổng chi tiêu + cashback của các KỲ THÁNG gần nhất
+     * (cũ → mới), cùng phép tính với bảng kết quả (theo danh mục thì đã áp loại
+     * trừ). Chỉ đọc. Nhãn `T10` = kỳ có `period_end` tháng 10.
+     *
+     * @param  Collection<int, UserCard>  $cards
+     * @return list<array{key: string, label: string, spend: string, cashback: string}>
+     */
+    public function trend(Report $report, Collection $cards, int $months = 6, ?CarbonInterface $today = null): array
+    {
+        if ($cards->isEmpty()) {
+            return [];
+        }
+
+        $keys = array_values(array_filter(
+            array_column($this->periodOptions($cards, $today), 'key'),
+            fn (string $key): bool => preg_match('/^\d{4}-\d{2}$/', $key) === 1,
+        ));
+
+        $out = [];
+
+        foreach (array_reverse(array_slice($keys, 0, $months)) as $key) {
+            if ($report->type === Report::TYPE_BY_CATEGORY) {
+                $grand = $this->byCategory($cards, $key, $report->excludedCategoryIds(), $today)['grand'];
+                [$spend, $cashback] = [$grand['spend'], $grand['cashback']];
+            } else {
+                $data = $this->byCard($cards, $key, $today);
+                [$spend, $cashback] = [$data['total_spend'], $data['total_cashback']];
+            }
+
+            $out[] = [
+                'key' => $key,
+                'label' => 'T'.(int) substr($key, 5, 2),
+                'spend' => $spend,
+                'cashback' => $cashback,
+            ];
+        }
+
+        return $out;
     }
 
     // =====================================================================

@@ -1,23 +1,21 @@
 {{--
-    Form tạo / sửa báo cáo — dùng chung một view cho cả hai chế độ.
+    Form tạo / sửa báo cáo — bản thiết kế bao-cao.html (khung "Báo cáo đã lưu" bên
+    trái, trình soạn báo cáo bên phải). Dùng chung một view cho cả hai chế độ.
 
     ---------------------------------------------------------------------------
     KHÔNG LIỆT KÊ KỲ Ở ĐÂY
     ---------------------------------------------------------------------------
-    Báo cáo lưu "xem gì", không lưu "kỳ nào". Việc chọn kỳ nằm ở TRANG KẾT QUẢ
-    (dropdown cạnh bảng số), vì cùng một báo cáo người dùng muốn xem nhiều kỳ khác
-    nhau mà không phải sửa lại cấu hình.
+    Báo cáo lưu "xem gì", không lưu "kỳ nào". Khoảng thời gian (kỳ hiện tại, 3 / 6
+    kỳ gần nhất, một kỳ tháng) chọn ở TRANG KẾT QUẢ, để cùng một báo cáo xem được
+    nhiều kỳ mà không phải sửa cấu hình.
 
     ---------------------------------------------------------------------------
-    THẺ Ở ĐÂY LÀ "LỌC", KHÔNG PHẢI "CHỌN KỲ"
+    THẺ Ở ĐÂY LÀ "LỌC"
     ---------------------------------------------------------------------------
-    Checkbox chọn thẻ nào nằm trong báo cáo. Danh sách thẻ do server gửi xuống và
-    đã lọc theo chủ sở hữu; giá trị gửi lên còn bị `StoreReportRequest` kiểm lại
-    (Rule::exists kèm user_id) nên không thể gắn thẻ của người khác.
-
-    `$report` là null khi tạo ⇒ action/method chuỗi do controller truyền vào, không
-    rẽ nhánh bằng `@if` trong view.
+    Checkbox chọn thẻ nào nằm trong báo cáo. Danh sách thẻ do server gửi xuống đã
+    lọc theo chủ sở hữu; giá trị gửi lên còn bị `StoreReportRequest` kiểm lại.
 --}}
+@use('App\Support\CreditCard\CardColor')
 @php
     $isEdit = $report !== null;
     $title = $isEdit ? 'Sửa báo cáo' : 'Tạo báo cáo';
@@ -25,24 +23,15 @@
 
 <x-credit-card.layout :title="$title" active="reports">
 
-    <div class="max-w-2xl mx-auto space-y-4 sm:space-y-5">
-
-        <div class="flex items-center gap-2">
-            <a href="{{ $isEdit ? route('credit-cards.reports.show', ['report' => $report->id]) : route('credit-cards.reports') }}"
-               class="text-sm text-gray-500 hover:text-gray-700">← Quay lại</a>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6">
-            <h3 class="font-bold text-gray-800 text-base">{{ $title }}</h3>
-            <p class="text-xs text-gray-500 mt-1">
-                Đặt tên và chọn kiểu báo cáo. Kỳ sao kê sẽ chọn ở trang kết quả.
-            </p>
+    <x-credit-card.report-shell :saved="$savedReports" :current="$report?->id" :profile-count="$profileCount" :editing="true" :can-create="$cards->isNotEmpty()">
+        <section class="panel rp-editor" aria-labelledby="rp-ed-h">
+            <h2 id="rp-ed-h">{{ $isEdit ? 'Sửa báo cáo' : 'Tạo báo cáo mới' }}</h2>
+            <p class="muted" style="margin:-8px 0 0;font-size:13px">Đặt tên, chọn kiểu báo cáo và thẻ. Khoảng thời gian chọn ở trang kết quả.</p>
 
             @if ($errors->any())
-                <div class="mt-4 rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700"
-                     role="alert" data-testid="report-errors">
-                    <p class="font-semibold mb-1">Vui lòng kiểm tra lại:</p>
-                    <ul class="list-disc list-inside space-y-0.5">
+                <div class="err-box" role="alert" data-testid="report-errors">
+                    <p style="margin:0 0 4px;font-weight:600">Vui lòng kiểm tra lại:</p>
+                    <ul style="margin:0;padding-left:18px">
                         @foreach ($errors->all() as $error)
                             <li>{{ $error }}</li>
                         @endforeach
@@ -50,17 +39,13 @@
                 </div>
             @endif
 
-            <form method="POST" action="{{ $action }}" class="mt-4 space-y-5" data-testid="report-form">
+            <form method="POST" action="{{ $action }}" class="rp-form" data-testid="report-form">
                 @csrf
                 @if ($method !== 'POST')
                     @method($method)
                 @endif
 
-                {{-- Tên báo cáo --}}
-                <div>
-                    <label for="report-name" class="block text-sm font-medium text-gray-700">
-                        Tên báo cáo <span class="text-rose-500">*</span>
-                    </label>
+                <label class="rp-field" for="report-name">Tên báo cáo *
                     <input id="report-name"
                            name="name"
                            type="text"
@@ -68,75 +53,57 @@
                            required
                            data-testid="report-name"
                            value="{{ old('name', $report->name ?? '') }}"
-                           placeholder="Ví dụ: Chi tiêu quý này"
-                           class="mt-1 block w-full rounded-xl border-gray-300 text-sm shadow-sm
-                                  focus:border-emerald-500 focus:ring-emerald-500">
-                </div>
+                           placeholder="VD: Chi tiêu y tế quý 4">
+                </label>
 
-                {{-- Kiểu báo cáo: quyết định cấu trúc bảng ở trang kết quả --}}
-                <fieldset>
-                    <legend class="block text-sm font-medium text-gray-700">
-                        Kiểu báo cáo <span class="text-rose-500">*</span>
-                    </legend>
-                    <div class="mt-2 space-y-2">
+                {{-- Kiểu báo cáo: radio thật (ẩn) trong seg — quyết định cấu trúc bảng kết quả. --}}
+                <fieldset class="rp-field" style="max-width:none;border:0;margin:0;padding:0">
+                    <legend style="padding:0;margin-bottom:6px">Báo cáo theo *</legend>
+                    <div class="seg rp-type" role="radiogroup" aria-label="Báo cáo theo">
                         @foreach ($types as $type)
-                            <label class="flex items-start gap-2.5 min-h-11 rounded-xl border border-gray-200 px-3 py-2.5 cursor-pointer hover:bg-gray-50">
+                            <label class="rp-type-opt">
                                 <input type="radio"
                                        name="type"
                                        value="{{ $type['value'] }}"
                                        @checked($selectedType === $type['value'])
                                        data-testid="report-type-{{ $type['value'] }}"
-                                       class="mt-0.5 rounded-full border-gray-300 text-emerald-600 focus:ring-emerald-500">
-                                <span class="min-w-0">
-                                    <span class="block text-sm font-medium text-gray-800">{{ $type['label'] }}</span>
-                                    <span class="block text-xs text-gray-500 mt-0.5">
-                                        {{ $type['value'] === 'by_category'
-                                            ? 'Một dòng một danh mục, mỗi thẻ hai cột chi tiêu và cashback.'
-                                            : 'Một dòng một thẻ, kèm kỳ sao kê và tổng chi tiêu / cashback.' }}
-                                    </span>
-                                </span>
+                                       class="sr-only">
+                                <span>{{ $type['value'] === 'by_category' ? 'Theo danh mục' : 'Theo thẻ' }}</span>
                             </label>
                         @endforeach
                     </div>
+                    <p class="muted" style="margin:6px 0 0;font-size:12px" data-role="type-hint">
+                        Theo thẻ: một dòng một thẻ, kèm kỳ sao kê và tổng chi tiêu / cashback. Theo danh mục: một dòng một danh mục, mỗi thẻ hai cột chi tiêu và cashback.
+                    </p>
                 </fieldset>
 
                 {{-- Thẻ nằm trong báo cáo --}}
-                <div>
-                    <div class="flex items-center justify-between gap-2">
-                        <label class="block text-sm font-medium text-gray-700">
-                            Thẻ trong báo cáo <span class="text-rose-500">*</span>
-                        </label>
-                        <span class="text-[11px] text-gray-500">
-                            Đã chọn <span class="font-semibold text-emerald-600" data-testid="report-card-count">{{ count($selected) }}</span>
-                        </span>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                    <div class="rp-picks-head">
+                        <span>Chọn thẻ * <span class="muted" style="font-weight:400">· Đã chọn <b style="color:var(--accent)" data-testid="report-card-count">{{ count($selected) }}</b></span></span>
+                        @if ($cards->isNotEmpty())
+                            <button type="button" class="linkbtn" data-role="pick-all-cards">Chọn tất cả</button>
+                        @endif
                     </div>
 
                     @if ($cards->isEmpty())
-                        <p class="mt-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-4 text-sm text-gray-500"
+                        <p class="err-box" style="background:var(--subtle);border-color:var(--line);color:var(--muted)"
                            data-testid="report-no-cards">
                             Bạn chưa có thẻ tín dụng nào.
-                            <a href="{{ route('credit-cards.manage') }}" class="text-emerald-600 hover:underline">Thêm thẻ</a>
+                            <a href="{{ route('credit-cards.manage') }}" class="link">Thêm thẻ</a>
                             trước khi tạo báo cáo.
                         </p>
                     @else
-                        <div class="mt-2 max-h-72 overflow-auto rounded-xl border border-gray-200 p-2 divide-y divide-gray-50">
+                        <div class="chips" data-role="card-picks">
                             @foreach ($cards as $card)
-                                <label class="flex items-start gap-2.5 px-1 py-2.5 min-h-[44px] cursor-pointer">
+                                <label class="rp-pick">
                                     <input type="checkbox"
                                            name="card_ids[]"
                                            value="{{ $card->id }}"
                                            @checked(in_array((int) $card->id, $selected, true))
-                                           data-testid="report-card-{{ $card->id }}"
-                                           class="mt-0.5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500">
-                                    <span class="min-w-0 flex-1">
-                                        <span class="block text-sm text-gray-800">{{ $card->name }}</span>
-                                        <span class="block text-[11px] text-gray-400">
-                                            {{ $card->bank?->name ?? 'Không rõ ngân hàng' }}
-                                            @if ($card->card_number_last4)
-                                                · •••• {{ $card->card_number_last4 }}
-                                            @endif
-                                        </span>
-                                    </span>
+                                           data-testid="report-card-{{ $card->id }}">
+                                    <span class="sw" style="background:{{ CardColor::for($card) }}"></span>
+                                    <span>{{ $card->name }}<small> · {{ $card->bank?->name ?? 'Không rõ ngân hàng' }}@if ($card->card_number_last4) · •••• {{ $card->card_number_last4 }}@endif</small></span>
                                 </label>
                             @endforeach
                         </div>
@@ -155,9 +122,8 @@
                             tổng chi tiêu, cashback hoặc tỷ lệ.
                         </p>
 
-                        {{-- Chọn/bỏ chọn TẤT CẢ danh mục để loại trừ. Đây là điều khiển UI
-                             thuần tuý: KHÔNG có `name` nên không được gửi lên server; chỉ
-                             tác động lên từng checkbox chip phía dưới. --}}
+                        {{-- Chọn/bỏ chọn TẤT CẢ danh mục để loại trừ — điều khiển UI thuần tuý,
+                             KHÔNG có `name` nên không được gửi lên server. --}}
                         <label for="exclude-all-categories"
                                class="mt-2 inline-flex items-center gap-2 cursor-pointer select-none">
                             <input type="checkbox"
@@ -174,9 +140,7 @@
 
                         <div class="mt-2 flex flex-wrap gap-1.5" data-role="excluded-chips">
                             @foreach ($categories as $category)
-                                {{-- `<label>` bao quanh checkbox THẬT: nhấp vào bất kỳ đâu
-                                     trên chip (nhãn) cũng chuyển trạng thái checkbox theo
-                                     cơ chế gốc của trình duyệt. Checkbox là nguồn chân lý;
+                                {{-- `<label>` bao quanh checkbox THẬT; checkbox là nguồn chân lý,
                                      JS chỉ đồng bộ màu chip + nút chọn tất cả từ đó. --}}
                                 <label class="inline-flex cursor-pointer select-none" data-role="excluded-chip">
                                     <input type="checkbox"
@@ -199,21 +163,46 @@
                     </div>
                 @endif
 
-                <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-                    <a href="{{ $isEdit ? route('credit-cards.reports.show', ['report' => $report->id]) : route('credit-cards.reports') }}"
-                       class="rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                        Huỷ
-                    </a>
+                <div class="rp-foot">
                     <button type="submit"
                             data-testid="report-submit"
                             @disabled($cards->isEmpty())
-                            class="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-                        {{ $isEdit ? 'Lưu thay đổi' : 'Tạo báo cáo' }}
+                            class="btn btn-primary">
+                        {{ $isEdit ? 'Lưu thay đổi' : 'Lưu báo cáo' }}
                     </button>
+                    <a href="{{ $isEdit ? route('credit-cards.reports.show', ['report' => $report->id]) : route('credit-cards.reports') }}"
+                       class="btn">Huỷ</a>
                 </div>
             </form>
-        </div>
-    </div>
+        </section>
+    </x-credit-card.report-shell>
+
+    {{-- Đếm thẻ đã chọn + "Chọn tất cả" cho ô chọn thẻ. --}}
+<script>
+    (function () {
+        var boxes = Array.prototype.slice.call(document.querySelectorAll('input[name="card_ids[]"]'));
+        var counter = document.querySelector('[data-testid="report-card-count"]');
+        var all = document.querySelector('[data-role="pick-all-cards"]');
+
+        var sync = function () {
+            var n = boxes.filter(function (b) { return b.checked; }).length;
+            if (counter) counter.textContent = String(n);
+            if (all) all.textContent = n === boxes.length && n > 0 ? 'Bỏ chọn tất cả' : 'Chọn tất cả';
+        };
+
+        boxes.forEach(function (b) { b.addEventListener('change', sync); });
+
+        if (all) {
+            all.addEventListener('click', function () {
+                var wanted = boxes.some(function (b) { return ! b.checked; });
+                boxes.forEach(function (b) { b.checked = wanted; });
+                sync();
+            });
+        }
+
+        sync();
+    })();
+</script>
 
     {{-- Ẩn/hiện mục loại trừ theo kiểu báo cáo + đồng bộ chip / nút chọn tất cả.
 
@@ -221,12 +210,8 @@
         được gửi lên và được lưu, nên đổi qua lại kiểu báo cáo không làm mất lựa
         chọn trước khi lưu.
      2. Trạng thái màu của chip do JS bật/tắt TRỰC TIẾP các class tiện ích
-        (`bg-emerald-600 text-white border-emerald-600` / nền trắng) — không phụ
-        thuộc variant `peer-checked` có được compile trong bản CSS hay không.
-        Checkbox là nguồn chân lý DUY NHẤT: màu và "chọn tất cả" luôn bám theo
-        `input.checked`.
-     3. Nút "Chọn tất cả / Bỏ chọn tất cả" là control UI thuần tuý, không submit;
-        hiển thị trạng thái ba trạng thái (rỗng / một phần / tất cả). --}}
+        (`bg-emerald-600 text-white border-emerald-600` / nền trắng).
+     3. Nút "Chọn tất cả / Bỏ chọn tất cả" là control UI thuần tuý, không submit. --}}
 <script>
     (function () {
         var section = document.getElementById('report-excluded-section');
@@ -259,9 +244,6 @@
             return label ? label.querySelector('[data-role="chip-label"]') : null;
         };
 
-        // Hai trạng thái màu của chip. Các class ở đây là utility thông dụng
-        // (đã có sẵn trong CSS build), nên tác dụng nhìn thấy ngay mà không cần
-        // biên dịch lại variant `peer-checked`.
         var CHIP_ON = ['bg-emerald-600', 'text-white', 'border-emerald-600'];
         var CHIP_OFF = ['bg-white', 'text-gray-600', 'border-gray-200'];
 

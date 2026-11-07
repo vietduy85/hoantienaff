@@ -111,6 +111,7 @@ class CreditCardUserSetting extends CreditCardModel
     protected $fillable = [
         'user_id',
         'payment_reminder_days',
+        'payment_reminder_enabled',
         'money_unit',
         'money_unit_symbol',
     ];
@@ -120,6 +121,7 @@ class CreditCardUserSetting extends CreditCardModel
         return [
             'user_id' => 'integer',
             'payment_reminder_days' => 'integer',
+            'payment_reminder_enabled' => 'boolean',
             'money_unit' => 'string',
             // `string` cast giữ nguyên NULL và chuỗi rỗng — hai giá trị có ý
             // nghĩa KHÁC NHAU (chưa cấu hình vs chủ động bỏ suffix), không được

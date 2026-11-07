@@ -664,7 +664,12 @@ class CardRecommendationService
 
         $version = $resolved->policyVersion;
         $totalEligible = $this->totalEligibleSpend($version, $lines);
-        $tier = $this->tiers->resolveTier($version, $totalEligible);
+
+        // Bậc/tỷ lệ/tiền hoàn tính theo MỤC TIÊU chi tiêu mong muốn của thẻ nếu nó
+        // cao hơn chi tiêu thực + khoản đang hỏi (what-if hiển thị, không ghi nhận).
+        $desiredSpend = (float) $card->desired_spend;
+        $scenarioTotal = max($totalEligible, $desiredSpend);
+        $tier = $this->tiers->resolveTier($version, $scenarioTotal);
 
         // Liệt kê TOÀN BỘ bậc hợp lệ (tỷ lệ > 0) cho danh mục đang chọn — KHÔNG lọc
         // ngưỡng ở đây; `myCards()` sẽ quyết định chế độ hiển thị rồi mới lọc. Áp cho
@@ -673,13 +678,13 @@ class CardRecommendationService
             $version,
             $hypoLine,
             $amount,
-            $totalEligible,
+            $scenarioTotal,
             $tier === null ? null : (int) $tier->id,
             0.0,
         );
         $context = $this->tierContext($tiers);
 
-        if ($tier === null && $totalEligible > 0) {
+        if ($tier === null && $scenarioTotal > 0) {
             return $this->ineligibleResult(
                 Transaction::REASON_NO_TIER,
                 $tier,
@@ -695,10 +700,17 @@ class CardRecommendationService
             ) + $context;
         }
 
+        // Mức chi tiêu tối thiểu để được hoàn tiền ở bậc này = max(bậc, chính sách).
+        // Chưa đạt (theo chi tiêu thực) ⇒ vẫn tính tiền hoàn theo bậc mục tiêu như
+        // thể đã đạt, kèm nhắc mức tối thiểu. Chỉ là what-if hiển thị — KHÔNG ảnh
+        // hưởng ghi nhận cashback thực (engine kỳ giữ nguyên).
+        $requiredSpend = max((float) $version->min_total_spend, (float) ($tier?->min_total_spend ?? 0));
+        $belowRequired = $requiredSpend > 0.0 && $totalEligible < $requiredSpend;
+
         $results = $this->calculator->calculate(
             rules: $this->tiers->rulesForTier($tier),
             transactions: $lines,
-            minTotalSpend: (float) $version->min_total_spend,
+            minTotalSpend: $belowRequired ? 0.0 : (float) $version->min_total_spend,
             maxCashbackPerPeriod: $tier?->max_cashback_per_period === null
                 ? null
                 : (float) $tier->max_cashback_per_period,
@@ -708,7 +720,13 @@ class CardRecommendationService
 
         $result = $this->resultFor($results, $hypotheticalId);
 
+        $minSpendNotice = $belowRequired && $result?->isEligible === true
+            ? 'Phải đạt mức chi tiêu tối thiểu '.$this->vnd(Decimal::money($requiredSpend))
+                .'/kỳ của thẻ mới được hoàn tiền.'
+            : null;
+
         return [
+            'min_spend_notice' => $minSpendNotice,
             'tier_name' => $tier?->name,
             'tier_label' => $this->tierLabel($tier),
             'cashback' => Decimal::money($result?->cashbackAmount ?? '0.00'),

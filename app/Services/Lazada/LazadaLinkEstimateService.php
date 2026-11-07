@@ -44,9 +44,15 @@ class LazadaLinkEstimateService
         $userToken = ($this->affiliateAccounts ?? app(AffiliateAccountResolver::class))
             ->externalIdFor($user, AffiliateAccount::LAZADA);
 
+        // Sàn Lazada bật mã ẩn: subId1 = mã, subId2 = 'web' (kênh); tắt: subId1 = users.id, subId2 = username như cũ.
+        $subIds = app(\App\Services\Affiliate\AffiliateSubId::class);
+        $useCode = $subIds->platformUsesCode('lazada');
+        $subId1 = $useCode ? $subIds->subIdFor($user, 'lazada', (string) $user->id) : (string) $user->id;
+        $subId2 = $useCode && $subId1 !== (string) $user->id ? 'web' : (string) $user->username;
+
         $dto = $userToken !== null
-            ? $this->productService->createLink($url, (string) $user->id, (string) $user->username, ! $fast && ! $defer, $userToken)
-            : $this->productService->createLink($url, (string) $user->id, (string) $user->username, ! $fast && ! $defer);
+            ? $this->productService->createLink($url, $subId1, $subId2, ! $fast && ! $defer, $userToken)
+            : $this->productService->createLink($url, $subId1, $subId2, ! $fast && ! $defer);
 
         $update = [
             'affiliate_url'  => $dto->getAffiliateUrl(),

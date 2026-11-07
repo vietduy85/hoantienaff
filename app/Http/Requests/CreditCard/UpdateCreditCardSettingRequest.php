@@ -10,13 +10,13 @@ use Illuminate\Foundation\Http\FormRequest;
  * Lưu thiết lập CHUNG của người dùng cho module Thẻ tín dụng.
  *
  * ---------------------------------------------------------------------------
- * CHỈ NHẬN `payment_reminder_days` — KHÔNG CÓ CỜ BẬT/TẮT
+ * `payment_reminder_days` LUÔN BẮT BUỘC, CÔNG TẮC TUỲ CHỌN
  * ---------------------------------------------------------------------------
- * Nhắc trước luôn bật; chỉ có một câu hỏi là "trước mấy ngày". Nếu thêm cờ bật/tắt
- * thì sẽ tạo ra trạng thái "tắt" không có ngày bắt đầu cảnh báo — tức không tính
- * được ngày phải cảnh báo, và người dùng có thể tắt cảnh báo quá hạn mà không cần
- * nói ra. Vì vậy `required` chứ không phải `nullable`, và không có `boolean` nào ở
- * đây.
+ * Số ngày luôn phải có (kể cả khi tắt) để bật lại là dùng tiếp, không có trạng
+ * thái "tắt mà không biết nhắc trước mấy ngày". `payment_reminder_enabled` chỉ tắt
+ * nhắc TRƯỚC HẠN — cảnh báo đến hạn/quá hạn không tắt được (xem
+ * `CreditCardUserSettingService::effectiveReminderDaysFor()`). Thiếu trường ⇒ giữ
+ * nguyên công tắc đang có.
  *
  * ---------------------------------------------------------------------------
  * `user_id` KHÔNG CÓ TRONG `rules()` ⇒ BỊ BỎ QUA
@@ -43,6 +43,7 @@ class UpdateCreditCardSettingRequest extends FormRequest
                 'min:'.CreditCardUserSetting::MIN_PAYMENT_REMINDER_DAYS,
                 'max:'.CreditCardUserSetting::MAX_PAYMENT_REMINDER_DAYS,
             ],
+            'payment_reminder_enabled' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -70,5 +71,11 @@ class UpdateCreditCardSettingRequest extends FormRequest
     public function reminderDays(): int
     {
         return (int) $this->input('payment_reminder_days');
+    }
+
+    /** null = request không gửi công tắc ⇒ giữ nguyên. */
+    public function reminderEnabled(): ?bool
+    {
+        return $this->has('payment_reminder_enabled') ? $this->boolean('payment_reminder_enabled') : null;
     }
 }

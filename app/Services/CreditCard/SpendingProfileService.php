@@ -48,13 +48,17 @@ class SpendingProfileService
 
         $data = $this->reports->byCategory($cards, $periodKey, $report->excludedCategoryIds());
 
+        // Khoảng nhiều kỳ ("3 / 6 kỳ gần nhất") ⇒ quy về TRUNG BÌNH MỘT KỲ: bộ chi
+        // tiêu là chi tiêu dự kiến cho một kỳ ở Tối ưu bộ thẻ.
+        $periods = CreditCardReportService::periodCount($periodKey);
+
         $amounts = [];
 
         foreach ($data['rows'] as $row) {
             $categoryId = (int) ($row['category_id'] ?? 0);
 
             if ($categoryId > 0) {
-                $amounts[$categoryId] = (int) round((float) $row['spend_total']);
+                $amounts[$categoryId] = (int) round(((float) $row['spend_total']) / $periods);
             }
         }
 

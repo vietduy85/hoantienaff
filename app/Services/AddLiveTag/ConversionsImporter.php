@@ -6,6 +6,7 @@ use App\Models\AffiliateCache;
 use App\Models\AffiliateOrderItem;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Services\Affiliate\AffiliateSubId;
 use App\Services\AffiliateCacheService;
 use App\Services\ProductDataService;
 use App\Services\ShopeeCsvParser;
@@ -140,10 +141,12 @@ class ConversionsImporter
             }
 
             $resolvedUserId = $this->resolveUserId($row['sub_id1'] ?? null);
+            // Với mã ẩn: so username trong DB với username THẬT của mã (không phải chính mã).
+            $apiUsername = $this->apiUsername($row['sub_id1'] ?? null);
             $userConflict = false;
             if ($dbRow->username !== null
                 && ($row['sub_id1'] ?? null) !== null
-                && $dbRow->username !== $row['sub_id1']
+                && $dbRow->username !== $apiUsername
                 && $resolvedUserId !== null
                 && $dbRow->user_id !== null
                 && $resolvedUserId !== $dbRow->user_id
@@ -171,7 +174,7 @@ class ConversionsImporter
             // same user). Never blocks, never rewrites the user mapping.
             if ($dbRow->username !== null
                 && ($row['sub_id1'] ?? null) !== null
-                && $dbRow->username !== $row['sub_id1']
+                && $dbRow->username !== $apiUsername
             ) {
                 $subIdMismatches[$orderSn.'|'.$itemId] = [
                     'order_id' => $orderSn,
@@ -292,7 +295,7 @@ class ConversionsImporter
                         'sub_id5' => $row['sub_id5'],
                         'platform' => 'Shopee',
                         'user_id' => $this->resolveUserId($row['sub_id1'] ?? null),
-                        'username' => $row['sub_id1'],
+                        'username' => $this->apiUsername($row['sub_id1'] ?? null),
                         'cashback_rate' => $row['cashback_rate'],
                         'cashback_amount' => $row['cashback_amount'],
                         'import_batch' => $row['import_batch'],
@@ -402,7 +405,7 @@ class ConversionsImporter
                 'order_id' => $entry['order_id'],
                 'item_id' => $entry['item_id'],
                 'item_name' => $row['item_name'] ?? null,
-                'username' => $dbRow?->username ?? ($row['sub_id1'] ?? null),
+                'username' => $dbRow?->username ?? $this->apiUsername($row['sub_id1'] ?? null),
                 'order_amount' => (float) ($row['order_amount'] ?? 0),
                 'cashback_amount' => (float) ($dbRow?->cashback_amount ?? 0),
                 'ordered_at' => $row['ordered_at'] ?? null,
@@ -609,7 +612,23 @@ class ConversionsImporter
             return null;
         }
 
-        return User::where('username', $subId1)->value('id');
+        return app(AffiliateSubId::class)->resolveUser($subId1)?->id;
+    }
+
+    /**
+     * Username để ghi/so sánh cho một sub_id1: nếu sub_id1 là mã ẩn thì là username thật của chủ mã;
+     * ngược lại giữ nguyên sub_id1 (hành vi cũ, kể cả khi không khớp user nào).
+     */
+    private function apiUsername(?string $subId1): ?string
+    {
+        $subIds = app(AffiliateSubId::class);
+        if ($subId1 === null || ! $subIds->looksLikeCode(trim($subId1))) {
+            return $subId1;
+        }
+
+        $resolved = $subIds->resolve($subId1);
+
+        return ($resolved !== null && $resolved['via'] === 'code') ? $resolved['user']->username : $subId1;
     }
 
     /**

@@ -46,9 +46,16 @@ class CreditCardLookupController extends Controller
             ->values()
             ->all();
 
+        // "Chính sách hoàn tiền các thẻ" (bản thiết kế tra-cuu.html): thẻ CỦA USER với
+        // quota còn lại kỳ này, trần, chi tiêu tối thiểu, điều kiện đặc biệt, kỳ —
+        // cùng một nguồn dữ liệu với trang Tổng quan (chỉ đọc, không tạo kỳ).
+        $myCards = app(\App\Services\CreditCard\CreditCardOverviewPageService::class)
+            ->forUser((int) auth()->id())['data']['cards'] ?? [];
+
         return view('credit-card.lookup', [
             'policyTemplates' => $templates,
             'categoryOptions' => $this->lookup->categoryOptions(),
+            'myCards' => $myCards,
         ]);
     }
 

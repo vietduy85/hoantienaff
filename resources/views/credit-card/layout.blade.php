@@ -14,6 +14,21 @@
 --}}
 <x-app-layout>
     <div class="cc-ui">
+        {{-- Mobile (< 900px), trang con: thanh tiêu đề "Thẻ tín dụng › <trang>" + nút về
+             Tổng quan, theo bản thiết kế các trang con. Nút hành động bên phải (nếu có)
+             truyền qua slot `appbarAction`. PC ẩn (đã có page-head). --}}
+        @if ($active !== 'index')
+            <header class="cc-appbar" data-testid="cc-appbar">
+                <a href="{{ route('credit-cards.index') }}" class="icon-btn" aria-label="Về Tổng quan thẻ">
+                    <x-credit-card.icon name="back" :size="20" />
+                </a>
+                <div class="cc-appbar-title">
+                    <div class="ctx">Thẻ tín dụng</div>
+                    <div class="h">{{ $title }}</div>
+                </div>
+                {{ $appbarAction ?? '' }}
+            </header>
+        @endif
         <div class="layout">
             <aside @class(['sidebar', 'hide-on-mobile' => $active === 'index'])>
                 {{-- Lối tắt "Nhập giao dịch". Đang ở Tổng quan ⇒ mở form ngay; trang

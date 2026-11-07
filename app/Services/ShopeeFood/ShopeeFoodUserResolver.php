@@ -75,7 +75,7 @@ class ShopeeFoodUserResolver
      */
     private function matchExact(string $username, string $matchedBy): array
     {
-        $user = User::where('username', $username)->first();
+        $user = app(\App\Services\Affiliate\AffiliateSubId::class)->resolveUser($username);
 
         if ($user === null) {
             return $this->unresolved($matchedBy . '_unknown');

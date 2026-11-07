@@ -25,6 +25,7 @@ use App\Http\Controllers\Auth\CompleteProfileController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\CreditCard\AnnualFeeController;
 use App\Http\Controllers\CreditCard\CategoryComboController;
+use App\Http\Controllers\CreditCard\CategoryKeywordController;
 use App\Http\Controllers\CreditCard\CategoryController;
 use App\Http\Controllers\CreditCard\CategoryRuleController;
 use App\Http\Controllers\CreditCard\CreditCardController;
@@ -36,6 +37,8 @@ use App\Http\Controllers\CreditCard\PolicyController;
 use App\Http\Controllers\CreditCard\PolicyTemplateController;
 use App\Http\Controllers\CreditCard\StatementController;
 use App\Http\Controllers\CreditCard\TierController;
+use App\Http\Controllers\Admin\GeminiPricingController;
+use App\Http\Controllers\CreditCard\TransactionAiController;
 use App\Http\Controllers\CreditCard\TransactionController;
 use App\Http\Controllers\CreditCard\TransactionHistoryController;
 use App\Http\Controllers\CreditCard\UserCardController;
@@ -90,6 +93,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard')->middleware('forensic');
     Route::post('/link-requests', [DashboardController::class, 'store'])->name('link-requests.store')->middleware('forensic');
     Route::post('/link-requests/{linkRequest}/toggle-pin', [DashboardController::class, 'togglePin'])->name('link-requests.toggle-pin');
+    // Comment link hoàn tiền lên Reels của Page/IG HoanTien (tắt mặc định: services.meta.reels_enabled).
+    Route::post('/link-requests/{linkRequest}/reel-comment', [App\Http\Controllers\SocialReelCommentController::class, 'store'])
+        ->whereNumber('linkRequest')
+        ->middleware('throttle:10,1')
+        ->name('link-requests.reel-comment');
+
+    // Nút "Liên kết Zalo" trên trang chủ (Agent API, mặc định tắt theo config/agent.php).
+    Route::post('/zalo-link-code', [\App\Http\Controllers\ZaloLinkCodeController::class, 'store'])
+        ->middleware('throttle:5,1')->name('zalo-link-code.store');
 
     // Thông báo "cào xu" đơn Shopee thời trang (hoa hồng 7%) trên trang chủ.
     Route::post('/shopee-fashion-alert/acknowledge', [ShopeeFashionAlertController::class, 'acknowledge'])
@@ -137,6 +149,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [CreditCardController::class, 'index'])->name('index');
         Route::get('/quan-ly-the', [CreditCardController::class, 'manage'])->name('manage');
         Route::get('/danh-muc', [CreditCardController::class, 'categories'])->name('categories');
+        // Từ khóa → danh mục (gợi ý cho AI khi đọc ảnh/giọng nói); hệ thống có sẵn bộ mặc định.
+        Route::get('/danh-muc/tu-khoa', [CategoryKeywordController::class, 'page'])->name('category-keywords');
         // Báo cáo chi tiêu: danh sách báo cáo đã lưu + tạo/sửa/xem kết quả.
         // `{report}` ràng buộc SỐ để `/bao-cao/tao` và `/bao-cao/{id}/sua` không
         // bị nhầm thành id. Quyền kiểm qua `ReportPolicy`, không lọc ở route.
@@ -174,6 +188,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/cai-dat', [CreditCardController::class, 'settings'])->name('settings');
         Route::get('/chinh-sach', [CreditCardController::class, 'policies'])->name('policies');
         Route::get('/sao-ke', [StatementController::class, 'index'])->name('statements');
+        Route::get('/sao-ke/xuat-excel', [StatementController::class, 'export'])->name('statements.export');
 
         // Lịch sử giao dịch của MỘT thẻ (trang HTML, đọc + sửa nhanh).
         // Thêm giao dịch nằm ở Tổng quan để không phải rời trang tổng quan.
@@ -226,6 +241,16 @@ Route::middleware('auth')->group(function () {
             // Giao dịch nhập tay (cashback do hệ thống tính).
             Route::get('/the/{userCard}/giao-dich', [TransactionController::class, 'index'])->name('transactions.index');
             Route::post('/giao-dich', [TransactionController::class, 'store'])->name('transactions.store');
+            // Nhập bằng giọng nói / ảnh: AI chỉ trả dòng NHÁP, lưu vẫn qua `transactions.store`.
+            Route::post('/giao-dich/ai-trich-xuat', [TransactionAiController::class, 'extract'])->name('transactions.ai-extract');
+            Route::post('/giao-dich/ai-xac-nhan-chi-phi', [TransactionAiController::class, 'acknowledgeCost'])->name('transactions.ai-cost-ack');
+
+            // Từ khóa → danh mục của người dùng (ghi đè lên bộ mặc định của hệ thống).
+            Route::get('/tu-khoa', [CategoryKeywordController::class, 'index'])->name('category-keywords.index');
+            Route::post('/tu-khoa', [CategoryKeywordController::class, 'store'])->name('category-keywords.store');
+            Route::delete('/tu-khoa', [CategoryKeywordController::class, 'destroy'])->name('category-keywords.destroy');
+            Route::post('/tu-khoa/khoi-phuc', [CategoryKeywordController::class, 'restore'])->name('category-keywords.restore');
+            Route::post('/tu-khoa/dat-lai', [CategoryKeywordController::class, 'reset'])->name('category-keywords.reset');
             Route::patch('/giao-dich/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
             Route::delete('/giao-dich/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
 
@@ -417,6 +442,10 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     Route::put('/affiliate-config', [AffiliateConfigController::class, 'update'])
         ->middleware('role:Admin')
         ->name('affiliate-config.update');
+    Route::put('/affiliate-config/providers/{platform}', [AffiliateConfigController::class, 'updateProvider'])
+        ->middleware('role:Admin')
+        ->whereIn('platform', ['shopee', 'tiktok', 'lazada', 'shopeefood'])
+        ->name('affiliate-config.provider.update');
 
     // Quản lý tài khoản Affiliate ID theo sàn + gán tài khoản cho từng người dùng.
     Route::get('/affiliate-accounts', [AffiliateAccountController::class, 'index'])
@@ -437,6 +466,14 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     Route::put('/users/{user}/affiliate-accounts', [AffiliateAccountController::class, 'assign'])
         ->middleware('role:Admin')
         ->name('users.affiliate-accounts.assign');
+
+    // Bảng giá Gemini + hệ số tính phí khách + thống kê chi phí AI nhập giao dịch thẻ.
+    Route::get('/gemini-pricing', [GeminiPricingController::class, 'index'])
+        ->middleware('role:Admin')
+        ->name('gemini-pricing.index');
+    Route::put('/gemini-pricing', [GeminiPricingController::class, 'update'])
+        ->middleware('role:Admin')
+        ->name('gemini-pricing.update');
 
     // Cập nhật link cào xu Shopee hiển thị trong thông báo trên trang chủ.
     Route::get('/shopee-fashion-alert-config', [ShopeeFashionAlertConfigController::class, 'index'])
@@ -520,6 +557,36 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
             ->name('announcements.toggle');
         Route::delete('/announcements/{announcement}', [App\Http\Controllers\Admin\AnnouncementController::class, 'destroy'])
             ->name('announcements.destroy');
+
+        // Kho Reels Facebook/Instagram để comment link hoàn tiền.
+        Route::get('/social-reels', [App\Http\Controllers\Admin\SocialReelController::class, 'index'])
+            ->name('social-reels.index');
+        Route::post('/social-reels', [App\Http\Controllers\Admin\SocialReelController::class, 'store'])
+            ->name('social-reels.store');
+        Route::put('/social-reels/settings', [App\Http\Controllers\Admin\SocialReelController::class, 'updateSettings'])
+            ->middleware('role:Admin')
+            ->name('social-reels.settings');
+        Route::post('/social-reels/connect', [App\Http\Controllers\Admin\SocialReelController::class, 'connect'])
+            ->middleware(['role:Admin', 'throttle:5,1'])
+            ->name('social-reels.connect');
+        Route::post('/social-reels/scan', [App\Http\Controllers\Admin\SocialReelController::class, 'scan'])
+            ->middleware('throttle:10,1')
+            ->name('social-reels.scan');
+        Route::post('/social-reels/scan/import', [App\Http\Controllers\Admin\SocialReelController::class, 'importScan'])
+            ->name('social-reels.scan-import');
+        Route::post('/social-reels/{reel}/test-comment', [App\Http\Controllers\Admin\SocialReelController::class, 'testComment'])
+            ->middleware(['role:Admin', 'throttle:5,1'])
+            ->name('social-reels.test-comment');
+        Route::post('/social-reels/bulk', [App\Http\Controllers\Admin\SocialReelController::class, 'bulkStore'])
+            ->middleware('throttle:10,1')
+            ->name('social-reels.bulk');
+        Route::post('/social-reels/{reel}/verify', [App\Http\Controllers\Admin\SocialReelController::class, 'verify'])
+            ->middleware('throttle:20,1')
+            ->name('social-reels.verify');
+        Route::post('/social-reels/{reel}/toggle', [App\Http\Controllers\Admin\SocialReelController::class, 'toggle'])
+            ->name('social-reels.toggle');
+        Route::delete('/social-reels/{reel}', [App\Http\Controllers\Admin\SocialReelController::class, 'destroy'])
+            ->name('social-reels.destroy');
     });
 
     // === Quản trị "Chính sách hoàn tiền hệ thống" (Credit Card) ===

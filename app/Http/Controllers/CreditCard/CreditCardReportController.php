@@ -48,15 +48,23 @@ class CreditCardReportController extends Controller
         private readonly CategoryService $categories,
     ) {}
 
-    /** Danh sách báo cáo đã lưu của user. */
+    /**
+     * Danh sách báo cáo đã lưu của user. Theo bản thiết kế, đã có báo cáo thì mở
+     * luôn báo cáo mới nhất ở khung bên phải (cùng trang kết quả `show()`).
+     */
     public function index(Request $request): View
     {
         $userId = (int) $request->user()->id;
+        $reports = $this->reports->forUser($userId);
+
+        if ($reports->isNotEmpty() && $this->selectableCards($userId)->isNotEmpty()) {
+            return $this->show($request, $reports->first());
+        }
 
         return view('credit-card.reports', [
-            'reports' => $this->reports->forUser($userId),
+            'reports' => $reports,
             'hasCards' => $this->selectableCards($userId)->isNotEmpty(),
-        ]);
+        ] + $this->shell($userId));
     }
 
     /** Form tạo báo cáo. */
@@ -74,7 +82,7 @@ class CreditCardReportController extends Controller
             'selectedType' => (string) old('type', Report::TYPE_BY_CARD),
             'categories' => $this->categoryOptions(null, $userId),
             'selectedExclusions' => array_map('intval', (array) old('excluded_category_ids', [])),
-        ]);
+        ] + $this->shell($userId));
     }
 
     public function store(StoreReportRequest $request): RedirectResponse
@@ -128,7 +136,9 @@ class CreditCardReportController extends Controller
             'sortKey' => $sortKey,
             'sortDir' => $sortDir,
             'excludedCategoryNames' => $this->excludedCategoryNames($excluded, $userId),
-        ]);
+            // "Xu hướng 6 tháng" của bản thiết kế: tổng của 6 kỳ tháng gần nhất.
+            'trend' => $this->reports->trend($report, $cards),
+        ] + $this->shell($userId));
     }
 
     /**
@@ -200,7 +210,21 @@ class CreditCardReportController extends Controller
                 'intval',
                 (array) old('excluded_category_ids', $report->excludedCategoryIds()),
             ),
-        ]);
+        ] + $this->shell($userId));
+    }
+
+    /**
+     * Dữ liệu khung trang Báo cáo (bản thiết kế bao-cao.html): danh sách báo cáo đã
+     * lưu ở cột trái + số bộ chi tiêu đã lưu (dùng chung với Lựa chọn thẻ › Tối ưu).
+     *
+     * @return array{savedReports: Collection<int, Report>, profileCount: int}
+     */
+    private function shell(int $userId): array
+    {
+        return [
+            'savedReports' => $this->reports->forUser($userId),
+            'profileCount' => \App\Models\CreditCard\SpendingProfile::query()->ownedBy($userId)->count(),
+        ];
     }
 
     public function update(UpdateReportRequest $request, Report $report): RedirectResponse

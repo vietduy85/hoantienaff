@@ -26,8 +26,10 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->hasRole('Admin') ? ['Cấu hình tạo link', 'admin.affiliate-config.index', 'admin.affiliate-config.*'] : null,
             $navUser->hasRole('Admin') ? ['Quản lý Affiliate ID', 'admin.affiliate-accounts.index', 'admin.affiliate-accounts.*'] : null,
             $navUser->hasRole('Admin') ? ['Link cào xu (đơn thời trang)', 'admin.shopee-fashion-alert-config.index', 'admin.shopee-fashion-alert-config.*'] : null,
+            $navUser->hasRole('Admin') ? ['Chi phí AI (Gemini)', 'admin.gemini-pricing.index', 'admin.gemini-pricing.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tin tức khuyến mãi', 'admin.promotion-news.index', 'admin.promotion-news.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Thông báo trang chủ', 'admin.announcements.index', 'admin.announcements.*'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Kho Reels (comment link)', 'admin.social-reels.index', 'admin.social-reels.*'] : null,
         ])),
         'Tiền & người dùng' => array_values(array_filter([
             $navUser->can('withdrawals.view') ? ['Chuyển tiền rút (VietQR)', 'admin.payouts.index', 'admin.payouts.*'] : null,

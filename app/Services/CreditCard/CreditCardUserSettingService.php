@@ -43,6 +43,34 @@ class CreditCardUserSettingService
     }
 
     /**
+     * Công tắc nhắc TRƯỚC HẠN. Chưa có dòng thiết lập (hoặc cột NULL) ⇒ bật.
+     */
+    public function reminderEnabledFor(int $userId): bool
+    {
+        return $this->forUser($userId)?->payment_reminder_enabled ?? true;
+    }
+
+    /**
+     * Số ngày nhắc DÙNG ĐỂ TÍNH TRẠNG THÁI thanh toán: tắt nhắc ⇒ 0.
+     *
+     * `paymentReminderStartDate()` coi 0 là "không có cửa sổ nhắc", nên tắt chỉ bỏ
+     * trạng thái "sắp đến hạn"; "đến hạn hôm nay"/"quá hạn" không phụ thuộc số ngày
+     * nên vẫn cảnh báo. Hiển thị ô số ngày thì vẫn đọc {@see reminderDaysFor()}.
+     */
+    public function effectiveReminderDaysFor(int $userId): int
+    {
+        $setting = $this->forUser($userId);
+
+        if ($setting !== null && $setting->payment_reminder_enabled === false) {
+            return 0;
+        }
+
+        $days = $setting?->payment_reminder_days;
+
+        return $days === null ? CreditCardUserSetting::DEFAULT_PAYMENT_REMINDER_DAYS : $this->normalize($days);
+    }
+
+    /**
      * Đơn vị số tiền của user, luôn về một trong hai giá trị constant.
      *
      * Cùng nguyên tắc {@see reminderDaysFor()}: đọc KHÔNG tạo dòng thiết lập —
@@ -108,15 +136,23 @@ class CreditCardUserSettingService
      * Request đã chặn rồi, nhưng đây là cửa ghi duy nhất và service không được
      * tin rằng mọi đường vào đều đã qua validation.
      *
+     * `$enabled = null` ⇒ không đụng công tắc (giữ nguyên giá trị đang có).
+     *
      * @return array{0: CreditCardUserSetting, 1: int}
      */
-    public function updateReminderDays(int $userId, int $days): array
+    public function updateReminderDays(int $userId, int $days, ?bool $enabled = null): array
     {
         $normalized = $this->normalize($days);
 
+        $attributes = ['payment_reminder_days' => $normalized];
+
+        if ($enabled !== null) {
+            $attributes['payment_reminder_enabled'] = $enabled;
+        }
+
         $setting = CreditCardUserSetting::query()->updateOrCreate(
             ['user_id' => $userId],
-            ['payment_reminder_days' => $normalized],
+            $attributes,
         );
 
         return [$setting->refresh(), $normalized];

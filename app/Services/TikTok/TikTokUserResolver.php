@@ -51,7 +51,7 @@ class TikTokUserResolver
         $sub1  = $order->getSub1();
 
         if (is_string($subId) && $subId !== '') {
-            $user = User::where('username', $subId)->first();
+            $user = app(\App\Services\Affiliate\AffiliateSubId::class)->resolveUser($subId);
 
             if ($user !== null) {
                 return $this->matched($user, 'sub_id');
@@ -61,7 +61,7 @@ class TikTokUserResolver
         }
 
         if (is_string($sub1) && $sub1 !== '') {
-            $user = User::where('username', $sub1)->first();
+            $user = app(\App\Services\Affiliate\AffiliateSubId::class)->resolveUser($sub1);
 
             if ($user !== null) {
                 return $this->matched($user, 'sub1');

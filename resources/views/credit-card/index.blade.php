@@ -43,6 +43,11 @@
             'today' => $today,
             // URL lấy từ `route()` chứ KHÔNG gõ tay trong JS.
             'store_url' => route('credit-cards.api.transactions.store'),
+            // Nhập bằng giọng nói / ảnh: nút chỉ hiện khi server đã có key AI.
+            'ai_enabled' => filled(config('services.gemini.api_key')),
+            'ai_extract_url' => route('credit-cards.api.transactions.ai-extract'),
+            'ai_cost_ack_url' => route('credit-cards.api.transactions.ai-cost-ack'),
+            'ai_daily' => $aiDaily,
             'summary_url' => route('credit-cards.api.cards.index'),
             'overview' => $overviewData,
             'overview_url' => $overviewApiUrl,

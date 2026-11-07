@@ -49,6 +49,20 @@ class LazadaUserResolver
             return $this->unresolved('no_subid');
         }
 
+        // Link mới (sàn Lazada bật mã ẩn): subId1 là mã ẩn thay cho users.id, subId2 để trống.
+        // Link cũ: subId1 là users.id (số), subId2 là username => giữ nguyên cách khớp cũ bên dưới.
+        if ($subId1 !== '' && ! ctype_digit($subId1)) {
+            $byCode = app(\App\Services\Affiliate\AffiliateSubId::class)->resolve($subId1);
+
+            if ($byCode !== null && $byCode['via'] === 'code') {
+                return [
+                    'user_id'    => $byCode['user']->id,
+                    'username'   => $byCode['user']->username,
+                    'matched_by' => 'sub_id1_code',
+                ];
+            }
+        }
+
         if ($subId1 === '' || ! ctype_digit($subId1)) {
             return $this->unresolved('sub_id1_missing');
         }

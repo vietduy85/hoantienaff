@@ -10,6 +10,7 @@ use App\Models\CreditCard\Report;
 use App\Models\CreditCard\SpendingProfile;
 use App\Models\CreditCard\SpendQualificationTemplate;
 use App\Models\CreditCard\UserCard;
+use App\Services\CreditCard\Ai\GeminiDailyUsage;
 use App\Services\CreditCard\BankService;
 use App\Services\CreditCard\CardRecommendationService;
 use App\Services\CreditCard\CategoryService;
@@ -119,6 +120,8 @@ class CreditCardController extends Controller
             // `summary`/`cardMetrics`.
             'latestStatements' => $page['latest_statements'],
             'today' => $today->toDateString(),
+            // Phí AI đã tiêu hôm nay + ngưỡng cảnh báo (form nhập bằng giọng nói / ảnh).
+            'aiDaily' => app(GeminiDailyUsage::class)->state($userId),
         ]);
     }
 
@@ -276,7 +279,41 @@ class CreditCardController extends Controller
                 ->all(),
             'initialTab' => $request->query('tab') === 'optimize' ? 'optimize' : 'need',
             'initialProfileId' => (int) $request->query('profile', 0),
+            // Bản thiết kế "Lựa chọn thẻ": chip danh mục hay dùng (theo số giao dịch đã
+            // nhập của chính user) + màu ô thẻ cho danh sách kết quả.
+            'quickCategoryIds' => $this->quickCategoryIds($userId),
+            'initialCategoryId' => (int) $request->query('cat', 0),
+            'cardColors' => UserCard::query()->ownedBy($userId)->get(['id', 'bank_id'])
+                ->mapWithKeys(fn (UserCard $card): array => [(int) $card->id => \App\Support\CreditCard\CardColor::for($card)])
+                ->all(),
+            'palette' => \App\Support\CreditCard\CardColor::PALETTE,
         ]);
+    }
+
+    /**
+     * Tối đa 6 danh mục user dùng nhiều nhất (đếm giao dịch đã nhập), chỉ trong các
+     * danh mục user được phép chọn. Chưa có giao dịch ⇒ rỗng (view lấy 6 danh mục
+     * đầu của danh sách chọn).
+     *
+     * @return list<int>
+     */
+    private function quickCategoryIds(int $userId): array
+    {
+        $selectable = $this->categories->selectableFor($userId)->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        if ($selectable === []) {
+            return [];
+        }
+
+        return \App\Models\CreditCard\Transaction::query()
+            ->whereIn('user_card_id', UserCard::query()->ownedBy($userId)->select('id'))
+            ->whereIn('category_id', $selectable)
+            ->groupBy('category_id')
+            ->orderByRaw('COUNT(*) DESC')
+            ->limit(6)
+            ->pluck('category_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
     }
 
     /**

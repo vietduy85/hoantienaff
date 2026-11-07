@@ -275,7 +275,7 @@ class AffiliateImportShopee extends Command
                 // User mapping: sub_id1 → users.username → users.id
                 $username = $data['sub_id1'] ?? null;
                 if ($username && trim($username) !== '') {
-                    $user = User::where('username', trim($username))->first();
+                    $user = app(\App\Services\Affiliate\AffiliateSubId::class)->resolveUser(trim($username));
                     if ($user) {
                         $data['username'] = $user->username;
                         $data['user_id'] = $user->id;

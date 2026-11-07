@@ -51,7 +51,9 @@ class DirectLinkStrategy implements AffiliateLinkStrategy
 
         $cleanUrl = explode('?', $originalUrl)[0];
         $encodedUrl = rawurlencode($cleanUrl);
-        $subId = $linkRequest->user->username ?? '';
+        $subId = $linkRequest->user !== null
+            ? app(\App\Services\Affiliate\AffiliateSubId::class)->subIdFor($linkRequest->user, 'shopee', $linkRequest->user->username ?? '')
+            : '';
 
         $affiliateUrl = 'https://s.shopee.vn/an_redir'
             .'?origin_link='.$encodedUrl

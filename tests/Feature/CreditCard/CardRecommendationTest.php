@@ -182,7 +182,7 @@ class CardRecommendationTest extends TestCase
     }
 
     #[Test]
-    public function it_reports_below_minimum_spend(): void
+    public function it_shows_potential_cashback_with_minimum_spend_notice_when_below_minimum(): void
     {
         $category = $this->makeSystemCategory();
         $card = $this->makeUserCard($this->owner->id);
@@ -200,8 +200,11 @@ class CardRecommendationTest extends TestCase
         ]));
 
         $response->assertOk();
-        $response->assertJsonPath('data.my_cards.0.eligible', false);
-        $response->assertJsonPath('data.my_cards.0.reason', Transaction::REASON_BELOW_MINIMUM_SPEND);
+        $response->assertJsonPath('data.my_cards.0.eligible', true);
+        $response->assertJsonPath('data.my_cards.0.reason', null);
+        $response->assertJsonPath('data.my_cards.0.cashback', '30000.00');
+        $this->assertSame(3.0, (float) $response->json('data.my_cards.0.rate'));
+        $this->assertStringContainsString('tối thiểu', (string) $response->json('data.my_cards.0.min_spend_notice'));
     }
 
     // =====================================================================
@@ -235,6 +238,36 @@ class CardRecommendationTest extends TestCase
             ['C', 'A', 'B'],
             array_column($response->json('data.my_cards'), 'card_name')
         );
+    }
+
+    #[Test]
+    public function it_uses_the_desired_spend_tier_with_a_minimum_spend_notice(): void
+    {
+        $category = $this->makeSystemCategory();
+        $card = $this->makeUserCard($this->owner->id, ['desired_spend' => '10000000.00']);
+
+        $this->makePolicyForCard(
+            $card,
+            [
+                ['name' => 'Bậc 1', 'min' => 0, 'max' => 10000000],
+                ['name' => 'Bậc 2', 'min' => 10000000, 'max' => null],
+            ],
+            [
+                ['category_id' => $category->id, 'percent' => '1.000', 'only_tier' => 0],
+                ['category_id' => $category->id, 'percent' => '5.000', 'only_tier' => 1],
+            ]
+        );
+
+        $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.recommend', [
+            'amount' => 1000000,
+            'category_id' => $category->id,
+        ]));
+
+        $response->assertOk();
+        $response->assertJsonPath('data.my_cards.0.tier_name', 'Bậc 2');
+        $response->assertJsonPath('data.my_cards.0.cashback', '50000.00');
+        $this->assertSame(5.0, (float) $response->json('data.my_cards.0.rate'));
+        $this->assertStringContainsString('10.000.000', (string) $response->json('data.my_cards.0.min_spend_notice'));
     }
 
     #[Test]
@@ -796,7 +829,7 @@ class CardRecommendationTest extends TestCase
     }
 
     #[Test]
-    public function it_does_not_emit_max_spend_for_an_ineligible_card(): void
+    public function it_shows_potential_cashback_for_a_capped_card_below_minimum_spend(): void
     {
         $category = $this->makeSystemCategory();
         $card = $this->makeUserCard($this->owner->id, ['name' => 'Chưa đủ chi tiêu']);
@@ -814,12 +847,10 @@ class CardRecommendationTest extends TestCase
         ]));
 
         $response->assertOk();
-        // Thẻ vẫn hiển thị (có bậc >= ngưỡng) nhưng chưa đủ điều kiện ⇒ không gợi ý
-        // "nên chi tối đa".
-        $response->assertJsonPath('data.my_cards.0.eligible', false);
-        $response->assertJsonPath('data.my_cards.0.reason', Transaction::REASON_BELOW_MINIMUM_SPEND);
-        $response->assertJsonPath('data.my_cards.0.max_spend.amount', null);
-        $response->assertJsonPath('data.my_cards.0.max_spend.reason', 'not_applicable');
+        // Chưa đủ chi tiêu tối thiểu ⇒ tính tiềm năng theo tỷ lệ + nhắc mức tối thiểu.
+        $response->assertJsonPath('data.my_cards.0.eligible', true);
+        $response->assertJsonPath('data.my_cards.0.cashback', '30000.00');
+        $this->assertNotNull($response->json('data.my_cards.0.min_spend_notice'));
     }
 
     // =====================================================================

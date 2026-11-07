@@ -10,6 +10,7 @@ use App\Services\AccessTrade\AccessTradeConfig;
 use App\Services\AccessTrade\AccessTradeException;
 use App\Services\AccessTrade\AccessTradeLinkEnricher;
 use App\Services\AccessTrade\AccessTradeLinkService;
+use App\Services\AddLiveTag\ShopeeLinkClient;
 use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Services\AffiliateCacheService;
 use App\Services\CashbackCalculator;
@@ -39,6 +40,7 @@ class DashboardCreateDirectLinkController extends Controller
         private readonly AccessTradeConfig $accessTradeConfig,
         private readonly AccessTradeLinkService $accessTradeLink,
         private readonly AffiliateAccountResolver $affiliateAccounts,
+        private readonly ShopeeLinkClient $addLiveTagLink,
     ) {}
 
     public function store(Request $request): JsonResponse|RedirectResponse
@@ -671,7 +673,18 @@ class DashboardCreateDirectLinkController extends Controller
             ?? Setting::get('affiliate.direct.shopee_affiliate_id', '');
         $cleanUrl = $this->cleanShopeeProductUrl($resolvedUrl);
         $encodedUrl = rawurlencode($cleanUrl);
-        $subId = $user->username ?? '';
+        $subId = app(\App\Services\Affiliate\AffiliateSubId::class)->subIdFor($user, 'shopee', $user->username ?? '');
+
+        // Admin chọn "API AddLiveTag": nhờ API tạo s.shopee.vn/xxx. Chỉ nhận kết quả khi API tạo trên ĐÚNG
+        // tài khoản affiliate đang áp dụng cho user này; mọi trường hợp khác (lỗi, timeout, SubID lạ,
+        // user dùng tài khoản riêng) quay về link an_redir bên dưới như trước.
+        if ($this->addLiveTagLink->enabled()) {
+            $viaApi = $this->addLiveTagLink->generate($cleanUrl, $subId);
+
+            if ($viaApi !== null && ($affiliateId === '' || $viaApi['aff_id'] === trim((string) $affiliateId))) {
+                return $viaApi['short_link'];
+            }
+        }
 
         return 'https://s.shopee.vn/an_redir'
             .'?origin_link='.$encodedUrl

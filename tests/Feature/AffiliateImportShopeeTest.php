@@ -204,6 +204,29 @@ class AffiliateImportShopeeTest extends TestCase
         $this->assertEquals(18000.0, (float) $row->cashback_amount);
     }
 
+    public function test_import_attributes_hidden_subid_code_to_the_real_user_and_credits_wallet(): void
+    {
+        $code = app(\App\Services\Affiliate\AffiliateSubId::class)->codeFor($this->user);
+
+        $path = $this->createTempCsv($this->buildCsv([
+            'sub_id1' => $code,
+            'item_price' => '100000',
+            'quantity' => '1',
+            'total_product_commission' => '10000',
+            'net_commission' => '10000',
+            'affiliate_status' => 'Hoàn thành',
+        ]));
+
+        $this->artisan('affiliate:import-shopee', ['--file' => $path, '--allow-write' => true])
+            ->assertSuccessful();
+
+        $row = \App\Models\AffiliateOrderItem::where('order_id', 'ORD001')->firstOrFail();
+        $this->assertSame($this->user->id, $row->user_id);
+        $this->assertSame('testuser', $row->username);
+        $this->assertSame($code, $row->sub_id1);
+        $this->assertSame(4500.0, (float) $this->user->refresh()->wallet_balance);
+    }
+
     private function buildCsv(array $overrides): string
     {
         $defaults = [

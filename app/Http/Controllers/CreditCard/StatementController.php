@@ -20,6 +20,7 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Sao kê THỰC TẾ — khác với `TransactionHistoryController`.
@@ -81,12 +82,15 @@ class StatementController extends Controller
         // Đọc số ngày nhắc MỘT LẦN cho cả trang, rồi truyền vào từng dòng: đọc
         // trong `presentCard()` sẽ thành N+1 truy vấn trên trang có nhiều thẻ.
         $reminderDays = $this->settings->reminderDaysFor($userId);
+        // Số ngày dùng để TÍNH trạng thái: tắt nhắc trước hạn ⇒ 0 (cảnh báo đến
+        // hạn/quá hạn vẫn còn). Ô chọn số ngày trên trang vẫn hiện `$reminderDays`.
+        $effectiveDays = $this->settings->effectiveReminderDaysFor($userId);
 
         // Nạp sẵn kỳ + sao kê của mọi thẻ (2 query) thay vì nhiều query/thẻ.
         [$rows, $feeRows] = \App\Services\CreditCard\StatementReadCache::using($cards, fn (): array => [
             $this->sort
                 ->sort($sortMode, $cards, $today)
-                ->map(fn (UserCard $card): array => $this->presentCard($card, $today, $request, $reminderDays))
+                ->map(fn (UserCard $card): array => $this->presentCard($card, $today, $request, $effectiveDays))
                 ->all(),
             // Tab "Phí thường niên và chi tiêu tích lũy" dùng CÙNG danh sách thẻ và CÙNG
             // thứ tự sort, nhưng số liệu khác — dựng một lượt, read-only, ở service.
@@ -111,6 +115,7 @@ class StatementController extends Controller
             // Số ngày nhắc là thiết lập CHUNG của user: hiển thị MỘT ô duy nhất ở
             // đầu trang, không lặp lại theo từng thẻ.
             'reminderDays' => $reminderDays,
+            'reminderEnabled' => $this->settings->reminderEnabledFor($userId),
             'reminderMin' => CreditCardUserSetting::MIN_PAYMENT_REMINDER_DAYS,
             'reminderMax' => CreditCardUserSetting::MAX_PAYMENT_REMINDER_DAYS,
             'urls' => [
@@ -133,6 +138,101 @@ class StatementController extends Controller
     }
 
     /**
+     * Xuất Excel — /thetindung/sao-ke/xuat-excel
+     *
+     * Xuất ĐÚNG bảng đang xem: cùng kỳ đã chọn của từng thẻ (`period[<id>]`), cùng
+     * thứ tự sort, cùng số server tính (dư nợ = `closing_balance`). `?tab=fees` ⇒
+     * bảng phí thường niên & chi tiêu tích lũy. Chỉ đọc, không tạo kỳ.
+     */
+    public function export(Request $request): BinaryFileResponse
+    {
+        $userId = (int) $request->user()->id;
+        $today = CarbonImmutable::now();
+        $sortMode = $this->sort->normalizeMode(
+            $request->query('sort') ?? $request->cookie('credit-card-statements-sort')
+        );
+        $cards = $this->ownedCards($userId);
+        $effectiveDays = $this->settings->effectiveReminderDaysFor($userId);
+        $fees = $request->query('tab') === 'fees';
+
+        $rows = \App\Services\CreditCard\StatementReadCache::using($cards, fn (): array => $this->sort
+            ->sort($sortMode, $cards, $today)
+            ->map(fn (UserCard $card): array => $fees
+                ? $this->cumulative->row($card, $today)
+                : $this->presentCard($card, $today, $request, $effectiveDays))
+            ->all());
+
+        $path = $fees ? $this->exportFees($rows, $today) : $this->exportStatements($rows, $today);
+
+        $name = ($fees ? 'phi-thuong-nien-' : 'sao-ke-').$today->format('Y-m-d').'.xlsx';
+
+        return response()->download($path, $name)->deleteFileAfterSend(true);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     */
+    private function exportStatements(array $rows, CarbonImmutable $today): string
+    {
+        $columns = [
+            ['label' => 'Thẻ', 'width' => 28], ['label' => 'Ngân hàng', 'width' => 18], ['label' => '4 số cuối', 'width' => 10],
+            ['label' => 'Kỳ sao kê', 'width' => 24], ['label' => 'Tổng sao kê', 'type' => 'money'],
+            ['label' => 'Số tiền hoàn', 'type' => 'money'], ['label' => 'Dư nợ', 'type' => 'money'],
+            ['label' => 'Thanh toán tối thiểu', 'type' => 'money', 'width' => 20], ['label' => 'Hạn thanh toán', 'width' => 16],
+            ['label' => 'Trạng thái', 'width' => 18],
+        ];
+
+        $spend = $reward = $balance = '0';
+        $out = [];
+
+        foreach ($rows as $row) {
+            $p = $row['payment'];
+            $spend = \App\Support\CreditCard\Decimal::add($spend, $p['actual_spend']);
+            $reward = \App\Support\CreditCard\Decimal::add($reward, $p['actual_reward']);
+            $balance = \App\Support\CreditCard\Decimal::add($balance, $p['closing_balance']);
+
+            $out[] = [
+                $row['name'] ?: 'Thẻ tín dụng', $row['bank'], $row['card_number_last4'],
+                $row['period_bounds']['start_label'].' – '.$row['period_bounds']['end_label'],
+                $p['actual_spend'], $p['actual_reward'], $p['closing_balance'], $p['minimum_payment'] ?? null,
+                $p['due_label'] ?? null,
+                $p['statement_data_entered'] || $p['is_paid'] ? $p['status_label'] : 'Chưa nhập sao kê',
+            ];
+        }
+
+        return \App\Support\CreditCard\XlsxTable::write(
+            'Sao ke', 'Sao kê thẻ tín dụng', 'Xuất ngày '.$today->format('d/m/Y').' · Đơn vị tiền: VND',
+            $columns, $out, ['Tổng cộng', null, null, null, $spend, $reward, $balance, null, null, null],
+        );
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     */
+    private function exportFees(array $rows, CarbonImmutable $today): string
+    {
+        $columns = [
+            ['label' => 'Thẻ', 'width' => 28], ['label' => 'Ngân hàng', 'width' => 18],
+            ['label' => 'Phí thường niên', 'type' => 'money'], ['label' => 'Ngày tính phí tiếp theo', 'width' => 20],
+            ['label' => 'Ngưỡng miễn phí', 'type' => 'money'], ['label' => 'Chi tiêu lũy kế', 'type' => 'money'],
+            ['label' => 'Còn thiếu', 'type' => 'money'], ['label' => 'Tiến độ', 'type' => 'percent', 'width' => 10],
+            ['label' => 'Chi tiêu kỳ hiện tại', 'type' => 'money', 'width' => 20], ['label' => 'Mốc lũy kế kỳ trước', 'type' => 'money', 'width' => 20],
+        ];
+
+        $out = array_map(fn (array $fee): array => [
+            $fee['name'] ?: 'Thẻ tín dụng', $fee['bank'], $fee['annual_fee'],
+            $fee['next_annual_fee_date'] === null ? null : CarbonImmutable::parse($fee['next_annual_fee_date'])->format('d/m/Y'),
+            $fee['threshold'], $fee['cumulative'], $fee['reached'] ? '0' : $fee['remaining'],
+            $fee['progress_percent'], $fee['period_spend'], $fee['baseline'],
+        ], $rows);
+
+        return \App\Support\CreditCard\XlsxTable::write(
+            'Phi thuong nien', 'Phí thường niên và chi tiêu tích lũy', 'Xuất ngày '.$today->format('d/m/Y').' · Đơn vị tiền: VND',
+            $columns, $out,
+        );
+    }
+
+    /**
      * API đọc — /thetindung/api/sao-ke
      *
      * Trả về ĐÚNG những gì trang HTML đang hiển thị, cùng thứ tự, để không có hai
@@ -146,10 +246,11 @@ class StatementController extends Controller
             $request->query('sort') ?? $request->cookie('credit-card-statements-sort')
         );
         $reminderDays = $this->settings->reminderDaysFor($userId);
+        $effectiveDays = $this->settings->effectiveReminderDaysFor($userId);
 
         $data = $this->sort
             ->sort($sortMode, $this->ownedCards($userId), $today)
-            ->map(fn (UserCard $card): array => $this->presentCard($card, $today, $request, $reminderDays))
+            ->map(fn (UserCard $card): array => $this->presentCard($card, $today, $request, $effectiveDays))
             ->all();
 
         return response()->json([
@@ -157,6 +258,7 @@ class StatementController extends Controller
             'sort_mode' => $sortMode,
             'sort_modes' => CreditCardCardSortService::modes(),
             'payment_reminder_days' => $reminderDays,
+            'payment_reminder_enabled' => $this->settings->reminderEnabledFor($userId),
         ]);
     }
 
@@ -385,6 +487,7 @@ class StatementController extends Controller
             'name' => $card->name,
             'card_number_last4' => $card->card_number_last4,
             'bank' => $card->bank?->name,
+            'color' => \App\Support\CreditCard\CardColor::for($card),
             'sort_order' => (int) $card->sort_order,
             // Thẻ chưa có sao kê vẫn sửa được (đó là lúc cần nhập); có sao kê
             // trong kỳ đã chốt thì không. View chỉ đọc cờ này.
@@ -499,7 +602,7 @@ class StatementController extends Controller
         return $this->statements->paymentState(
             $statement,
             $this->statements->dueDateFor($card, $period, $period->period_end),
-            $this->settings->reminderDaysFor((int) $request->user()->id),
+            $this->settings->effectiveReminderDaysFor((int) $request->user()->id),
         );
     }
 }

@@ -46,9 +46,11 @@ class TikTokAffiliateSearchLinkProvider implements AffiliateSearchLinkProvider
         try {
             $creator = $this->creatorFor($username);
 
+            $subId = app(\App\Services\Affiliate\AffiliateSubId::class)->subIdForUsername($username, 'tiktok');
+
             $response = $creator !== null
-                ? $this->client->createAffiliateLink($searchUrl, $username, $creator)
-                : $this->client->createAffiliateLink($searchUrl, $username);
+                ? $this->client->createAffiliateLink($searchUrl, $subId, $creator)
+                : $this->client->createAffiliateLink($searchUrl, $subId);
 
             $data = $response->getResult();
 

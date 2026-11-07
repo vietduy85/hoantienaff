@@ -30,6 +30,11 @@
                 Danh mục hệ thống do quản trị viên quản lý. Bạn có thể tạo danh mục riêng để theo dõi chi tiêu theo nhu cầu,
                 rồi gom nhiều danh mục thành <strong>combo</strong> để áp hoàn tiền cho cả nhóm.
             </p>
+            <a href="{{ route('credit-cards.category-keywords') }}" data-testid="category-keywords-link"
+               class="inline-flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm font-semibold text-emerald-800">
+                <span>Cấu hình từ khóa → danh mục (dùng khi AI đọc ảnh, giọng nói)</span>
+                <span aria-hidden="true">→</span>
+            </a>
         </div>
 
         {{-- Thông báo --}}

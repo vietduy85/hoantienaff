@@ -70,6 +70,41 @@ return [
         'creator_username' => env('RIOHUB_CREATOR_USERNAME'),
     ],
 
+    /*
+     * Gemini — trích xuất giao dịch thẻ tín dụng từ giọng nói / ảnh.
+     * Key CHỈ ở `.env` (GEMINI_API_KEY), chỉ server gọi, không bao giờ xuống trình duyệt.
+     * `daily_limit` = số lượt AI mỗi người dùng mỗi ngày (chặn lạm dụng + chi phí).
+     */
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-3.1-flash-lite'),
+        'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
+        'daily_limit' => (int) env('GEMINI_DAILY_LIMIT', 30),
+        // Bật lịch tự trừ phí AI vào ví mỗi Thứ Hai (xem routes/console.php).
+        'weekly_settlement' => (bool) env('GEMINI_WEEKLY_SETTLEMENT', false),
+    ],
+
+    /*
+     * Meta Graph API — comment link hoàn tiền lên Reels của CHÍNH Page Facebook / Instagram
+     * Professional của HoanTien (kho Reels do admin nhập ở Admin > Kho Reels).
+     * Token chỉ ở `.env`, chỉ server dùng, không ghi log. Mặc định TẮT.
+     * Quyền cần: pages_manage_engagement, pages_read_engagement (FB);
+     * instagram_basic, instagram_manage_comments (IG qua Facebook Login).
+     */
+    'meta' => [
+        'reels_enabled' => (bool) env('SOCIAL_REELS_ENABLED', false),
+        'graph_url' => env('META_GRAPH_URL', 'https://graph.facebook.com'),
+        'graph_version' => env('META_GRAPH_VERSION', 'v23.0'),
+        'page_id' => env('META_PAGE_ID'),
+        'page_token' => env('META_PAGE_TOKEN'),
+        'ig_user_id' => env('META_IG_USER_ID'),
+        // Trống = dùng page_token (IG Professional gắn với Page).
+        'ig_token' => env('META_IG_TOKEN'),
+        'timeout' => (int) env('META_TIMEOUT', 10),
+        // Số comment tối đa mỗi người dùng mỗi ngày (chống spam Reels).
+        'daily_limit_per_user' => (int) env('SOCIAL_REELS_DAILY_LIMIT', 20),
+    ],
+
     'shopeefood' => [
         'base_url' => env('SHOPEEFOOD_API_URL', 'https://data.addlivetag.com/shopeefood'),
         'cookie' => env('SHOPEEFOOD_COOKIE'),
@@ -88,6 +123,10 @@ return [
         'base_url' => env('ADDLIVETAG_BASE_URL', 'https://data.addlivetag.com'),
         'conversions_base_url' => env('ADDLIVETAG_CONVERSIONS_URL', 'https://addlivetag.com/api/v1/conversions.php'),
         'api_key' => env('ADDLIVETAG_API_KEY'),
+        // Tạo link Shopee qua API (chọn trong Admin > Cấu hình affiliate). Dùng chung api_key ở trên.
+        'shopee_link_url' => env('ADDLIVETAG_SHOPEE_LINK_URL', 'https://addlivetag.com/api/v1/shopee-link.php'),
+        'shopee_link_connect_timeout' => (int) env('ADDLIVETAG_SHOPEE_LINK_CONNECT_TIMEOUT', 3),
+        'shopee_link_timeout' => (int) env('ADDLIVETAG_SHOPEE_LINK_TIMEOUT', 6),
         'max_sync_pages' => (int) env('ADDLIVETAG_MAX_SYNC_PAGES', 100),
 
         // Tier HH Sàn (Shopee) của tài khoản affiliate mình, đo từ đơn thực nhận 09–10/2026.

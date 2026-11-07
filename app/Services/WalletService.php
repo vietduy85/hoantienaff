@@ -303,6 +303,52 @@ class WalletService
         });
     }
 
+    /**
+     * Trừ phí AI (Gemini) đã quyết toán theo tuần.
+     *
+     * PHẢI gọi trong transaction với `$user` đã `lockForUpdate()` (xem
+     * `GeminiWeeklySettlement`). Ghi dạng `adjustment` + `reference_type =
+     * 'gemini_settlement'` để dùng lại enum `type` sẵn có (không đổi schema bảng ví);
+     * unique index (reference_type, reference_id, type) chặn trừ trùng một quyết toán.
+     * Không đụng `total_earned` (đây không phải khoản kiếm được).
+     *
+     * @param  array<string, mixed>  $metadata
+     */
+    public function debitAiUsage(User $user, float $amount, int $settlementId, string $description, array $metadata = []): WalletTransaction
+    {
+        $balanceBefore = $this->getBalance($user);
+
+        if ($amount <= 0 || $balanceBefore < $amount) {
+            throw new InsufficientBalanceException($balanceBefore, $amount);
+        }
+
+        $balanceAfter = round($balanceBefore - $amount, 2);
+
+        $transaction = WalletTransaction::create([
+            'running_no' => $this->generateRunningNo(),
+            'user_id' => $user->id,
+            'username' => $user->username,
+            'platform' => null,
+            'type' => WalletTransaction::TYPE_ADJUSTMENT,
+            'direction' => WalletTransaction::DIRECTION_DEBIT,
+            'amount' => $amount,
+            'balance_before' => $balanceBefore,
+            'balance_after' => $balanceAfter,
+            'reference_type' => 'gemini_settlement',
+            'reference_id' => $settlementId,
+            'description' => $description,
+            'status' => WalletTransaction::STATUS_COMPLETED,
+            'completed_at' => now(),
+            'processed_by' => null,
+            'metadata' => $metadata + ['source' => 'gemini_ai_weekly'],
+        ]);
+
+        $user->wallet_balance = $balanceAfter;
+        $user->save();
+
+        return $transaction;
+    }
+
     public function getBalance(User $user): float
     {
         return (float) $user->wallet_balance;

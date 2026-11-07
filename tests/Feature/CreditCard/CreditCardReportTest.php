@@ -400,8 +400,10 @@ class CreditCardReportTest extends TestCase
         $options = app(CreditCardReportService::class)->periodOptions(collect([$this->cardA]));
 
         $this->assertSame(CreditCardReportService::PERIOD_CURRENT, $options[0]['key']);
+        // Ngay sau kỳ hiện tại là hai khoảng nhiều kỳ (bản thiết kế Báo cáo).
+        $this->assertSame([CreditCardReportService::PERIOD_LAST_3, CreditCardReportService::PERIOD_LAST_6], [$options[1]['key'], $options[2]['key']]);
 
-        $keys = array_slice(array_column($options, 'key'), 1);
+        $keys = array_slice(array_column($options, 'key'), 3);
         $sorted = $keys;
         rsort($sorted);
         $this->assertSame($sorted, $keys);

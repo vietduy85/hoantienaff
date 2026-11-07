@@ -38,12 +38,14 @@ class CreditCardSettingController extends Controller
         [$setting, $days] = $this->settings->updateReminderDays(
             (int) $request->user()->id,
             $request->reminderDays(),
+            $request->reminderEnabled(),
         );
 
         return response()->json([
             'data' => [
                 'user_id' => (int) $setting->user_id,
                 'payment_reminder_days' => $days,
+                'payment_reminder_enabled' => $setting->payment_reminder_enabled ?? true,
             ],
         ]);
     }
