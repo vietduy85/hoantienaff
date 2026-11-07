@@ -42,8 +42,10 @@ class GeminiTransactionExtractor
     }
 
     /**
-     * @param  array<int, string>  $cards       [user_card_id => nhãn duy nhất trong danh sách]
-     * @param  array<int, string>  $categories  [category_id => tên]
+     * @param  array<int, string>  $cards          [user_card_id => nhãn duy nhất trong danh sách]
+     * @param  array<int, string>  $categories     [category_id => tên]
+     * @param  list<array{key: string, category_id: int}>  $keywordRules  từ khóa → danh mục của người dùng
+     *                                              (CHỈ dùng với ảnh; xem {@see applyKeywordRules})
      * @return array{rows: list<array{date: string, amount: int, card_id: ?int, category_id: ?int}>, warnings: list<string>, usage: array<string, mixed>}
      *
      * @throws GeminiException
@@ -55,14 +57,14 @@ class GeminiTransactionExtractor
         array $cards,
         array $categories,
         CarbonImmutable $today,
-        array $keywordGroups = [],
+        array $keywordRules = [],
     ): array {
         if (! $this->isConfigured()) {
             throw new GeminiException('Tính năng nhập bằng AI chưa được cấu hình.', 503);
         }
 
         $response = $this->call([
-            ['text' => $this->buildPrompt($kind, $today, array_values($cards), array_values($categories), $keywordGroups)],
+            ['text' => $this->buildPrompt($kind, $today, array_values($cards), array_values($categories))],
             ['inline_data' => ['mime_type' => $mime, 'data' => base64_encode($bytes)]],
         ]);
 
@@ -75,15 +77,22 @@ class GeminiTransactionExtractor
         $this->logUsage($kind, $usage);
 
         // `usage` để caller ghi chi phí (`GeminiUsageRecorder`).
-        return $this->parse($text, $today, $cards, $categories) + ['usage' => $usage];
+        return $this->parse($text, $today, $cards, $categories, $kind === self::KIND_IMAGE ? $keywordRules : [])
+            + ['usage' => $usage];
     }
 
-    public function buildPrompt(string $kind, CarbonImmutable $today, array $cardLabels, array $categoryNames, array $keywordGroups = []): string
+    /**
+     * Ảnh có thêm cột thứ 5 "cửa hàng" (tên/nội dung giao dịch ghi trên ảnh) để SERVER
+     * đối chiếu từ khóa → danh mục. Giọng nói giữ đúng 4 cột đã test, không thêm token.
+     */
+    public function buildPrompt(string $kind, CarbonImmutable $today, array $cardLabels, array $categoryNames): string
     {
-        $task = $kind === self::KIND_AUDIO
-            ? 'Nghe ghi âm tiếng Việt, trích xuất các giao dịch chi tiêu bằng thẻ tín dụng.'
-            : 'Đọc ảnh (sao kê, thông báo ngân hàng hoặc hóa đơn), trích xuất MỌI khoản chi tiêu nhìn thấy. '
-                .'Bỏ qua khoản thanh toán dư nợ, hoàn tiền, tiền vào. Chỉ ghi dữ liệu nhìn thấy, không suy đoán.';
+        $image = $kind !== self::KIND_AUDIO;
+
+        $task = $image
+            ? 'Đọc ảnh (sao kê, thông báo ngân hàng hoặc hóa đơn), trích xuất MỌI khoản chi tiêu nhìn thấy. '
+                .'Bỏ qua khoản thanh toán dư nợ, hoàn tiền, tiền vào. Chỉ ghi dữ liệu nhìn thấy, không suy đoán.'
+            : 'Nghe ghi âm tiếng Việt, trích xuất các giao dịch chi tiêu bằng thẻ tín dụng.';
 
         return $task.' Hôm nay là '.$today->toDateString().' ('.self::WEEKDAYS[$today->dayOfWeek].'). '
             .'Quy đổi ngày tương đối (hôm qua, sáng nay, mùng 3...) ra ngày cụ thể. '
@@ -92,42 +101,26 @@ class GeminiTransactionExtractor
             ." (không chắc thì '".self::UNKNOWN."'). "
             .'Danh mục chọn đúng 1 trong: '.implode(' | ', [...$categoryNames, self::UNKNOWN])
             ." (không chắc thì '".self::UNKNOWN."'). "
-            .$this->keywordHint($keywordGroups)
             .'Số tiền là số nguyên VNĐ dương (không dấu chấm, không đơn vị). '
-            .'Mỗi giao dịch một dòng, đúng dạng: ngày|số tiền|thẻ|danh mục (không giải thích, không tiêu đề).';
-    }
-
-    /**
-     * Từ khóa → danh mục do hệ thống/người dùng cấu hình. Là QUY TẮC ưu tiên: nội dung
-     * có từ khóa nào thì dùng danh mục đó (từ khóa dài/cụ thể hơn thắng, vd. "shopeefood"
-     * thắng "shopee"). Chỉ nhận danh mục có trong danh sách đóng.
-     *
-     * @param  array<string, list<string>>  $groups tên danh mục => từ khóa
-     */
-    private function keywordHint(array $groups): string
-    {
-        $parts = [];
-
-        foreach ($groups as $category => $words) {
-            if ($words !== []) {
-                $parts[] = implode(', ', $words).' => '.$category;
-            }
-        }
-
-        return $parts === []
-            ? ''
-            : 'Quy tắc từ khóa (nếu nội dung/tên cửa hàng chứa từ khóa thì CHỌN danh mục tương ứng, từ khóa dài hơn ưu tiên hơn): '
-                .implode('; ', $parts).'. ';
+            .($image
+                ? 'Mỗi giao dịch một dòng, đúng dạng: ngày|số tiền|thẻ|danh mục|cửa hàng '
+                    .'(cửa hàng = tên nơi chi tiêu/nội dung giao dịch ghi trên ảnh, ngắn gọn, để rỗng nếu không thấy; '
+                    .'không giải thích, không tiêu đề).'
+                : 'Mỗi giao dịch một dòng, đúng dạng: ngày|số tiền|thẻ|danh mục (không giải thích, không tiêu đề).');
     }
 
     /**
      * Kiểm từng dòng output. Dòng sai bị bỏ kèm cảnh báo — không lưu âm thầm.
      *
+     * Nếu có `$keywordRules` (chỉ ảnh), cột thứ 5 "cửa hàng" được đối chiếu với từ khóa
+     * của người dùng; khớp thì danh mục theo từ khóa GHI ĐÈ danh mục AI chọn.
+     *
      * @param  array<int, string>  $cards
      * @param  array<int, string>  $categories
+     * @param  list<array{key: string, category_id: int}>  $keywordRules
      * @return array{rows: list<array{date: string, amount: int, card_id: ?int, category_id: ?int}>, warnings: list<string>}
      */
-    public function parse(string $text, CarbonImmutable $today, array $cards, array $categories): array
+    public function parse(string $text, CarbonImmutable $today, array $cards, array $categories, array $keywordRules = []): array
     {
         $cardIds = $this->nameIndex($cards);
         $categoryIds = $this->nameIndex($categories);
@@ -144,15 +137,17 @@ class GeminiTransactionExtractor
                 break;
             }
 
-            $parts = array_map('trim', explode('|', $line));
+            // Tối đa 5 cột; dấu `|` thừa (nếu có) nằm trong cột cuối ("cửa hàng").
+            $parts = array_map('trim', explode('|', $line, 5));
 
-            if (count($parts) !== 4) {
+            if (count($parts) < 4) {
                 $warnings[] = "Dòng {$n}: không đọc được, đã bỏ qua.";
 
                 continue;
             }
 
             [$rawDate, $rawAmount, $rawCard, $rawCategory] = $parts;
+            $merchant = $parts[4] ?? '';
 
             $amount = $this->parseAmount($rawAmount);
 
@@ -176,11 +171,43 @@ class GeminiTransactionExtractor
                 'date' => $date,
                 'amount' => $amount,
                 'card_id' => $cardIds[$this->key($rawCard)] ?? null,
-                'category_id' => $categoryIds[$this->key($rawCategory)] ?? null,
+                'category_id' => $this->applyKeywordRules($merchant, $keywordRules)
+                    ?? ($categoryIds[$this->key($rawCategory)] ?? null),
             ];
         }
 
         return ['rows' => $rows, 'warnings' => $warnings];
+    }
+
+    /**
+     * Danh mục theo từ khóa đầu tiên khớp trong tên cửa hàng, hoặc null.
+     *
+     * `$rules` đã xếp từ khóa dài trước nên "shopeefood" thắng "shopee". So khớp theo TỪ
+     * (bỏ dấu, chữ thường, dấu câu thành khoảng trắng): từ khóa phải khớp ĐẦU một từ — "kfc" khớp "KFCWEB" (tên dính liền hay gặp trên sao kê) nhưng "spa" không khớp "dispatch".
+     *
+     * @param  list<array{key: string, category_id: int}>  $rules  key đã chuẩn hóa bằng {@see normalizeForMatch}
+     */
+    private function applyKeywordRules(string $merchant, array $rules): ?int
+    {
+        if ($rules === [] || trim($merchant) === '') {
+            return null;
+        }
+
+        $haystack = ' '.self::normalizeForMatch($merchant).' ';
+
+        foreach ($rules as $rule) {
+            if ($rule['key'] !== '' && str_contains($haystack, ' '.$rule['key'])) {
+                return (int) $rule['category_id'];
+            }
+        }
+
+        return null;
+    }
+
+    /** Chữ thường, bỏ dấu, mọi ký tự không phải chữ/số thành một khoảng trắng. */
+    public static function normalizeForMatch(string $value): string
+    {
+        return trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii($value))));
     }
 
     /**

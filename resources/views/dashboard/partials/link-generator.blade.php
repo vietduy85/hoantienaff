@@ -212,7 +212,7 @@
                                 x-bind:class="p === 'facebook' ? 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100' : 'bg-pink-50 border-pink-200 text-pink-700 hover:bg-pink-100'"
                                 class="flex-1 h-11 rounded-xl border-2 text-sm font-semibold transition-all duration-150 disabled:opacity-60 flex items-center justify-center gap-1.5"
                             >
-                                <span x-text="reelBusy === p ? 'Đang comment…' : (p === 'facebook' ? '🎬 Reels Facebook' : '🎬 Reels Instagram')"></span>
+                                <span x-text="reelBusy === p ? 'Đang mở…' : (p === 'facebook' ? '🎬 Reels Facebook' : '🎬 Reels Instagram')"></span>
                             </button>
                         </template>
                     </div>

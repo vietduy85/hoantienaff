@@ -68,7 +68,9 @@ class DashboardController extends Controller
                 ? \App\Models\AffiliateOrderItem::STATUS_COMMISSION_INVALID
                 : $o->affiliate_status);
 
-        return view('dashboard', [
+        $view = app(\App\Services\UiVersionService::class)->isNew($user) ? 'dashboard-v2' : 'dashboard';
+
+        return view($view, [
             'walletAvailable' => $wallet->getAvailableBalance($user),
             'walletPending' => $walletPending,
             'recentOrders' => $recentOrders,

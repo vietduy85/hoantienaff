@@ -49,6 +49,7 @@
                     <li><a href="{{ route('page.terms') }}" class="text-sm text-gray-500 hover:text-emerald-600 transition-colors">Điều khoản sử dụng</a></li>
                     <li><a href="{{ route('page.refund') }}" class="text-sm text-gray-500 hover:text-emerald-600 transition-colors">Chính sách hoàn tiền</a></li>
                     <li><a href="{{ route('page.cookie') }}" class="text-sm text-gray-500 hover:text-emerald-600 transition-colors">Cookie Policy</a></li>
+                    <li><a href="{{ route('data-deletion.show') }}" class="text-sm text-gray-500 hover:text-emerald-600 transition-colors">Xóa dữ liệu</a></li>
                 </ul>
                 <div class="mt-4 space-y-2">
                     <h3 class="text-sm font-semibold text-gray-900 mb-3">Hỗ trợ</h3>

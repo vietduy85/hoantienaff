@@ -30,6 +30,7 @@ class SocialReelCommentTest extends TestCase
             'services.meta.ig_user_id' => '222',
             'services.meta.ig_token' => null,
             'services.meta.daily_limit_per_user' => 20,
+            'services.meta.reels_mode' => 'api',
         ]);
 
         $this->user = User::factory()->create();
@@ -201,5 +202,70 @@ class SocialReelCommentTest extends TestCase
 
         $this->postComment($this->link(), 'instagram')->assertOk()->assertJson(['reel_url' => 'https://www.instagram.com/reel/AbC/']);
         Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://graph.test/v23.0/1789/comments');
+    }
+
+    public function test_preview_picks_reel_without_commenting_or_writing(): void
+    {
+        Http::fake();
+        $reel = $this->reel();
+        $link = $this->link();
+
+        $this->actingAs($this->user)->getJson(route('link-requests.reel-preview', [$link, 'platform' => 'facebook']))
+            ->assertOk()
+            ->assertJson(['ok' => true, 'reel_id' => $reel->id, 'reel_url' => $reel->permalink]);
+
+        Http::assertNothingSent();
+        $this->assertSame(0, SocialReelComment::count());
+        $this->assertSame(0, $reel->fresh()->usage_count);
+    }
+
+    public function test_preview_reports_unavailable_when_no_reel_or_link_not_ready_or_not_owner(): void
+    {
+        $link = $this->link();
+        $this->actingAs($this->user)->getJson(route('link-requests.reel-preview', [$link, 'platform' => 'facebook']))
+            ->assertOk()->assertJson(['ok' => false, 'reel_url' => null]);
+
+        $this->reel();
+        $pending = $this->link(['status' => 'pending']);
+        $this->actingAs($this->user)->getJson(route('link-requests.reel-preview', [$pending, 'platform' => 'facebook']))
+            ->assertOk()->assertJson(['ok' => false]);
+
+        $other = User::factory()->create();
+        $this->actingAs($other)->getJson(route('link-requests.reel-preview', [$link, 'platform' => 'facebook']))->assertNotFound();
+        $this->actingAs($this->user)->getJson(route('link-requests.reel-preview', [$link, 'platform' => 'bad']))->assertStatus(422);
+    }
+
+    public function test_comment_uses_previewed_reel_id_and_ignores_invalid_ones(): void
+    {
+        Http::fake(['graph.test/*' => Http::response(['id' => 'c1'])]);
+        $this->reel(['media_id' => '9001', 'permalink' => 'https://www.facebook.com/reel/9001']);
+        $chosen = $this->reel(['media_id' => '9002', 'permalink' => 'https://www.facebook.com/reel/9002']);
+        $link = $this->link();
+
+        $this->actingAs($this->user)->postJson(route('link-requests.reel-comment', $link), ['platform' => 'facebook', 'reel_id' => $chosen->id])
+            ->assertOk()->assertJson(['reel_url' => $chosen->permalink]);
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://graph.test/v23.0/9002/comments');
+
+        // Reels thuộc nền tảng khác (hoặc không tồn tại) không được dùng: quay về cách chọn thường.
+        $ig = $this->reel(['platform' => SocialReel::INSTAGRAM, 'media_id' => '1789', 'permalink' => 'https://www.instagram.com/reel/AbC/']);
+        $link2 = $this->link();
+        $this->actingAs($this->user)->postJson(route('link-requests.reel-comment', $link2), ['platform' => 'facebook', 'reel_id' => $ig->id])
+            ->assertOk();
+        $this->assertSame('facebook', SocialReelComment::where('link_request_id', $link2->id)->firstOrFail()->platform);
+        $this->assertNotSame($ig->id, SocialReelComment::where('link_request_id', $link2->id)->value('social_reel_id'));
+    }
+
+    public function test_preview_after_comment_returns_the_commented_reel(): void
+    {
+        Http::fake(['graph.test/*' => Http::response(['id' => 'c1'])]);
+        $first = $this->reel(['media_id' => '9001', 'permalink' => 'https://www.facebook.com/reel/9001']);
+        $this->reel(['media_id' => '9002', 'permalink' => 'https://www.facebook.com/reel/9002']);
+        $link = $this->link();
+
+        $this->postComment($link)->assertOk();
+        $used = SocialReelComment::firstOrFail()->reel;
+
+        $this->actingAs($this->user)->getJson(route('link-requests.reel-preview', [$link, 'platform' => 'facebook']))
+            ->assertOk()->assertJson(['reel_id' => $used->id, 'reel_url' => $used->permalink]);
     }
 }

@@ -32,7 +32,7 @@
             </p>
             <a href="{{ route('credit-cards.category-keywords') }}" data-testid="category-keywords-link"
                class="inline-flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm font-semibold text-emerald-800">
-                <span>Cấu hình từ khóa → danh mục (dùng khi AI đọc ảnh, giọng nói)</span>
+                <span>Cấu hình từ khóa → danh mục (dùng khi nhập giao dịch bằng ảnh)</span>
                 <span aria-hidden="true">→</span>
             </a>
         </div>

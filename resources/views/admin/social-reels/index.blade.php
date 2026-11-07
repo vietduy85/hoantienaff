@@ -48,6 +48,28 @@
             </p>
         </div>
 
+        {{-- Khuyến mãi Facebook / Instagram so với tỉ lệ Shopee --}}
+        @if ($canEditApi)
+            <form method="POST" action="{{ route('admin.social-reels.promo') }}" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3" data-testid="reel-promo">
+                @csrf
+                @method('PUT')
+                <h3 class="text-sm font-bold text-gray-800">Khuyến mãi Facebook / Instagram</h3>
+                <p class="text-xs text-gray-500">Hoàn tiền gấp bao nhiêu lần tỉ lệ Shopee (VD 1,2). Dùng để tính số tiền hoàn ước tính ở giao diện 2. Để trống = chưa có khuyến mãi.</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    @foreach ([['facebook', 'Facebook', 'text-sky-800'], ['instagram', 'Instagram', 'text-pink-800']] as [$p, $label, $cls])
+                        <label class="block">
+                            <span class="block text-sm font-semibold {{ $cls }} mb-1">{{ $label }} gấp … lần Shopee</span>
+                            <input type="text" name="multiplier_{{ $p }}" inputmode="decimal" maxlength="5" placeholder="VD 1,2"
+                                   value="{{ old('multiplier_'.$p, $multipliers[$p] !== '' ? str_replace('.', ',', $multipliers[$p]) : '') }}"
+                                   class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                            @error('multiplier_'.$p)<span class="text-xs text-red-600">{{ $message }}</span>@enderror
+                        </label>
+                    @endforeach
+                </div>
+                <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl">Lưu khuyến mãi</button>
+            </form>
+        @endif
+
         {{-- API Facebook / Instagram --}}
         <details class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4" data-testid="api-settings" @if (! $configured['facebook'] && ! $configured['instagram']) open @endif>
             <summary class="cursor-pointer font-semibold text-gray-800">⚙️ API Facebook / Instagram</summary>

@@ -4,12 +4,13 @@ namespace App\Services\CreditCard;
 
 use App\Models\CreditCard\Category;
 use App\Models\CreditCard\CategoryKeyword;
+use App\Services\CreditCard\Ai\GeminiTransactionExtractor;
 use App\Support\CreditCard\DefaultCategoryKeywords;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * Từ khóa → danh mục cho việc đọc ảnh/giọng nói bằng AI.
+ * Từ khóa → danh mục cho việc đọc ẢNH bằng AI (server đối chiếu với tên cửa hàng AI đọc được).
  *
  * Hai lớp: BỘ MẶC ĐỊNH của hệ thống (`DefaultCategoryKeywords`, trong code) và phần
  * GHI ĐÈ của từng người dùng (bảng `credit_card_category_keywords`):
@@ -25,8 +26,6 @@ use InvalidArgumentException;
 class CategoryKeywordService
 {
     public const MAX_CUSTOM = 200;
-
-    public const MAX_FOR_PROMPT = 300;
 
     public static function keyOf(string $keyword): string
     {
@@ -85,23 +84,27 @@ class CategoryKeywordService
     }
 
     /**
-     * Gợi ý cho prompt AI: tên danh mục => các từ khóa. Từ khóa dài (cụ thể) xếp trước
-     * để khi bị cắt ở trần thì giữ lại những từ có nghĩa nhất.
+     * Quy tắc đối chiếu cho việc đọc ẢNH: từ khóa (đã chuẩn hóa để so khớp) → id danh mục,
+     * từ khóa dài/cụ thể xếp trước ("shopeefood" thắng "shopee"). Server tự đối chiếu với
+     * "cửa hàng" AI đọc được — danh sách này KHÔNG gửi lên AI nên không tốn token.
      *
-     * @return array<string, list<string>>
+     * @return list<array{key: string, category_id: int}>
      */
-    public function forPrompt(int $userId): array
+    public function rules(int $userId): array
     {
-        $rows = collect($this->state($userId)['keywords'])
-            ->sortByDesc(fn (array $r): int => mb_strlen($r['keyword']))
-            ->take(self::MAX_FOR_PROMPT);
+        $rules = [];
 
-        $groups = [];
-        foreach ($rows as $r) {
-            $groups[$r['category_name']][] = $r['keyword'];
+        foreach ($this->state($userId)['keywords'] as $row) {
+            $key = GeminiTransactionExtractor::normalizeForMatch($row['keyword']);
+
+            if ($key !== '') {
+                $rules[] = ['key' => $key, 'category_id' => $row['category_id']];
+            }
         }
 
-        return $groups;
+        usort($rules, fn (array $x, array $y): int => [strlen($y['key']), $x['key']] <=> [strlen($x['key']), $y['key']]);
+
+        return $rules;
     }
 
     /**

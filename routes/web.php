@@ -94,6 +94,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/link-requests', [DashboardController::class, 'store'])->name('link-requests.store')->middleware('forensic');
     Route::post('/link-requests/{linkRequest}/toggle-pin', [DashboardController::class, 'togglePin'])->name('link-requests.toggle-pin');
     // Comment link hoàn tiền lên Reels của Page/IG HoanTien (tắt mặc định: services.meta.reels_enabled).
+    Route::get('/link-requests/{linkRequest}/reel-preview', [App\Http\Controllers\SocialReelCommentController::class, 'preview'])
+        ->whereNumber('linkRequest')
+        ->middleware('throttle:60,1')
+        ->name('link-requests.reel-preview');
     Route::post('/link-requests/{linkRequest}/reel-comment', [App\Http\Controllers\SocialReelCommentController::class, 'store'])
         ->whereNumber('linkRequest')
         ->middleware('throttle:10,1')
@@ -475,6 +479,25 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->middleware('role:Admin')
         ->name('gemini-pricing.update');
 
+    // Yêu cầu xóa dữ liệu Facebook/Instagram (từ trang công khai /data-deletion): Admin duyệt và xử lý.
+    Route::middleware('role:Admin')->prefix('data-deletion')->name('data-deletion.')->group(function () {
+        Route::get('/', [App\Http\Controllers\Admin\DataDeletionRequestController::class, 'index'])->name('index');
+        Route::get('/{deletionRequest}', [App\Http\Controllers\Admin\DataDeletionRequestController::class, 'show'])
+            ->whereNumber('deletionRequest')->name('show');
+        Route::post('/{deletionRequest}/process', [App\Http\Controllers\Admin\DataDeletionRequestController::class, 'process'])
+            ->whereNumber('deletionRequest')->middleware('throttle:10,1')->name('process');
+        Route::post('/{deletionRequest}/reject', [App\Http\Controllers\Admin\DataDeletionRequestController::class, 'reject'])
+            ->whereNumber('deletionRequest')->name('reject');
+    });
+
+    // Chọn phiên bản giao diện trang chủ/menu (1 = hiện tại, 2 = mới) + bật/tắt hàng Facebook/Instagram.
+    Route::get('/ui-version', [App\Http\Controllers\Admin\UiVersionController::class, 'index'])
+        ->middleware('role:Admin')
+        ->name('ui-version.index');
+    Route::put('/ui-version', [App\Http\Controllers\Admin\UiVersionController::class, 'update'])
+        ->middleware('role:Admin')
+        ->name('ui-version.update');
+
     // Cập nhật link cào xu Shopee hiển thị trong thông báo trên trang chủ.
     Route::get('/shopee-fashion-alert-config', [ShopeeFashionAlertConfigController::class, 'index'])
         ->middleware('role:Admin')
@@ -561,11 +584,22 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         // Kho Reels Facebook/Instagram để comment link hoàn tiền.
         Route::get('/social-reels', [App\Http\Controllers\Admin\SocialReelController::class, 'index'])
             ->name('social-reels.index');
+        // Hàng chờ comment: admin gộp link và đăng tay bằng Page.
+        Route::get('/social-reels/queue', [App\Http\Controllers\Admin\SocialReelController::class, 'queue'])
+            ->name('social-reels.queue');
+        Route::get('/social-reels/queue/status', [App\Http\Controllers\Admin\SocialReelController::class, 'queueStatus'])
+            ->name('social-reels.queue-status');
+        Route::post('/social-reels/queue/posted', [App\Http\Controllers\Admin\SocialReelController::class, 'markPosted'])
+            ->middleware('throttle:30,1')
+            ->name('social-reels.queue-posted');
         Route::post('/social-reels', [App\Http\Controllers\Admin\SocialReelController::class, 'store'])
             ->name('social-reels.store');
         Route::put('/social-reels/settings', [App\Http\Controllers\Admin\SocialReelController::class, 'updateSettings'])
             ->middleware('role:Admin')
             ->name('social-reels.settings');
+        Route::put('/social-reels/promo', [App\Http\Controllers\Admin\SocialReelController::class, 'updatePromo'])
+            ->middleware('role:Admin')
+            ->name('social-reels.promo');
         Route::post('/social-reels/connect', [App\Http\Controllers\Admin\SocialReelController::class, 'connect'])
             ->middleware(['role:Admin', 'throttle:5,1'])
             ->name('social-reels.connect');
@@ -783,6 +817,15 @@ Route::get('/how-it-works', [StaticPageController::class, 'show'])
 Route::get('/cookie-policy', [StaticPageController::class, 'show'])
     ->defaults('slug', 'cookie-policy')
     ->name('page.cookie');
+
+// Yêu cầu xóa dữ liệu Facebook/Instagram (công khai, theo yêu cầu Meta for Developers). Không cần đăng nhập.
+Route::get('/data-deletion', [App\Http\Controllers\DataDeletionController::class, 'show'])->name('data-deletion.show');
+Route::post('/data-deletion', [App\Http\Controllers\DataDeletionController::class, 'store'])
+    ->middleware('throttle:5,10')->name('data-deletion.store');
+Route::get('/data-deletion/verify/{reference}/{token}', [App\Http\Controllers\DataDeletionController::class, 'verify'])
+    ->middleware('throttle:20,1')->name('data-deletion.verify');
+Route::post('/data-deletion/status', [App\Http\Controllers\DataDeletionController::class, 'status'])
+    ->middleware('throttle:10,1')->name('data-deletion.status');
 
 // 301 redirects from old URLs
 Route::redirect('/privacy', '/privacy-policy', 301);

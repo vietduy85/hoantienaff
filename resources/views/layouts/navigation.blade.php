@@ -25,11 +25,14 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tạo short link affiliate', 'admin.affiliate-short-link.index', 'admin.affiliate-short-link.*'] : null,
             $navUser->hasRole('Admin') ? ['Cấu hình tạo link', 'admin.affiliate-config.index', 'admin.affiliate-config.*'] : null,
             $navUser->hasRole('Admin') ? ['Quản lý Affiliate ID', 'admin.affiliate-accounts.index', 'admin.affiliate-accounts.*'] : null,
+            $navUser->hasRole('Admin') ? ['Giao diện trang chủ', 'admin.ui-version.index', 'admin.ui-version.*'] : null,
             $navUser->hasRole('Admin') ? ['Link cào xu (đơn thời trang)', 'admin.shopee-fashion-alert-config.index', 'admin.shopee-fashion-alert-config.*'] : null,
             $navUser->hasRole('Admin') ? ['Chi phí AI (Gemini)', 'admin.gemini-pricing.index', 'admin.gemini-pricing.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tin tức khuyến mãi', 'admin.promotion-news.index', 'admin.promotion-news.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Thông báo trang chủ', 'admin.announcements.index', 'admin.announcements.*'] : null,
-            $navUser->hasRole(['Admin', 'Operator']) ? ['Kho Reels (comment link)', 'admin.social-reels.index', 'admin.social-reels.*'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Kho Reels (comment link)', 'admin.social-reels.index', 'admin.social-reels.index'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Hàng chờ comment Reels', 'admin.social-reels.queue', 'admin.social-reels.queue'] : null,
+            $navUser->hasRole('Admin') ? ['Yêu cầu xóa dữ liệu', 'admin.data-deletion.index', 'admin.data-deletion.*'] : null,
         ])),
         'Tiền & người dùng' => array_values(array_filter([
             $navUser->can('withdrawals.view') ? ['Chuyển tiền rút (VietQR)', 'admin.payouts.index', 'admin.payouts.*'] : null,
@@ -47,6 +50,8 @@ $travelPlatforms = collect(config('travel.platforms'))
         ] : [],
     ]);
     $navIsAdmin = request()->routeIs('admin.*');
+    // Giao diện 2 (xem App\Services\UiVersionService): header + thanh dưới + sheet "Thêm" của mobile.
+    $navUiNew = app(\App\Services\UiVersionService::class)->isNew($navUser);
 @endphp
 
 <nav x-data="{ open: false, showMore: false, showSupport: false, showTravel: false }" class="bg-white border-b border-gray-100" style="padding-top: env(safe-area-inset-top, 0px);">
@@ -54,6 +59,15 @@ $travelPlatforms = collect(config('travel.platforms'))
     <div class="max-w-[105rem] mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex justify-between h-14 sm:h-16">
             {{-- Mobile: thanh trên chỉ còn logo + chấm thông báo; menu chính nằm ở thanh dưới. --}}
+            @if ($navUiNew)
+                <a href="{{ route('dashboard') }}" class="sm:hidden flex items-center gap-2.5 min-w-0" aria-label="Hoàn Tiền AFF" data-testid="ui2-header">
+                    <img src="/icon-192.png" width="40" height="40" alt="" aria-hidden="true" class="w-10 h-10 rounded-xl shrink-0">
+                    <span class="min-w-0 leading-tight">
+                        <span class="block font-extrabold text-lg text-[#079b5b] truncate">Hoàn Tiền AFF</span>
+                        <span class="block text-[11px] text-gray-500 truncate">Mua sắm thông minh • Hoàn tiền tối đa</span>
+                    </span>
+                </a>
+            @else
             <a href="{{ route('dashboard') }}" class="sm:hidden flex items-center gap-2 min-w-0" aria-label="Mua gì cũng được hoàn">
                 <img src="/icon-192.png" width="36" height="36" alt="" aria-hidden="true" class="w-9 h-9 rounded-xl shrink-0">
                 <span class="font-extrabold text-base text-orange-600 leading-tight truncate">Mua gì cũng được hoàn</span>
@@ -61,6 +75,7 @@ $travelPlatforms = collect(config('travel.platforms'))
                     <span class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-red-500 text-white text-[11px] font-semibold leading-none tabular-nums">{{ $shopeeFashionBadgeCount > 99 ? '99+' : $shopeeFashionBadgeCount }}</span>
                 @endif
             </a>
+            @endif
 
             {{-- Desktop: menu chính nằm ngang ở thanh trên:
                  Hoàn tiền → Đơn & Ví → Thẻ tín dụng → So sánh giá → Tin tức KM → Đặt vé → Hỗ trợ.
@@ -220,9 +235,21 @@ $travelPlatforms = collect(config('travel.platforms'))
 
             <!-- Mobile: avatar mở "Thêm" -->
             <div class="flex items-center sm:hidden">
+                @if ($navUiNew)
+                    <a href="{{ route('dashboard') }}" class="relative inline-flex items-center justify-center w-11 h-11 text-gray-700" aria-label="Thông báo{{ $shopeeFashionBadgeCount > 0 ? ' ('.$shopeeFashionBadgeCount.' đơn cần xử lý)' : '' }}">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/></svg>
+                        @if ($shopeeFashionBadgeCount > 0 || $pendingWithdrawCount > 0)
+                            <span class="absolute top-2 right-2.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-white"></span>
+                        @endif
+                    </a>
+                    <button @click="showMore = true" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#079b5b] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" aria-label="Tài khoản và chức năng khác">
+                        <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 100-9 4.5 4.5 0 000 9zm-8 8.25a8 8 0 0116 0 .75.75 0 01-.75.75H4.75a.75.75 0 01-.75-.75z"/></svg>
+                    </button>
+                @else
                 <button @click="showMore = true" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-emerald-700 text-white font-bold text-lg focus:outline-none" aria-label="Thêm">
                     {{ $navUserInitial }}
                 </button>
+                @endif
             </div>
         </div>
     </div>
@@ -231,6 +258,9 @@ $travelPlatforms = collect(config('travel.platforms'))
     <div class="sm:hidden">
     <x-bottom-sheet show="showMore" title="Thêm">
         <div class="grid grid-cols-2 gap-2">
+            @if ($navUiNew)
+                <a href="{{ route('credit-cards.compare') }}" class="flex items-center gap-2 bg-gray-50 rounded-2xl px-4 h-12 text-sm font-medium text-gray-700">💳 So sánh thẻ</a>
+            @endif
             <a href="{{ route('price-comparison.index') }}" class="flex items-center gap-2 bg-gray-50 rounded-2xl px-4 h-12 text-sm font-medium text-gray-700">🔎 So sánh giá</a>
             <a href="{{ route('promotion-news.index') }}" class="flex items-center gap-2 bg-gray-50 rounded-2xl px-4 h-12 text-sm font-medium text-gray-700">📰 Tin tức KM</a>
             <button type="button" @click="showMore = false; showTravel = true" class="flex items-center gap-2 bg-gray-50 rounded-2xl px-4 h-12 text-sm font-medium text-gray-700 text-left">✈️ Đặt vé, khách sạn</button>
@@ -347,6 +377,33 @@ $travelPlatforms = collect(config('travel.platforms'))
     </div>
     {{-- Mobile: thanh điều hướng dưới (cố định). Chừa safe-area cho iPhone. --}}
     <div class="sm:hidden fixed inset-x-0 bottom-0 z-40 bg-white border-t border-gray-200" style="padding-bottom: env(safe-area-inset-bottom, 0px);" data-testid="bottom-nav">
+        @if ($navUiNew)
+        {{-- Giao diện 2: đúng 4 mục chia đều, icon trên nhãn dưới, active xanh. "So sánh" nằm trong "Thêm". --}}
+        @php
+            $tab2 = fn (bool $active) => 'relative flex flex-col items-center justify-center gap-0.5 mx-1 my-1 rounded-2xl text-[11px] leading-tight font-semibold min-h-[44px] focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 '.($active ? 'bg-emerald-50 text-[#079b5b]' : 'text-gray-600');
+        @endphp
+        <div class="grid grid-cols-4 h-16">
+            <a href="{{ route('dashboard') }}" @if ($navIsHome) aria-current="page" @endif class="{{ $tab2($navIsHome) }}">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z"/></svg>
+                <span>Hoàn tiền AFF</span>
+                @if ($shopeeFashionBadgeCount > 0 || $pendingWithdrawCount > 0)
+                    <span class="absolute top-1 left-1/2 ml-3 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-white"></span>
+                @endif
+            </a>
+            <a href="{{ route('wallet.index') }}" @if ($navIsWallet) aria-current="page" @endif class="{{ $tab2($navIsWallet) }}">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h13a1 1 0 011 1v2M3 7v10a2 2 0 002 2h14a1 1 0 001-1v-3m-18-9h16a1 1 0 011 1v3m0 0h-4a2 2 0 100 4h4v-4z"/></svg>
+                <span>Đơn &amp; Ví</span>
+            </a>
+            <a href="{{ route('credit-cards.index') }}" @if ($navIsCard) aria-current="page" @endif class="{{ $tab2($navIsCard) }}">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8zm0 2.5h18M7 15h3"/></svg>
+                <span>Thẻ tín dụng</span>
+            </a>
+            <button type="button" @click="showMore = true" class="{{ $tab2($navIsMore) }}">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z"/></svg>
+                <span>Thêm</span>
+            </button>
+        </div>
+        @else
         <div class="grid grid-cols-4 h-16">
             @php
                 $tab = fn (bool $active) => $active ? 'text-orange-600' : 'text-gray-500';
@@ -371,8 +428,43 @@ $travelPlatforms = collect(config('travel.platforms'))
                 Thêm
             </button>
         </div>
+        @endif
     </div>
 </nav>
+
+{{-- Cảnh báo Admin/Operator khi có link mới vào "Hàng chờ comment Reels" (hỏi máy chủ mỗi 30 giây khi tab đang mở). --}}
+@if ($navUser->hasRole(['Admin', 'Operator']) && ! request()->routeIs('admin.social-reels.queue'))
+    <div x-data="{
+            count: 0, show: false,
+            seen() { try { return parseInt(localStorage.getItem('reelQueueSeen') || '0', 10) || 0 } catch (e) { return 0 } },
+            async check() {
+                if (document.hidden) return;
+                try {
+                    const res = await fetch('{{ route('admin.social-reels.queue-status') }}', { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    this.count = data.count || 0;
+                    this.show = this.count > 0 && (data.latest_id || 0) > this.seen();
+                    this.latest = data.latest_id || 0;
+                } catch (e) {}
+            },
+            dismiss() { this.show = false; try { localStorage.setItem('reelQueueSeen', String(this.latest || 0)) } catch (e) {} },
+            latest: 0,
+         }"
+         x-init="check(); setInterval(() => check(), 30000); document.addEventListener('visibilitychange', () => check())"
+         x-show="show" x-cloak x-transition
+         class="fixed right-4 bottom-20 sm:bottom-6 z-50 w-[calc(100%-2rem)] max-w-sm"
+         data-testid="reel-queue-alert">
+        <div class="flex items-start gap-3 rounded-2xl bg-white shadow-lg ring-1 ring-orange-200 p-4">
+            <span class="text-2xl leading-none">🎬</span>
+            <a href="{{ route('admin.social-reels.queue') }}" class="flex-1 min-w-0 text-sm">
+                <p class="font-semibold text-gray-800">Có link mới chờ comment Reels</p>
+                <p class="text-gray-600"><b class="text-orange-600" x-text="count"></b> link đang chờ đăng — bấm để xem hàng chờ.</p>
+            </a>
+            <button type="button" @click="dismiss()" class="text-gray-400 hover:text-gray-600" aria-label="Đóng">✕</button>
+        </div>
+    </div>
+@endif
 
 @push('scripts')
 <script>

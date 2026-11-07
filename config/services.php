@@ -103,6 +103,8 @@ return [
         'timeout' => (int) env('META_TIMEOUT', 10),
         // Số comment tối đa mỗi người dùng mỗi ngày (chống spam Reels).
         'daily_limit_per_user' => (int) env('SOCIAL_REELS_DAILY_LIMIT', 20),
+        // queue = đưa link vào "Hàng chờ comment" để admin đăng tay bằng Page; api = Page tự đăng qua Graph API.
+        'reels_mode' => env('SOCIAL_REELS_MODE', 'queue'),
     ],
 
     'shopeefood' => [

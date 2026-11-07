@@ -1,8 +1,8 @@
 {{--
     /thetindung/danh-muc/tu-khoa — Từ khóa → danh mục.
 
-    Khi AI đọc ảnh/giọng nói, các từ khóa dưới đây được gửi kèm như QUY TẮC ưu tiên
-    (vd. "highlands" → Ăn uống). Hệ thống có sẵn bộ mặc định; người dùng thêm từ khóa
+    Khi nhập giao dịch bằng ẢNH, hệ thống đối chiếu tên cửa hàng AI đọc được với các từ khóa
+    dưới đây (vd. "highlands" → Ăn uống); khớp thì dùng danh mục theo từ khóa. Hệ thống có sẵn bộ mặc định; người dùng thêm từ khóa
     riêng, đổi danh mục, tắt từ khóa, hoặc đặt lại tất cả theo hệ thống.
 
     Dữ liệu ban đầu do server dựng (`state`); mỗi thao tác gọi API rồi nhận lại toàn bộ
@@ -10,7 +10,7 @@
 --}}
 <x-credit-card.layout
     title="Từ khóa → danh mục"
-    subtitle="Chữ nào khi AI đọc hình/giọng nói thì thuộc danh mục nào"
+    subtitle="Chữ nào trên ảnh giao dịch thì thuộc danh mục nào"
     active="categories">
 
     <div x-data="categoryKeywords(@js($state), @js($categoryOptions), @js([
@@ -23,9 +23,9 @@
 
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 space-y-3">
             <p class="text-sm text-gray-600">
-                Khi bạn nhập giao dịch bằng <strong>ảnh</strong> hoặc <strong>giọng nói</strong>, AI sẽ ưu tiên các quy tắc này:
+                Khi bạn nhập giao dịch bằng <strong>ảnh</strong> (sao kê, thông báo ngân hàng, hóa đơn), hệ thống đối chiếu tên cửa hàng đọc được trên ảnh với các từ khóa này:
                 thấy từ khóa nào thì chọn danh mục đó. Từ khóa dài, cụ thể hơn được ưu tiên
-                (ví dụ “shopeefood” thắng “shopee”). Bạn luôn xem và sửa lại trước khi lưu giao dịch.
+                (ví dụ “shopeefood” thắng “shopee”). Nhập bằng giọng nói không dùng cấu hình này. Bạn luôn xem và sửa lại trước khi lưu giao dịch.
             </p>
 
             <form @submit.prevent="add()" class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">

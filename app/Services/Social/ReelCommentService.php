@@ -5,8 +5,11 @@ namespace App\Services\Social;
 use App\Models\LinkRequest;
 use App\Models\SocialReel;
 use App\Models\SocialReelComment;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Comment link hoàn tiền của người dùng lên một Reels trong kho (Page/IG của HoanTien).
@@ -14,11 +17,22 @@ use Illuminate\Support\Collection;
  * - Mỗi link chỉ comment 1 lần / nền tảng (unique link_request_id + platform); bấm lại trả kết quả cũ.
  * - Chỉ chọn Reels đã xác minh + đang bật. Reels có từ khoá chỉ dùng khi tên sản phẩm khớp;
  *   Reels không từ khoá là Reels chung. Không có Reels phù hợp thì báo, không lấy Reels khác thay.
+ * - Chế độ "queue" (mặc định): không gọi Meta API, chỉ đưa link vào hàng chờ để admin gộp và đăng tay
+ *   bằng Page; cùng user + cùng sản phẩm đã có trong hàng chờ/đã đăng thì không đưa vào nữa.
  * - Không đụng ví, đơn hàng hay tiền hoàn.
  */
 class ReelCommentService
 {
     public const MESSAGE_TEMPLATE = "Link tham khảo sản phẩm: {link}\nĐây là liên kết tiếp thị liên kết; HoanTien có thể nhận hoa hồng nếu anh/chị mua hàng qua liên kết này.";
+
+    /** Số sản phẩm tối đa gộp trong một comment của hàng chờ. */
+    public const QUEUE_BATCH_SIZE = 10;
+
+    public const QUEUE_HEADER = '🔥 DEAL HOT ĐANG ƯU ĐÃI 🔥';
+
+    public const QUEUE_FOOTER = "💬 Cần tư vấn thêm, mọi người inbox em nhé!\nℹ️ Link tiếp thị liên kết.";
+
+    private const NUMBER_ICONS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 
     public function __construct(
         private readonly MetaGraphClient $meta,
@@ -28,6 +42,18 @@ class ReelCommentService
     public function enabled(): bool
     {
         return $this->config->enabled();
+    }
+
+    /** true = admin đăng tay từ hàng chờ (không gọi Meta API). */
+    public function queueMode(): bool
+    {
+        return config('services.meta.reels_mode', 'queue') !== 'api';
+    }
+
+    /** Nền tảng dùng được: chế độ hàng chờ không cần token API. */
+    private function platformReady(string $platform): bool
+    {
+        return $this->queueMode() || $this->meta->configured($platform);
     }
 
     /**
@@ -78,21 +104,61 @@ class ReelCommentService
         }
 
         return SocialReel::query()->usable()->distinct()->pluck('platform')
-            ->filter(fn ($p) => $this->meta->configured($p))
+            ->filter(fn ($p) => $this->platformReady($p))
             ->values()->all();
     }
 
     /**
      * @return array{ok: bool, status: string, reel_url: ?string, message: string}
      */
-    public function commentForLink(LinkRequest $link, string $platform): array
+    /**
+     * Chọn sẵn Reels sẽ dùng cho link này (KHÔNG ghi gì, không comment) để trang chủ mở Reels ngay khi bấm.
+     * Nếu link đã comment trên nền tảng này thì trả đúng Reels đã comment.
+     *
+     * @return array{ok: bool, reel_id: ?int, reel_url: ?string, message: string}
+     */
+    public function previewForLink(LinkRequest $link, string $platform): array
     {
-        if (! $this->enabled() || ! $this->meta->configured($platform)) {
+        $fail = fn (string $message) => ['ok' => false, 'reel_id' => null, 'reel_url' => null, 'message' => $message];
+
+        if (! $this->enabled() || ! $this->platformReady($platform)) {
+            return $fail('Tính năng comment Reels chưa được bật.');
+        }
+
+        if (blank($link->affiliate_url) || $link->status !== 'completed') {
+            return $fail('Link hoàn tiền chưa sẵn sàng.');
+        }
+
+        $existing = $this->existingFor($link, $platform);
+
+        $reel = $existing?->reel;
+
+        if ($existing === null) {
+            if ($this->reachedDailyLimit($link->user_id)) {
+                return $fail('Bạn đã dùng hết lượt comment Reels hôm nay, vui lòng thử lại ngày mai.');
+            }
+            $reel = $this->pickReel($platform, $link->product_name);
+        }
+
+        if ($reel === null || blank($reel->permalink)) {
+            return $fail('Hiện chưa có Reels phù hợp cho sản phẩm này.');
+        }
+
+        return ['ok' => true, 'reel_id' => $reel->id, 'reel_url' => $reel->permalink, 'message' => ''];
+    }
+
+    public function commentForLink(LinkRequest $link, string $platform, ?int $reelId = null): array
+    {
+        if (! $this->enabled() || ! $this->platformReady($platform)) {
             return $this->result(false, 'unavailable', null, 'Tính năng comment Reels chưa được bật.');
         }
 
         if (blank($link->affiliate_url) || $link->status !== 'completed') {
             return $this->result(false, 'unavailable', null, 'Link hoàn tiền chưa sẵn sàng.');
+        }
+
+        if ($this->queueMode()) {
+            return $this->enqueue($link, $platform, $reelId);
         }
 
         $comment = SocialReelComment::query()
@@ -105,7 +171,7 @@ class ReelCommentService
                 return $this->result(false, 'limited', null, 'Bạn đã dùng hết lượt comment Reels hôm nay, vui lòng thử lại ngày mai.');
             }
 
-            $reel = $this->pickReel($platform, $link->product_name);
+            $reel = $this->chooseReel($platform, $reelId, $link->product_name);
 
             if ($reel === null) {
                 return $this->result(false, 'no_reel', null, 'Hiện chưa có Reels phù hợp cho sản phẩm này. Bạn vẫn dùng link hoàn tiền bình thường nhé.');
@@ -130,6 +196,171 @@ class ReelCommentService
         }
 
         return $this->publish($comment);
+    }
+
+    /**
+     * Chế độ hàng chờ: ghi link vào hàng chờ (pending) cho admin đăng tay, KHÔNG gọi Meta API.
+     * Cùng link, hoặc cùng user + cùng sản phẩm đã chờ/đã đăng, thì không ghi thêm mà trả Reels cũ.
+     *
+     * @return array{ok: bool, status: string, reel_url: ?string, message: string}
+     */
+    private function enqueue(LinkRequest $link, string $platform, ?int $reelId): array
+    {
+        $existing = $this->existingFor($link, $platform);
+
+        if ($existing !== null) {
+            // Link này từng gọi API thất bại (trước khi chuyển chế độ): đưa lại vào hàng chờ.
+            if ((int) $existing->link_request_id === (int) $link->id && $existing->status === SocialReelComment::FAILED) {
+                $existing->update(['status' => SocialReelComment::PENDING, 'error' => null]);
+            }
+
+            return $this->result(true, 'queued', $existing->reel?->permalink, '');
+        }
+
+        if ($this->reachedDailyLimit($link->user_id)) {
+            return $this->result(false, 'limited', null, 'Bạn đã dùng hết lượt comment Reels hôm nay, vui lòng thử lại ngày mai.');
+        }
+
+        $reel = $this->chooseReel($platform, $reelId, $link->product_name);
+
+        if ($reel === null) {
+            return $this->result(false, 'no_reel', null, 'Hiện chưa có Reels phù hợp cho sản phẩm này. Bạn vẫn dùng link hoàn tiền bình thường nhé.');
+        }
+
+        try {
+            SocialReelComment::create([
+                'social_reel_id' => $reel->id,
+                'link_request_id' => $link->id,
+                'user_id' => $link->user_id,
+                'platform' => $platform,
+                'message' => trim((string) $link->product_name)."\n👉 ".$link->affiliate_url,
+                'status' => SocialReelComment::PENDING,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // Hai lần bấm cùng lúc: lần kia đã ghi vào hàng chờ.
+        }
+
+        return $this->result(true, 'queued', $reel->permalink, '');
+    }
+
+    /**
+     * Bản ghi đã có cho link này trên nền tảng. Ở chế độ hàng chờ còn tính cả link khác của
+     * cùng user, cùng sản phẩm (cùng item_id; không có item_id thì cùng link gốc) đang chờ hoặc đã đăng.
+     */
+    private function existingFor(LinkRequest $link, string $platform): ?SocialReelComment
+    {
+        $own = SocialReelComment::query()
+            ->where('link_request_id', $link->id)
+            ->where('platform', $platform)
+            ->with('reel')
+            ->first();
+
+        if ($own !== null || ! $this->queueMode()) {
+            return $own;
+        }
+
+        return SocialReelComment::query()
+            ->where('user_id', $link->user_id)
+            ->where('platform', $platform)
+            ->where('is_test', false)
+            ->whereIn('status', [SocialReelComment::PENDING, SocialReelComment::PUBLISHED])
+            ->whereHas('linkRequest', fn ($q) => filled($link->item_id)
+                ? $q->where('platform', $link->platform)->where('item_id', $link->item_id)
+                : $q->where('original_url', $link->original_url))
+            ->with('reel')
+            ->latest('id')
+            ->first();
+    }
+
+    /** Ưu tiên Reels đã chọn sẵn lúc xem trước (nếu vẫn dùng được và đúng nền tảng), không thì tự chọn. */
+    private function chooseReel(string $platform, ?int $reelId, ?string $productName): ?SocialReel
+    {
+        $reel = $reelId !== null
+            ? SocialReel::query()->usable()->where('platform', $platform)->whereKey($reelId)->first()
+            : null;
+
+        return $reel ?? $this->pickReel($platform, $productName);
+    }
+
+    /** @return array{count: int, latest_id: int} số link đang chờ admin đăng (cho cảnh báo trên màn hình). */
+    public function queueStats(): array
+    {
+        $query = $this->pendingQueue();
+
+        return ['count' => (clone $query)->count(), 'latest_id' => (int) (clone $query)->max('id')];
+    }
+
+    /**
+     * Hàng chờ gộp theo Reels, mỗi lô tối đa QUEUE_BATCH_SIZE sản phẩm kèm nội dung comment để dán 1 lần.
+     *
+     * @return Collection<int, array{reel: ?SocialReel, items: Collection<int, SocialReelComment>, message: string}>
+     */
+    public function queueBatches(): Collection
+    {
+        return $this->pendingQueue()
+            ->with(['reel', 'linkRequest', 'user'])
+            ->orderBy('id')
+            ->limit(500)
+            ->get()
+            ->groupBy('social_reel_id')
+            ->flatMap(fn (Collection $group) => $group->chunk(self::QUEUE_BATCH_SIZE)->map(fn (Collection $items) => [
+                'reel' => $items->first()->reel,
+                'items' => $items->values(),
+                'message' => $this->batchMessage($items->values()),
+            ]))
+            ->values();
+    }
+
+    /** @param  Collection<int, SocialReelComment>  $items */
+    public function batchMessage(Collection $items): string
+    {
+        $lines = [self::QUEUE_HEADER, ''];
+
+        foreach ($items->values() as $i => $comment) {
+            $name = trim((string) $comment->linkRequest?->product_name);
+            $lines[] = (self::NUMBER_ICONS[$i] ?? ($i + 1).'.').' '.Str::limit($name !== '' ? $name : 'Sản phẩm đang ưu đãi', 80);
+            $lines[] = '👉 '.$comment->linkRequest?->affiliate_url;
+            $lines[] = '';
+        }
+
+        $lines[] = self::QUEUE_FOOTER;
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Admin bấm "Đã đăng": chuyển các link đang chờ sang đã đăng. Chỉ tính link còn đang chờ
+     * (bấm 2 lần / 2 admin cùng bấm không cộng trùng lượt dùng Reels).
+     *
+     * @param  list<int>  $ids
+     */
+    public function markPosted(array $ids): int
+    {
+        return DB::transaction(function () use ($ids) {
+            $rows = $this->pendingQueue()->whereKey($ids)->lockForUpdate()->get(['id', 'social_reel_id']);
+
+            if ($rows->isEmpty()) {
+                return 0;
+            }
+
+            $now = now();
+            SocialReelComment::query()->whereKey($rows->pluck('id'))
+                ->update(['status' => SocialReelComment::PUBLISHED, 'published_at' => $now, 'error' => null]);
+
+            foreach ($rows->countBy('social_reel_id') as $reelId => $count) {
+                SocialReel::query()->whereKey($reelId)->increment('usage_count', $count, ['last_comment_at' => $now]);
+            }
+
+            return $rows->count();
+        });
+    }
+
+    private function pendingQueue(): Builder
+    {
+        return SocialReelComment::query()
+            ->where('status', SocialReelComment::PENDING)
+            ->where('is_test', false)
+            ->whereNotNull('link_request_id');
     }
 
     /**

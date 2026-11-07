@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\SocialReel;
+use App\Models\Setting;
 use App\Models\SocialReelComment;
 use App\Rules\HttpUrl;
 use App\Services\Social\MetaConfig;
 use App\Services\Social\MetaGraphClient;
 use App\Services\Social\MetaTokenExchanger;
 use App\Services\Social\ReelCommentService;
+use App\Services\UiVersionService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -32,6 +35,10 @@ class SocialReelController extends Controller
             'reels' => SocialReel::query()->orderByDesc('id')->get(),
             'comments' => SocialReelComment::query()->with(['reel', 'user'])->latest('id')->limit(50)->get(),
             'enabled' => $config->enabled(),
+            'multipliers' => [
+                SocialReel::FACEBOOK => (string) Setting::get(Setting::REEL_MULTIPLIER_FACEBOOK, ''),
+                SocialReel::INSTAGRAM => (string) Setting::get(Setting::REEL_MULTIPLIER_INSTAGRAM, ''),
+            ],
             'config' => $config,
             'canEditApi' => (bool) auth()->user()?->hasRole('Admin'),
             'scan' => session(self::SCAN_SESSION_KEY),
@@ -40,6 +47,59 @@ class SocialReelController extends Controller
                 SocialReel::INSTAGRAM => $meta->configured(SocialReel::INSTAGRAM),
             ],
         ]);
+    }
+
+    /** Hàng chờ comment: link user bấm "Mua ngay" qua Reels, gộp theo Reels để admin dán 1 lần bằng Page. */
+    public function queue(ReelCommentService $service): View
+    {
+        return view('admin.social-reels.queue', [
+            'batches' => $service->queueBatches(),
+            'stats' => $service->queueStats(),
+        ]);
+    }
+
+    /** Số link đang chờ, cho cảnh báo trên màn hình admin (gọi định kỳ). */
+    public function queueStatus(ReelCommentService $service): JsonResponse
+    {
+        return response()->json($service->queueStats());
+    }
+
+    public function markPosted(Request $request, ReelCommentService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:'.ReelCommentService::QUEUE_BATCH_SIZE],
+            'ids.*' => ['integer', 'min:1'],
+        ]);
+
+        $count = $service->markPosted(array_map('intval', $validated['ids']));
+
+        return redirect()->route('admin.social-reels.queue')->with(
+            $count > 0 ? 'success' : 'error',
+            $count > 0 ? "Đã đánh dấu đã đăng $count link." : 'Các link này đã được đánh dấu trước đó.',
+        );
+    }
+
+    /** Lưu hệ số khuyến mãi (gấp X lần tỉ lệ Shopee) để giao diện 2 tính số tiền hoàn ước tính. Để trống = chưa có khuyến mãi. */
+    public function updatePromo(Request $request): RedirectResponse
+    {
+        $rules = ['nullable', 'string', 'regex:/^\d{1,2}([.,]\d{1,2})?$/'];
+        $validated = $request->validate([
+            'multiplier_facebook' => $rules,
+            'multiplier_instagram' => $rules,
+        ], [
+            'multiplier_facebook.regex' => 'Hệ số Facebook không hợp lệ (VD 1,2).',
+            'multiplier_instagram.regex' => 'Hệ số Instagram không hợp lệ (VD 1,2).',
+        ]);
+
+        foreach ([
+            Setting::REEL_MULTIPLIER_FACEBOOK => 'multiplier_facebook',
+            Setting::REEL_MULTIPLIER_INSTAGRAM => 'multiplier_instagram',
+        ] as $key => $field) {
+            $value = str_replace(',', '.', trim((string) ($validated[$field] ?? '')));
+            Setting::set($key, (float) $value > 0 ? $value : '');
+        }
+
+        return redirect()->route('admin.social-reels.index')->with('success', 'Đã lưu khuyến mãi Facebook/Instagram.');
     }
 
     /** Lưu API Facebook / Instagram (chỉ Admin; token mã hoá, để trống = giữ nguyên). */

@@ -176,40 +176,105 @@ class CategoryKeywordTest extends TestCase
     }
 
     #[Test]
-    public function the_prompt_hint_groups_keywords_by_category_and_respects_user_changes(): void
+    public function rules_put_longer_keywords_first_and_follow_user_changes(): void
     {
         $this->service->save($this->user->id, 'highlands', $this->shopping->id);
         $this->service->remove($this->user->id, 'kfc');
 
-        $groups = $this->service->forPrompt($this->user->id);
+        $rules = $this->service->rules($this->user->id);
+        $keys = array_column($rules, 'key');
+        $byKey = array_column($rules, 'category_id', 'key');
 
-        $this->assertContains('highlands', $groups['Siêu thị']);
-        $this->assertNotContains('highlands', $groups['Ẩm thực']);
-        $this->assertNotContains('kfc', $groups['Ẩm thực']);
-        $this->assertContains('winmart', $groups['Siêu thị']);
+        $this->assertSame($this->shopping->id, $byKey['highlands']);
+        $this->assertNotContains('kfc', $keys);
+        $this->assertSame($this->food->id, $byKey['shopeefood']);
+        $this->assertLessThan(array_search('phuc long', $keys, true), array_search('the coffee house', $keys, true));
+        $lengths = array_map('strlen', $keys);
+        $sorted = $lengths;
+        rsort($sorted);
+        $this->assertSame($sorted, $lengths, 'Từ khóa dài phải đứng trước.');
     }
 
-    #[Test]
-    public function the_ai_request_carries_the_users_keyword_rules(): void
+    private function extractWith(string $kind, string $modelText): array
     {
         config(['services.gemini.api_key' => 'k']);
         $this->makeUserCard($this->user->id, ['name' => 'VP Cake']);
-        $this->service->save($this->user->id, 'quán cô ba', $this->food->id);
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
-            'candidates' => [['content' => ['parts' => [['text' => '2026-11-06|1000|VP Cake|Ẩm thực']]]]],
+            'candidates' => [['content' => ['parts' => [['text' => $modelText]]]]],
         ])]);
 
-        $this->actingAs($this->user)->postJson(
-            route('credit-cards.api.transactions.ai-extract'),
-            ['file' => UploadedFile::fake()->image('a.jpg')],
-        )->assertOk()->assertJsonPath('data.0.category_id', $this->food->id);
+        $file = $kind === 'image' ? UploadedFile::fake()->image('a.jpg') : UploadedFile::fake()->create('a.wav', 40, 'audio/wav');
+
+        return $this->actingAs($this->user)->postJson(route('credit-cards.api.transactions.ai-extract'), ['file' => $file])
+            ->assertOk()->json('data');
+    }
+
+    #[Test]
+    public function for_images_the_shop_name_is_matched_on_the_server_and_overrides_the_ai_category(): void
+    {
+        $this->service->save($this->user->id, 'quán cô ba', $this->shopping->id);
+
+        $rows = $this->extractWith('image', implode("
+", [
+            '2026-11-06|50000|VP Cake|Siêu thị|HIGHLANDS COFFEE 123',   // hệ thống: Ẩm thực, AI nói Siêu thị
+            '2026-11-06|60000|VP Cake|Ẩm thực|Quán Cô Ba - Q1',          // riêng: Siêu thị, AI nói Ẩm thực
+            '2026-11-06|70000|VP Cake|Ẩm thực|Cửa hàng lạ',              // không khớp ⇒ giữ AI
+            '2026-11-06|80000|VP Cake|Siêu thị|',                        // không có cửa hàng ⇒ giữ AI
+            '2026-11-06|90000|VP Cake|Ẩm thực',                          // chỉ 4 cột vẫn đọc được
+        ]));
+
+        $this->assertSame([$this->food->id, $this->shopping->id, $this->food->id, $this->shopping->id, $this->food->id], array_column($rows, 'category_id'));
+    }
+
+    #[Test]
+    public function matching_is_at_the_start_of_a_word_and_the_longest_keyword_wins(): void
+    {
+        $rows = $this->extractWith('image', implode("
+", [
+            '2026-11-06|1000|VP Cake|Ẩm thực|SHOPEEFOOD VN',  // "shopeefood" (Ẩm thực) thắng "shopee"
+            '2026-11-06|2000|VP Cake|Siêu thị|Dispatch Co',   // "spa" nằm GIỮA từ ⇒ không khớp
+            '2026-11-06|3000|VP Cake|Siêu thị|ZaloPay*KFCWEB',  // tên dính liền: "kfc" khớp đầu từ
+        ]));
+
+        $this->assertSame($this->food->id, $rows[0]['category_id']);
+        $this->assertSame($this->shopping->id, $rows[1]['category_id']);
+        $this->assertSame($this->food->id, $rows[2]['category_id']);
+    }
+
+    #[Test]
+    public function a_disabled_keyword_is_not_applied(): void
+    {
+        $this->service->remove($this->user->id, 'highlands');
+
+        $rows = $this->extractWith('image', '2026-11-06|50000|VP Cake|Siêu thị|Highlands Coffee');
+
+        $this->assertSame($this->shopping->id, $rows[0]['category_id'], 'Giữ danh mục AI chọn.');
+    }
+
+    #[Test]
+    public function voice_input_does_not_use_keywords_and_keeps_the_four_column_prompt(): void
+    {
+        $rows = $this->extractWith('audio', '2026-11-06|50000|VP Cake|Siêu thị|Highlands');
+
+        $this->assertSame($this->shopping->id, $rows[0]['category_id']);
+
+        Http::assertSent(fn ($r): bool => str_contains($r['contents'][0]['parts'][0]['text'], 'đúng dạng: ngày|số tiền|thẻ|danh mục (không')
+            && ! str_contains($r['contents'][0]['parts'][0]['text'], 'cửa hàng'));
+    }
+
+    #[Test]
+    public function the_image_prompt_asks_for_a_shop_column_but_never_sends_the_keyword_list(): void
+    {
+        $this->service->save($this->user->id, 'tu khoa rieng rat dac biet', $this->food->id);
+
+        $this->extractWith('image', '2026-11-06|1000|VP Cake|Ẩm thực|x');
 
         Http::assertSent(function ($r): bool {
-            $body = (string) $r->body();
+            $body = (string) $r['contents'][0]['parts'][0]['text'];
 
-            return str_contains($body, 'Quy tắc từ khóa')
-                && str_contains($body, 'quán cô ba')
-                && str_contains($body, '=> Ẩm thực');
+            return str_contains($body, 'ngày|số tiền|thẻ|danh mục|cửa hàng')
+                && ! str_contains($body, 'highlands')
+                && ! str_contains($body, 'tu khoa rieng rat dac biet');
         });
     }
 

@@ -6,6 +6,12 @@
         reelBusy: '',
         reelMsg: '',
         reelOk: false,
+        reelCopied: '',
+        // Reels chọn sẵn cho từng nền tảng (giao diện 2): { facebook: {id, url} | null }, reelPosted: đã comment xong.
+        reelPreview: {},
+        reelPreviewKey: '',
+        reelEstimates: {},
+        reelPosted: {},
         error: '',
         requestId: null,
         result: null,
@@ -384,13 +390,8 @@
             this.startPolling();
         },
 
-        // Comment link hoàn tiền lên Reels của Page/IG HoanTien rồi mở Reels đó.
-        // Tab mới được mở NGAY lúc bấm (trình duyệt chặn popup mở sau await), có kết quả mới điền link Reels.
-        async commentOnReel(platform) {
-            if (!this.requestId || this.reelBusy) return;
-            this.reelBusy = platform;
-            this.reelMsg = '';
-            const tab = window.open('', '_blank');
+        // Gọi API comment link hoàn tiền lên Reels (idempotent theo link + nền tảng: gọi lại trả Reels cũ).
+        async reelRequest(platform, opts = {}) {
             const send = () => fetch('{{ url('/link-requests') }}/' + this.requestId + '/reel-comment', {
                 method: 'POST',
                 credentials: 'same-origin',
@@ -400,17 +401,100 @@
                     'X-Requested-With': 'XMLHttpRequest',
                     'X-CSRF-TOKEN': this.csrfToken(),
                 },
-                body: JSON.stringify({ platform }),
+                body: JSON.stringify(opts.reelId ? { platform, reel_id: opts.reelId } : { platform }),
+                keepalive: !!opts.keepalive,
             });
+            let res = await send();
+            if (res.status === 419) {
+                await this.ensureFreshCsrf(true);
+                res = await send();
+            }
+            const data = await res.json().catch(() => ({}));
+            this.reelOk = !!data.ok;
+            // Chế độ hàng chờ trả ok kèm message rỗng: không hiện gì thêm.
+            this.reelMsg = data.ok ? (data.message || '') : data.message || (res.status === 429 ? 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.' : 'Không thể comment lên Reels lúc này.');
+            return data;
+        },
+
+        // Hỏi máy chủ Reels sẽ dùng cho link này (chỉ đọc, chưa comment) để bấm là mở/chép được ngay.
+        async loadReelPreviews() {
+            const id = this.requestId;
+            for (const p of this.reelPlatforms) {
+                let value = null;
+                let estimate = null;
+                try {
+                    const res = await fetch('{{ url('/link-requests') }}/' + id + '/reel-preview?platform=' + encodeURIComponent(p), {
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (data && data.ok && data.reel_url) value = { id: data.reel_id, url: data.reel_url };
+                    if (data && Number(data.estimate) > 0) estimate = Number(data.estimate);
+                } catch (e) {}
+                if (this.requestId !== id) return;
+                this.reelPreview = { ...this.reelPreview, [p]: value };
+                this.reelEstimates = { ...this.reelEstimates, [p]: estimate };
+            }
+        },
+
+        // Đã có Reels chọn sẵn: mở/chép NGAY trong lượt bấm, việc comment chạy nền (keepalive để vẫn gửi được
+        // khi trình duyệt chuyển sang app Facebook/Instagram). Chưa có: quay về luồng chờ API (commentOnReel).
+        reelQuick(platform, mode = 'open') {
+            const pre = this.reelPreview[platform];
+            if (!pre || !pre.url) return this.commentOnReel(platform, mode);
+            this.reelMsg = '';
+            if (!this.reelPosted[platform]) {
+                // Đánh dấu ĐANG gửi ngay lập tức để bấm liên tiếp (Sao chép rồi Mua ngay) không gửi trùng.
+                const mark = (v) => { this.reelPosted = { ...this.reelPosted, [platform]: v }; };
+                mark('sending');
+                this.reelRequest(platform, { reelId: pre.id, keepalive: true })
+                    .then((data) => {
+                        if (data && data.ok) {
+                            mark(true);
+                            this.reelMsg = '';
+                        } else {
+                            mark(false);
+                        }
+                    })
+                    .catch(() => { mark(false); this.reelOk = false; this.reelMsg = 'Không thể kết nối máy chủ.'; });
+            }
+            if (mode === 'copy') {
+                (navigator.clipboard ? navigator.clipboard.writeText(pre.url) : Promise.reject(new Error('no_clipboard'))).then(() => {
+                    this.reelCopied = platform;
+                    setTimeout(() => { if (this.reelCopied === platform) this.reelCopied = ''; }, 2000);
+                }).catch(() => { this.reelOk = false; this.reelMsg = 'Không thể sao chép, vui lòng thử lại.'; });
+                return;
+            }
+            this.openAffiliateLink(pre.url);
+        },
+
+        // Comment link hoàn tiền lên Reels của Page/IG HoanTien rồi:
+        //  - mode 'open': mở Reels đó (tab mới được mở NGAY lúc bấm vì trình duyệt chặn popup mở sau await);
+        //  - mode 'copy': sao chép link Reels vào clipboard.
+        async commentOnReel(platform, mode = 'open') {
+            if (!this.requestId || this.reelBusy) return;
+            this.reelBusy = platform;
+            this.reelMsg = '';
+            this.reelCopied = '';
+            const tab = mode === 'open' ? window.open('', '_blank') : null;
             try {
-                let res = await send();
-                if (res.status === 419) {
-                    await this.ensureFreshCsrf(true);
-                    res = await send();
+                if (mode === 'copy') {
+                    const urlPromise = this.reelRequest(platform).then((data) => {
+                        if (!(data.ok && data.reel_url)) throw new Error('no_reel');
+                        return data.reel_url;
+                    });
+                    // ClipboardItem nhận Promise để vẫn tính là thao tác của người dùng (Safari iPhone).
+                    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+                        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': urlPromise.then((u) => new Blob([u], { type: 'text/plain' })) })]);
+                    } else {
+                        await navigator.clipboard.writeText(await urlPromise);
+                    }
+                    this.reelCopied = platform;
+                    setTimeout(() => { if (this.reelCopied === platform) this.reelCopied = ''; }, 2000);
+                    return;
                 }
-                const data = await res.json().catch(() => ({}));
-                this.reelOk = !!data.ok;
-                this.reelMsg = data.message || (res.status === 429 ? 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.' : 'Không thể comment lên Reels lúc này.');
+                const data = await this.reelRequest(platform);
                 if (tab) {
                     if (data.ok && data.reel_url) {
                         tab.opener = null;
@@ -420,9 +504,11 @@
                     }
                 }
             } catch (e) {
-                this.reelOk = false;
-                this.reelMsg = 'Không thể kết nối máy chủ.';
                 if (tab) tab.close();
+                if (e && e.message === 'no_reel') return; // reelMsg đã có lý do từ máy chủ
+                // reelOk còn true nghĩa là API đã xong mà việc sao chép thất bại; ngược lại là mất kết nối.
+                this.reelMsg = this.reelOk ? 'Không thể sao chép, vui lòng thử lại.' : 'Không thể kết nối máy chủ.';
+                this.reelOk = false;
             } finally {
                 this.reelBusy = '';
             }

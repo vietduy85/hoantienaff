@@ -23,6 +23,18 @@ class Setting extends Model
     public const SHOPEE_FASHION_ALERT_DESTINATION_URL_DEFAULT = 'https://shp.ee/622xrhjpx85';
     public const SHOPEE_FASHION_ALERT_DISPLAY_URL_DEFAULT = 'https://s.shopee.vn/1BFBNN81J';
 
+    /**
+     * Cơ chế 2 phiên bản giao diện trang chủ/menu (xem App\Services\UiVersionService).
+     * Hàng Facebook/Instagram của giao diện mới bật/tắt độc lập (mặc định bật).
+     */
+    public const UI_HOME_VERSION = 'ui.home_version';
+    public const UI_V2_SHOW_FACEBOOK = 'ui.v2.show_facebook';
+    public const UI_V2_SHOW_INSTAGRAM = 'ui.v2.show_instagram';
+
+    /** Khuyến mãi Reels: hoàn tiền gấp X lần tỉ lệ Shopee (chỉ để HIỂN THỊ ước tính, không đụng ví/đơn). */
+    public const REEL_MULTIPLIER_FACEBOOK = 'social.reel.multiplier.facebook';
+    public const REEL_MULTIPLIER_INSTAGRAM = 'social.reel.multiplier.instagram';
+
     protected $fillable = [
         'key',
         'value',

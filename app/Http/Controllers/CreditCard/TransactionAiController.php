@@ -80,7 +80,7 @@ class TransactionAiController extends Controller
                 $cards,
                 $categories,
                 $today,
-                $this->keywords->forPrompt($userId),
+                $this->keywords->rules($userId),
             );
         } catch (GeminiException $e) {
             return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 502);
