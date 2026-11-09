@@ -411,7 +411,7 @@ class AffiliateSyncAll extends Command
     private function syncShopeeFood(): bool
     {
         // Same production call as the admin ShopeeFood sync.
-        $result = $this->shopeeFoodService->run(persist: true, creditWallet: true);
+        $result = $this->shopeeFoodService->runAll(persist: true, creditWallet: true);
 
         $this->resultSummary('ShopeeFood', [
             ['Checkouts fetched', (string) $result->checkoutsFetched],
@@ -464,7 +464,7 @@ class AffiliateSyncAll extends Command
 
         $this->info('Shopee/AddLiveTag: from='.($from ?: ShopeeApiSyncService::defaultFrom()).' to='.($to ?: '-').' mode='.($dryRun ? 'DRY-RUN (read-only)' : 'APPLY + CREDIT'));
 
-        $result = $this->shopeeSync->run(from: $from, to: $to, dryRun: $dryRun);
+        $result = $this->shopeeSync->runAll(from: $from, to: $to, dryRun: $dryRun);
 
         $this->line('  api http: '.($result['api_http_status'] ?? '-')
             .' | business: '.($result['api_business_status'] ?? '-')

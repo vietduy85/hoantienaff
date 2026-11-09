@@ -98,7 +98,7 @@ class CreditCardNavigationTest extends TestCase
     // =====================================================================
 
     #[Test]
-    public function settings_menu_lists_four_items_in_expected_order(): void
+    public function settings_menu_lists_five_items_in_expected_order(): void
     {
         $xpath = $this->xpath($this->getContent(route('credit-cards.index')));
 
@@ -110,7 +110,7 @@ class CreditCardNavigationTest extends TestCase
         }
 
         $this->assertSame(
-            ['Quản lý thẻ', 'Đơn vị tiền', 'Chính sách hoàn tiền', 'Danh mục'],
+            ['Quản lý thẻ', 'Đơn vị tiền', 'Chính sách hoàn tiền', 'Danh mục', 'Bật / Tắt Sổ thu chi'],
             $labels
         );
         $this->assertSame([
@@ -118,6 +118,7 @@ class CreditCardNavigationTest extends TestCase
             route('credit-cards.settings'),
             route('credit-cards.policies'),
             route('credit-cards.categories'),
+            route('credit-cards.cash-book.settings'),
         ], $hrefs);
     }
 

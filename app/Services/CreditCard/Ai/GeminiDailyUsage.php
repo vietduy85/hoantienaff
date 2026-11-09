@@ -18,6 +18,24 @@ class GeminiDailyUsage
 {
     public function __construct(private readonly GeminiPricing $pricing) {}
 
+    /**
+     * Trừ một lượt dùng AI trong ngày (chung cho nhập giao dịch thẻ và Sổ thu chi);
+     * false khi đã hết `services.gemini.daily_limit`. Giới hạn ≤ 0 = không giới hạn.
+     */
+    public function takeQuota(int $userId, CarbonImmutable $today): bool
+    {
+        $limit = (int) config('services.gemini.daily_limit');
+
+        if ($limit <= 0) {
+            return true;
+        }
+
+        $key = 'cc-ai-extract:'.$userId.':'.$today->toDateString();
+        Cache::add($key, 0, $today->addDays(2));
+
+        return Cache::increment($key) <= $limit;
+    }
+
     /** Ngưỡng cảnh báo (VNĐ/ngày). 0 = tắt cảnh báo. */
     public function threshold(): int
     {

@@ -114,6 +114,7 @@ class CreditCardUserSetting extends CreditCardModel
         'payment_reminder_enabled',
         'money_unit',
         'money_unit_symbol',
+        'cash_book_enabled',
     ];
 
     protected function casts(): array
@@ -122,6 +123,7 @@ class CreditCardUserSetting extends CreditCardModel
             'user_id' => 'integer',
             'payment_reminder_days' => 'integer',
             'payment_reminder_enabled' => 'boolean',
+            'cash_book_enabled' => 'boolean',
             'money_unit' => 'string',
             // `string` cast giữ nguyên NULL và chuỗi rỗng — hai giá trị có ý
             // nghĩa KHÁC NHAU (chưa cấu hình vs chủ động bỏ suffix), không được

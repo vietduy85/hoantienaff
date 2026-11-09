@@ -7,6 +7,7 @@ use App\Models\AffiliateAccount;
 use App\Models\LinkRequest;
 use App\Models\Setting;
 use App\Services\Affiliate\AffiliateAccountResolver;
+use App\Services\Affiliate\ShopeeLinkSetBuilder;
 use App\Services\UrlResolverService;
 use Illuminate\Support\Facades\Log;
 
@@ -20,9 +21,6 @@ class DirectLinkStrategy implements AffiliateLinkStrategy
     public function handle(LinkRequest $linkRequest): void
     {
         $account = $this->affiliateAccounts->forUser($linkRequest->user, AffiliateAccount::SHOPEE);
-        $affiliateId = trim((string) $account?->external_id) !== ''
-            ? trim((string) $account->external_id)
-            : Setting::get('affiliate.direct.shopee_affiliate_id', '');
 
         $originalUrl = $linkRequest->original_url;
 
@@ -50,20 +48,14 @@ class DirectLinkStrategy implements AffiliateLinkStrategy
         }
 
         $cleanUrl = explode('?', $originalUrl)[0];
-        $encodedUrl = rawurlencode($cleanUrl);
-        $subId = $linkRequest->user !== null
-            ? app(\App\Services\Affiliate\AffiliateSubId::class)->subIdFor($linkRequest->user, 'shopee', $linkRequest->user->username ?? '')
-            : '';
 
-        $affiliateUrl = 'https://s.shopee.vn/an_redir'
-            .'?origin_link='.$encodedUrl
-            .'&affiliate_id='.$affiliateId
-            .'&sub_id='.$subId;
+        // Link thường + link riêng kênh Reels (nếu kênh có Affiliate ID khác). Chiến lược direct không gọi API.
+        $set = app(ShopeeLinkSetBuilder::class)->build($cleanUrl, $linkRequest->user, false);
 
         $linkRequest->update([
-            'affiliate_url' => $affiliateUrl,
+            'affiliate_url' => $set['affiliate_url'],
             'affiliate_account_id' => $account?->id,
             'status' => 'completed',
-        ]);
+        ] + ($set['channel_links'] !== null ? ['channel_links' => $set['channel_links']] : []));
     }
 }

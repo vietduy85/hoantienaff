@@ -87,6 +87,8 @@ class AffiliateOrderItem extends Model
         'platform',
         'user_id',
         'username',
+        // Nhãn: đơn lấy bằng thông tin đăng nhập của Affiliate ID nào (chỉ để thống kê).
+        'affiliate_account_id',
         'cashback_rate',
         'cashback_amount',
         'import_batch',
@@ -152,6 +154,23 @@ class AffiliateOrderItem extends Model
     public function user(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Affiliate ID đã lấy đơn này (nhãn thống kê; null = chưa phân loại). */
+    public function affiliateAccount(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(AffiliateAccount::class, 'affiliate_account_id');
+    }
+
+    /**
+     * Cột nhãn có tồn tại không. Code sync được deploy trước khi migrate thì vẫn phải ghi đơn được
+     * (bỏ qua nhãn), không được làm hỏng đồng bộ và cộng cashback.
+     */
+    public static function hasAccountColumn(): bool
+    {
+        static $has = null;
+
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn((new static)->getTable(), 'affiliate_account_id');
     }
 
     /**

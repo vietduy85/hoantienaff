@@ -228,7 +228,7 @@
                         <div>
                             <label for="aff-{{ $key }}" class="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{{ $option['label'] }}</label>
                             <select id="aff-{{ $key }}" name="accounts[{{ $key }}]" class="w-full rounded-xl border-gray-200 text-sm">
-                                <option value="">Mặc định{{ $option['default'] ? ' ('.$option['default']->name.')' : ' (cấu hình hệ thống)' }}</option>
+                                <option value="">Mặc định{{ $option['default'] ? ' ('.$option['default']->name.')' : (in_array($key, [\App\Models\AffiliateAccount::FACEBOOK, \App\Models\AffiliateAccount::INSTAGRAM], true) ? ' (dùng chung link thường)' : ' (cấu hình hệ thống)') }}</option>
                                 @foreach ($option['accounts'] as $account)
                                     <option value="{{ $account->id }}" @selected($option['assigned'] === $account->id)>
                                         {{ $account->name }} — {{ $account->maskedId() }}{{ $account->is_active ? '' : ' (đã tắt)' }}

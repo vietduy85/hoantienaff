@@ -4,134 +4,184 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AffiliateAccount;
+use App\Models\AffiliateAccountPlatform;
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\ShopeeFoodCookie;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
- * Quản lý tài khoản Affiliate ID theo sàn (tên gợi nhớ + sàn + ID) và gán
- * tài khoản cho từng người dùng. Chỉ ảnh hưởng việc TẠO LINK; đồng bộ đơn vẫn
- * chạy theo key cấu hình hệ thống.
+ * Quản lý Affiliate ID: nhập ID rồi chọn, cho từng kênh (Shopee, ShopeeFood, Facebook Reels,
+ * Instagram Reels), kênh đó dùng ID nào; gán ID riêng cho từng người dùng. Chỉ ảnh hưởng việc
+ * TẠO LINK; đồng bộ đơn vẫn chạy theo key cấu hình hệ thống.
+ *
+ * Mọi ID Shopee đều có đủ 4 dòng kênh trong `affiliate_account_platforms`; dòng `is_default`
+ * là ID mà kênh đang dùng.
+ *
+ * TikTok / Lazada / AccessTrade dùng API với tài khoản mặc định riêng nên không nằm ở đây.
  */
 class AffiliateAccountController extends Controller
 {
     public function index(): View
     {
         $accounts = AffiliateAccount::query()
+            ->with('platformLinks')
             ->withCount('users')
-            ->orderByDesc('is_default')
+            ->whereIn('affiliate_accounts.id', AffiliateAccountPlatform::query()
+                ->select('affiliate_account_id')
+                ->whereIn('platform', AffiliateAccount::MANAGED))
             ->orderBy('name')
-            ->get()
-            ->groupBy('platform');
+            ->get();
 
-        $platforms = [];
+        $channels = [];
 
-        foreach (AffiliateAccount::PLATFORMS as $key => $meta) {
-            $platforms[$key] = $meta + [
+        foreach (AffiliateAccount::MANAGED as $key) {
+            $channels[$key] = AffiliateAccount::PLATFORMS[$key] + [
                 'key' => $key,
-                'accounts' => $accounts->get($key, collect()),
+                'default' => $accounts->first(fn (AffiliateAccount $a) => $a->is_active && $a->isDefaultFor($key)),
                 'fallback' => $this->systemFallback($key),
             ];
         }
 
-        return view('admin.affiliate-accounts.index', compact('platforms'));
+        return view('admin.affiliate-accounts.index', compact('accounts', 'channels'));
     }
 
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'platform' => ['required', Rule::in(AffiliateAccount::platformKeys())],
             'name' => ['required', 'string', 'max:100'],
             'external_id' => ['required', 'string', 'max:500'],
-            'is_default' => ['nullable', 'boolean'],
+            'sync_api_key' => ['nullable', 'string', 'max:500'],
+            'sync_cookie' => ['nullable', 'string', 'max:20000'],
         ], [], $this->attributeNames());
 
         $externalId = trim($validated['external_id']);
-        $this->assertUniqueId($validated['platform'], $externalId);
+        $this->assertUniqueId($externalId);
 
-        DB::transaction(function () use ($validated, $externalId) {
-            $hasDefault = AffiliateAccount::query()
-                ->forPlatform($validated['platform'])
-                ->active()
-                ->where('is_default', true)
-                ->exists();
+        $syncApiKey = trim((string) ($validated['sync_api_key'] ?? ''));
+        $syncCookie = ShopeeFoodCookie::normalize((string) ($validated['sync_cookie'] ?? ''));
+        $this->assertUniqueSecret('sync_api_key', $syncApiKey);
+        $this->assertUniqueSecret('sync_cookie', $syncCookie);
 
-            $makeDefault = ! $hasDefault || ! empty($validated['is_default']);
+        // ID mới dùng được cho mọi kênh (chọn ở ô "Kênh đang dùng"), nhưng chưa tự áp dụng cho kênh nào:
+        // hành vi tạo link không đổi cho tới khi admin chọn.
+        $account = AffiliateAccount::create([
+            'platform' => AffiliateAccount::MANAGED[0],
+            'name' => trim($validated['name']),
+            'external_id' => $externalId,
+            'is_active' => true,
+        ]);
+        $account->syncPlatforms(AffiliateAccount::MANAGED);
+        $this->saveSyncCredentials($account, $syncApiKey, $syncCookie, false, false);
 
-            if ($makeDefault) {
-                $this->clearDefault($validated['platform']);
-            }
-
-            AffiliateAccount::create([
-                'platform' => $validated['platform'],
-                'name' => trim($validated['name']),
-                'external_id' => $externalId,
-                'is_default' => $makeDefault,
-                'is_active' => true,
-            ]);
-        });
-
-        return $this->back($validated['platform'], 'Đã thêm tài khoản '.AffiliateAccount::platformLabel($validated['platform']).'.');
+        return $this->back('Đã thêm Affiliate ID "'.trim($validated['name']).'". Chọn ID này ở mục "Kênh đang dùng" để áp dụng.');
     }
 
     public function update(Request $request, AffiliateAccount $account): RedirectResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            // Bỏ trống = giữ ID hiện tại (ID bí mật không bao giờ được đổ lại vào form).
+            // Bỏ trống = giữ ID hiện tại.
             'external_id' => ['nullable', 'string', 'max:500'],
             'is_active' => ['required', 'boolean'],
+            // Bỏ trống = giữ nguyên; thông tin này không bao giờ được đổ lại vào form.
+            'sync_api_key' => ['nullable', 'string', 'max:500'],
+            'sync_cookie' => ['nullable', 'string', 'max:20000'],
+            'clear_sync_api_key' => ['nullable', 'boolean'],
+            'clear_sync_cookie' => ['nullable', 'boolean'],
         ], [], $this->attributeNames());
 
         $externalId = trim((string) ($validated['external_id'] ?? ''));
 
         if ($externalId !== '' && $externalId !== $account->external_id) {
-            $this->assertUniqueId($account->platform, $externalId, $account->id);
+            $this->assertUniqueId($externalId, $account->id);
             $account->external_id = $externalId;
         }
 
-        $account->name = trim($validated['name']);
-        $account->is_active = (bool) $validated['is_active'];
+        $syncApiKey = trim((string) ($validated['sync_api_key'] ?? ''));
+        $syncCookie = ShopeeFoodCookie::normalize((string) ($validated['sync_cookie'] ?? ''));
+        $this->assertUniqueSecret('sync_api_key', $syncApiKey, $account->id);
+        $this->assertUniqueSecret('sync_cookie', $syncCookie, $account->id);
 
-        // Tài khoản tắt không được là mặc định: link sẽ quay về cấu hình hệ thống.
-        if (! $account->is_active) {
-            $account->is_default = false;
-        }
+        DB::transaction(function () use ($account, $validated, $syncApiKey, $syncCookie) {
+            $account->name = trim($validated['name']);
+            $account->is_active = (bool) $validated['is_active'];
+            $account->save();
 
-        $account->save();
+            $this->saveSyncCredentials(
+                $account,
+                $syncApiKey,
+                $syncCookie,
+                ! empty($validated['clear_sync_api_key']),
+                ! empty($validated['clear_sync_cookie']),
+            );
 
-        return $this->back($account->platform, 'Đã cập nhật tài khoản "'.$account->name.'".');
-    }
-
-    public function makeDefault(AffiliateAccount $account): RedirectResponse
-    {
-        DB::transaction(function () use ($account) {
-            $this->clearDefault($account->platform);
-
-            $account->forceFill(['is_default' => true, 'is_active' => true])->save();
+            // ID bị tắt thôi áp dụng cho mọi kênh: các kênh đó quay về mặc định hệ thống.
+            if (! $account->is_active) {
+                $account->platformLinks()->update(['is_default' => false]);
+            }
         });
 
-        return $this->back($account->platform, 'Đã đặt "'.$account->name.'" làm mặc định cho '.AffiliateAccount::platformLabel($account->platform).'.');
+        return $this->back('Đã cập nhật Affiliate ID "'.$account->name.'".');
+    }
+
+    /**
+     * Chọn Affiliate ID cho từng kênh. Giá trị rỗng = không chọn (Shopee / ShopeeFood dùng cấu hình
+     * hệ thống, Facebook / Instagram dùng chung link thường).
+     */
+    public function updateChannels(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'channels' => ['array'],
+            'channels.*' => ['nullable', 'integer'],
+        ]);
+
+        $selected = $validated['channels'] ?? [];
+
+        DB::transaction(function () use ($selected) {
+            foreach (AffiliateAccount::MANAGED as $platform) {
+                $accountId = (int) ($selected[$platform] ?? 0);
+
+                AffiliateAccountPlatform::query()
+                    ->where('platform', $platform)
+                    ->update(['is_default' => false]);
+
+                if ($accountId === 0) {
+                    continue;
+                }
+
+                $account = AffiliateAccount::query()->active()->forPlatform($platform)->whereKey($accountId)->first();
+
+                if ($account === null) {
+                    throw ValidationException::withMessages([
+                        'channels.'.$platform => 'Affiliate ID chọn cho '.AffiliateAccount::platformLabel($platform).' không hợp lệ hoặc đã tắt.',
+                    ]);
+                }
+
+                $account->platformLinks()->where('platform', $platform)->update(['is_default' => true]);
+            }
+        });
+
+        return $this->back('Đã lưu Affiliate ID cho từng kênh.');
     }
 
     public function destroy(AffiliateAccount $account): RedirectResponse
     {
-        $platform = $account->platform;
         $name = $account->name;
 
-        // Bảng gán user → tài khoản xoá theo (cascade); những user đó quay về tài khoản mặc định.
+        // Bảng kênh và bảng gán user → tài khoản xoá theo (cascade); những user đó quay về tài khoản mặc định.
         $account->delete();
 
-        return $this->back($platform, 'Đã xoá tài khoản "'.$name.'".');
+        return $this->back('Đã xoá Affiliate ID "'.$name.'".');
     }
 
     /**
-     * Gán tài khoản theo từng sàn cho một người dùng. Giá trị rỗng = dùng mặc định.
+     * Gán tài khoản theo từng kênh cho một người dùng. Giá trị rỗng = dùng mặc định.
+     * Chỉ xử lý các kênh được quản lý ở đây; gán cũ của kênh khác (nếu có) được giữ nguyên.
      */
     public function assign(Request $request, User $user): RedirectResponse
     {
@@ -143,7 +193,7 @@ class AffiliateAccountController extends Controller
         $selected = $validated['accounts'] ?? [];
 
         DB::transaction(function () use ($selected, $user) {
-            foreach (AffiliateAccount::platformKeys() as $platform) {
+            foreach (AffiliateAccount::MANAGED as $platform) {
                 $accountId = (int) ($selected[$platform] ?? 0);
 
                 DB::table('affiliate_account_user')
@@ -180,68 +230,106 @@ class AffiliateAccountController extends Controller
             ->with('success', 'Đã cập nhật tài khoản Affiliate của người dùng.');
     }
 
-    private function clearDefault(string $platform): void
+    /**
+     * Ghi API key AddLiveTag / cookie ShopeeFood riêng của ID (mã hoá). Giá trị trống = giữ nguyên,
+     * trừ khi bấm xoá. Dùng forceFill vì các cột này không nằm trong $fillable.
+     */
+    private function saveSyncCredentials(AffiliateAccount $account, string $apiKey, string $cookie, bool $clearApiKey, bool $clearCookie): void
     {
-        AffiliateAccount::query()
-            ->forPlatform($platform)
-            ->where('is_default', true)
-            ->update(['is_default' => false]);
+        $changes = [];
+
+        if ($clearApiKey) {
+            $changes['sync_api_key'] = null;
+        } elseif ($apiKey !== '') {
+            $changes['sync_api_key'] = $apiKey;
+        }
+
+        if ($clearCookie) {
+            $changes['sync_cookie'] = null;
+            $changes['sync_cookie_updated_at'] = null;
+        } elseif ($cookie !== '') {
+            $changes['sync_cookie'] = $cookie;
+            $changes['sync_cookie_updated_at'] = now();
+        }
+
+        if ($changes !== []) {
+            $account->forceFill($changes)->save();
+        }
     }
 
-    /** ID lưu mã hoá nên không dùng unique index được — so sánh sau khi giải mã. */
-    private function assertUniqueId(string $platform, string $externalId, ?int $ignoreId = null): void
+    /**
+     * Một API key / cookie chỉ thuộc MỘT ID, nếu không đơn sẽ bị gắn nhãn ID sai. Lưu mã hoá nên so
+     * sánh sau khi giải mã.
+     */
+    private function assertUniqueSecret(string $column, string $value, ?int $ignoreId = null): void
+    {
+        if ($value === '') {
+            return;
+        }
+
+        $duplicate = AffiliateAccount::query()
+            ->when($ignoreId !== null, fn ($q) => $q->whereKeyNot($ignoreId))
+            ->whereNotNull($column)
+            ->get()
+            ->first(fn (AffiliateAccount $a) => trim((string) $a->{$column}) === $value);
+
+        if ($duplicate !== null) {
+            throw ValidationException::withMessages([
+                $column => 'Thông tin này đã được dùng cho "'.$duplicate->name.'".',
+            ]);
+        }
+    }
+
+    /**
+     * ID lưu mã hoá nên không dùng unique index được — so sánh sau khi giải mã.
+     * Một ID chỉ nhập MỘT lần; kênh nào dùng ID nào chọn ở ô "Kênh đang dùng".
+     */
+    private function assertUniqueId(string $externalId, ?int $ignoreId = null): void
     {
         $duplicate = AffiliateAccount::query()
-            ->forPlatform($platform)
+            ->whereIn('affiliate_accounts.id', AffiliateAccountPlatform::query()
+                ->select('affiliate_account_id')
+                ->whereIn('platform', AffiliateAccount::MANAGED))
             ->when($ignoreId !== null, fn ($q) => $q->whereKeyNot($ignoreId))
             ->get()
             ->first(fn (AffiliateAccount $a) => trim((string) $a->external_id) === $externalId);
 
         if ($duplicate !== null) {
             throw ValidationException::withMessages([
-                'external_id' => 'ID này đã có trong tài khoản "'.$duplicate->name.'".',
+                'external_id' => 'ID này đã có trong "'.$duplicate->name.'". Hãy sửa mục đó và chọn thêm kênh.',
             ]);
         }
     }
 
     /**
-     * Cấu hình hệ thống đang dùng khi sàn chưa có tài khoản mặc định.
-     * Chỉ trả về dạng hiển thị an toàn (token bị che).
+     * Cấu hình đang dùng khi kênh chưa có ID mặc định (dạng hiển thị an toàn).
+     * Facebook / Instagram không có cấu hình hệ thống riêng: link kênh không được tạo
+     * riêng mà dùng chung link thường.
      */
     private function systemFallback(string $platform): ?string
     {
-        $value = match ($platform) {
-            AffiliateAccount::SHOPEE, AffiliateAccount::SHOPEEFOOD => (string) Setting::get('affiliate.direct.shopee_affiliate_id', ''),
-            AffiliateAccount::TIKTOK => (string) config('services.riohub.creator_username', ''),
-            AffiliateAccount::LAZADA => (string) config('services.lazada.user_token', ''),
-            AffiliateAccount::ACCESSTRADE => app(\App\Services\AccessTrade\AccessTradeConfig::class)->token(),
-            default => '',
-        };
-
-        $value = trim($value);
-
-        if ($value === '') {
+        if (in_array($platform, [AffiliateAccount::FACEBOOK, AffiliateAccount::INSTAGRAM], true)) {
             return null;
         }
 
-        return (AffiliateAccount::PLATFORMS[$platform]['secret'] ?? false)
-            ? '••••••••'.mb_substr($value, -4)
-            : $value;
+        $value = trim((string) Setting::get('affiliate.direct.shopee_affiliate_id', ''));
+
+        return $value !== '' ? $value : null;
     }
 
-    private function back(string $platform, string $message): RedirectResponse
+    private function back(string $message): RedirectResponse
     {
-        return redirect()->route('admin.affiliate-accounts.index', ['platform' => $platform])
-            ->with('success', $message);
+        return redirect()->route('admin.affiliate-accounts.index')->with('success', $message);
     }
 
     /** @return array<string, string> */
     private function attributeNames(): array
     {
         return [
-            'platform' => 'sàn',
             'name' => 'tên gợi nhớ',
-            'external_id' => 'ID',
+            'external_id' => 'Affiliate ID',
+            'sync_api_key' => 'API key AddLiveTag',
+            'sync_cookie' => 'cookie ShopeeFood',
             'is_active' => 'trạng thái',
         ];
     }

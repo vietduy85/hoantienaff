@@ -43,24 +43,39 @@ class AffiliateAccountTest extends TestCase
         config(['app.affiliate_timing' => false]);
     }
 
-    private function account(string $platform, string $id, array $attrs = []): AffiliateAccount
+    /**
+     * @param  string|array<int, string>  $platforms
+     */
+    private function account(string|array $platforms, string $id, array $attrs = []): AffiliateAccount
     {
-        return AffiliateAccount::create(array_merge([
-            'platform' => $platform,
+        $platforms = (array) $platforms;
+        $isDefault = (bool) ($attrs['is_default'] ?? false);
+        unset($attrs['is_default']);
+
+        $account = AffiliateAccount::create(array_merge([
+            'platform' => $platforms[0],
             'name' => 'TK '.$id,
             'external_id' => $id,
-            'is_default' => false,
             'is_active' => true,
         ], $attrs));
+
+        $account->syncPlatforms($platforms, $isDefault ? $platforms : []);
+
+        return $account;
     }
 
-    private function assign(User $user, AffiliateAccount $account): void
+    private function assign(User $user, AffiliateAccount $account, ?string $platform = null): void
     {
         DB::table('affiliate_account_user')->insert([
             'user_id' => $user->id,
-            'platform' => $account->platform,
+            'platform' => $platform ?? $account->platform,
             'affiliate_account_id' => $account->id,
         ]);
+    }
+
+    private function isDefault(AffiliateAccount $account, string $platform): bool
+    {
+        return $account->fresh()->load('platformLinks')->isDefaultFor($platform);
     }
 
     private function createShopeeLink(User $user): LinkRequest
@@ -84,91 +99,256 @@ class AffiliateAccountTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_first_account_of_platform_becomes_default(): void
+    public function test_new_id_is_usable_for_every_channel_but_not_applied_until_chosen(): void
     {
         $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.store'), [
-            'platform' => 'shopee',
             'name' => 'TK chính',
             'external_id' => ' 22222 ',
-            'is_default' => '0',
-        ])->assertRedirect(route('admin.affiliate-accounts.index', ['platform' => 'shopee']));
+        ])->assertRedirect(route('admin.affiliate-accounts.index'));
 
-        $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.store'), [
-            'platform' => 'shopee',
-            'name' => 'TK phụ',
-            'external_id' => '33333',
-            'is_default' => '0',
-        ]);
+        $account = AffiliateAccount::where('name', 'TK chính')->firstOrFail()->load('platformLinks');
 
-        $main = AffiliateAccount::where('name', 'TK chính')->firstOrFail();
-        $sub = AffiliateAccount::where('name', 'TK phụ')->firstOrFail();
+        $this->assertSame('22222', $account->external_id);
+        $this->assertEqualsCanonicalizing(AffiliateAccount::MANAGED, $account->platformKeysUsed());
 
-        $this->assertSame('22222', $main->external_id);
-        $this->assertTrue($main->is_default);
-        $this->assertFalse($sub->is_default);
+        // Chưa chọn cho kênh nào ⇒ hành vi tạo link không đổi.
+        foreach (AffiliateAccount::MANAGED as $platform) {
+            $this->assertFalse($account->isDefaultFor($platform));
+        }
+        $this->assertNull(app(AffiliateAccountResolver::class)->defaultFor('shopee'));
 
         // ID lưu mã hoá trong DB.
-        $this->assertNotSame('22222', DB::table('affiliate_accounts')->where('id', $main->id)->value('external_id'));
+        $this->assertNotSame('22222', DB::table('affiliate_accounts')->where('id', $account->id)->value('external_id'));
     }
 
-    public function test_make_default_switches_default_within_platform_only(): void
+    public function test_store_requires_name_and_id(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.store'), [])
+            ->assertSessionHasErrors(['name', 'external_id']);
+
+        $this->assertDatabaseCount('affiliate_accounts', 0);
+    }
+
+    public function test_channels_form_sets_which_id_each_channel_uses(): void
+    {
+        $a = $this->account(AffiliateAccount::MANAGED, '22222');
+        $b = $this->account(AffiliateAccount::MANAGED, '33333');
+
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.channels'), [
+            'channels' => ['shopee' => $a->id, 'shopeefood' => $a->id, 'facebook' => $b->id, 'instagram' => ''],
+        ])->assertSessionHasNoErrors()->assertRedirect(route('admin.affiliate-accounts.index'));
+
+        $resolver = app(AffiliateAccountResolver::class);
+        $this->assertSame('22222', $resolver->externalIdFor($this->member, 'shopee'));
+        $this->assertSame('22222', $resolver->externalIdFor($this->member, 'shopeefood'));
+        $this->assertSame('33333', $resolver->externalIdFor($this->member, 'facebook'));
+        $this->assertNull($resolver->externalIdFor($this->member, 'instagram'));
+
+        // Đổi lại: mỗi kênh chỉ có đúng một ID đang dùng.
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.channels'), [
+            'channels' => ['shopee' => $b->id, 'shopeefood' => $a->id, 'facebook' => $b->id, 'instagram' => $a->id],
+        ]);
+
+        $this->assertFalse($this->isDefault($a, 'shopee'));
+        $this->assertTrue($this->isDefault($b, 'shopee'));
+        $this->assertTrue($this->isDefault($a, 'shopeefood'));
+        $this->assertTrue($this->isDefault($a, 'instagram'));
+        $this->assertSame(4, DB::table('affiliate_account_platforms')->where('is_default', true)->count());
+    }
+
+    public function test_channels_form_clears_a_channel_left_empty(): void
+    {
+        $a = $this->account(AffiliateAccount::MANAGED, '22222', ['is_default' => true]);
+
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.channels'), [
+            'channels' => ['shopee' => $a->id, 'facebook' => ''],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertTrue($this->isDefault($a, 'shopee'));
+        $this->assertFalse($this->isDefault($a, 'facebook'));
+    }
+
+    public function test_channels_form_rejects_unknown_or_disabled_ids_and_changes_nothing(): void
     {
         $a = $this->account('shopee', '22222', ['is_default' => true]);
-        $b = $this->account('shopee', '33333');
-        $food = $this->account('shopeefood', '44444', ['is_default' => true]);
+        $off = $this->account('shopee', '33333', ['is_active' => false]);
 
-        $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.default', $b))->assertRedirect();
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.channels'), [
+            'channels' => ['shopee' => $off->id],
+        ])->assertSessionHasErrors('channels.shopee');
 
-        $this->assertFalse($a->fresh()->is_default);
-        $this->assertTrue($b->fresh()->is_default);
-        $this->assertTrue($food->fresh()->is_default);
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.channels'), [
+            'channels' => ['facebook' => 9999],
+        ])->assertSessionHasErrors('channels.facebook');
+
+        // Giao dịch bị huỷ: lựa chọn cũ còn nguyên.
+        $this->assertTrue($this->isDefault($a, 'shopee'));
     }
 
-    public function test_duplicate_id_in_same_platform_is_rejected(): void
+    public function test_channels_form_requires_admin(): void
+    {
+        $a = $this->account('shopee', '22222');
+
+        $this->actingAs($this->member)->put(route('admin.affiliate-accounts.channels'), [
+            'channels' => ['shopee' => $a->id],
+        ])->assertForbidden();
+    }
+
+    public function test_duplicate_id_is_rejected(): void
     {
         $this->account('shopee', '22222', ['is_default' => true]);
 
         $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.store'), [
-            'platform' => 'shopee',
             'name' => 'Trùng',
             'external_id' => '22222',
         ])->assertSessionHasErrors('external_id');
 
-        $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.store'), [
-            'platform' => 'shopeefood',
-            'name' => 'Khác sàn',
-            'external_id' => '22222',
-        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('affiliate_accounts', 1);
     }
 
-    public function test_update_keeps_secret_token_when_left_blank_and_deactivate_clears_default(): void
+    public function test_update_changes_name_and_id_but_keeps_channel_choices(): void
     {
-        $lazada = $this->account('lazada', 'lazada-secret-token-9876', ['is_default' => true]);
+        $a = $this->account(['shopee', 'facebook'], '22222', ['is_default' => true]);
 
-        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.update', $lazada), [
-            'name' => 'Lazada mới',
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.update', $a), [
+            'name' => 'Đổi tên',
+            'external_id' => '99999',
+            'is_active' => '1',
+        ])->assertSessionHasNoErrors();
+
+        $a = $a->fresh()->load('platformLinks');
+        $this->assertSame('Đổi tên', $a->name);
+        $this->assertSame('99999', $a->external_id);
+        $this->assertTrue($a->isDefaultFor('shopee'));
+        $this->assertTrue($a->isDefaultFor('facebook'));
+    }
+
+    public function test_deactivating_an_id_clears_the_channels_using_it(): void
+    {
+        $a = $this->account(['shopee', 'facebook'], '22222', ['is_default' => true]);
+
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.update', $a), [
+            'name' => 'TK',
             'external_id' => '',
             'is_active' => '0',
         ])->assertSessionHasNoErrors();
 
-        $lazada->refresh();
-        $this->assertSame('Lazada mới', $lazada->name);
-        $this->assertSame('lazada-secret-token-9876', $lazada->external_id);
-        $this->assertFalse($lazada->is_active);
-        $this->assertFalse($lazada->is_default);
+        $this->assertFalse($a->fresh()->is_active);
+        $this->assertSame('22222', $a->fresh()->external_id);
+        $this->assertFalse($this->isDefault($a, 'shopee'));
+        $this->assertFalse($this->isDefault($a, 'facebook'));
+        $this->assertNull(app(AffiliateAccountResolver::class)->defaultFor('shopee'));
     }
 
-    public function test_index_masks_secret_ids(): void
+    public function test_index_shows_which_id_each_channel_uses_at_the_top(): void
+    {
+        $a = $this->account(AffiliateAccount::MANAGED, '22222', ['name' => 'Shopee chính']);
+        $b = $this->account(AffiliateAccount::MANAGED, '33333', ['name' => 'Facebook riêng']);
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.channels'), [
+            'channels' => ['shopee' => $a->id, 'shopeefood' => $a->id, 'facebook' => $b->id],
+        ]);
+
+        $html = $this->actingAs($this->admin)->get(route('admin.affiliate-accounts.index'))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/affiliate-channel-shopee-current.*?Shopee chính/s', $html);
+        $this->assertMatchesRegularExpression('/affiliate-channel-facebook-current.*?Facebook riêng/s', $html);
+        $this->assertMatchesRegularExpression('/affiliate-channel-instagram-current.*?dùng chung link thường/s', $html);
+        $this->assertStringContainsString('Facebook Reels', $html);
+        $this->assertStringContainsString('Instagram Reels', $html);
+    }
+
+    public function test_index_lists_only_managed_platforms_and_hides_other_secret_ids(): void
     {
         $this->account('accesstrade', 'at-secret-token-abcd1234', ['is_default' => true, 'name' => 'AT chính']);
-        $this->account('shopee', '22222', ['is_default' => true]);
+        $this->account(['shopee', 'facebook'], '22222', ['is_default' => true, 'name' => 'Shopee chính']);
 
         $this->actingAs($this->admin)
             ->get(route('admin.affiliate-accounts.index'))
             ->assertOk()
+            ->assertSee('Shopee chính')
             ->assertSee('22222')
-            ->assertSee('••••••••1234')
-            ->assertDontSee('at-secret-token-abcd1234');
+            ->assertDontSee('AT chính')
+            ->assertDontSee('at-secret-token-abcd1234')
+            ->assertDontSee('TikTok Shop');
+    }
+
+    // ─── Thông tin lấy đơn riêng của từng ID ────────────────────
+
+    public function test_store_saves_sync_credentials_encrypted_and_normalizes_a_json_cookie(): void
+    {
+        $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.store'), [
+            'name' => 'ID có key',
+            'external_id' => '22222',
+            'sync_api_key' => ' KEY-ABC-123 ',
+            'sync_cookie' => json_encode([['name' => 'SPC_EC', 'value' => 'aaa'], ['name' => 'SPC_ST', 'value' => 'bbb']]),
+        ])->assertSessionHasNoErrors();
+
+        $account = AffiliateAccount::where('name', 'ID có key')->firstOrFail();
+
+        $this->assertSame('KEY-ABC-123', $account->sync_api_key);
+        $this->assertSame('SPC_EC=aaa; SPC_ST=bbb', $account->sync_cookie);
+        $this->assertNotNull($account->sync_cookie_updated_at);
+
+        $raw = (array) DB::table('affiliate_accounts')->where('id', $account->id)->first(['sync_api_key', 'sync_cookie']);
+        $this->assertStringNotContainsString('KEY-ABC-123', (string) $raw['sync_api_key']);
+        $this->assertStringNotContainsString('SPC_EC', (string) $raw['sync_cookie']);
+    }
+
+    public function test_update_keeps_credentials_when_left_blank_and_can_clear_them(): void
+    {
+        $a = $this->account('shopee', '22222');
+        $a->forceFill(['sync_api_key' => 'KEY-KEEP', 'sync_cookie' => 'a=1'])->save();
+
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.update', $a), [
+            'name' => 'Đổi tên', 'external_id' => '', 'is_active' => '1', 'sync_api_key' => '', 'sync_cookie' => '',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('KEY-KEEP', $a->fresh()->sync_api_key);
+        $this->assertSame('a=1', $a->fresh()->sync_cookie);
+
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.update', $a), [
+            'name' => 'Đổi tên', 'external_id' => '', 'is_active' => '1',
+            'clear_sync_api_key' => '1', 'clear_sync_cookie' => '1',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertNull($a->fresh()->sync_api_key);
+        $this->assertNull($a->fresh()->sync_cookie);
+    }
+
+    public function test_the_same_api_key_or_cookie_cannot_belong_to_two_ids(): void
+    {
+        $a = $this->account('shopee', '22222');
+        $a->forceFill(['sync_api_key' => 'KEY-1', 'sync_cookie' => 'a=1'])->save();
+
+        $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.store'), [
+            'name' => 'Trùng key', 'external_id' => '33333', 'sync_api_key' => 'KEY-1',
+        ])->assertSessionHasErrors('sync_api_key');
+
+        $this->actingAs($this->admin)->post(route('admin.affiliate-accounts.store'), [
+            'name' => 'Trùng cookie', 'external_id' => '44444', 'sync_cookie' => 'a=1',
+        ])->assertSessionHasErrors('sync_cookie');
+
+        $this->assertDatabaseCount('affiliate_accounts', 1);
+    }
+
+    public function test_index_shows_credential_status_but_never_the_secrets(): void
+    {
+        $a = $this->account('shopee', '22222', ['name' => 'ID bí mật']);
+        $a->forceFill(['sync_api_key' => 'KEY-TOP-SECRET', 'sync_cookie' => 'spc=COOKIE-TOP-SECRET', 'sync_cookie_updated_at' => now()])->save();
+
+        $this->actingAs($this->admin)->get(route('admin.affiliate-accounts.index'))
+            ->assertOk()
+            ->assertSee('đã có API key riêng')
+            ->assertSee('đã có cookie riêng')
+            ->assertDontSee('KEY-TOP-SECRET')
+            ->assertDontSee('COOKIE-TOP-SECRET');
+    }
+
+    public function test_legacy_hidden_platform_accounts_still_apply_to_link_creation(): void
+    {
+        $this->account('lazada', 'lazada-token', ['is_default' => true]);
+
+        $this->assertSame('lazada-token', app(AffiliateAccountResolver::class)->externalIdFor($this->member, AffiliateAccount::LAZADA));
     }
 
     public function test_delete_account_removes_user_assignments(): void
@@ -186,16 +366,17 @@ class AffiliateAccountTest extends TestCase
 
     public function test_admin_assigns_accounts_per_platform(): void
     {
-        $shopee = $this->account('shopee', '33333');
-        $tiktok = $this->account('tiktok', 'creator_b');
+        $shopee = $this->account(['shopee', 'facebook'], '33333');
+        $instagram = $this->account('instagram', '55555');
 
         $this->actingAs($this->admin)->put(route('admin.users.affiliate-accounts.assign', $this->member), [
-            'accounts' => ['shopee' => $shopee->id, 'tiktok' => $tiktok->id, 'lazada' => ''],
+            'accounts' => ['shopee' => $shopee->id, 'facebook' => $shopee->id, 'instagram' => $instagram->id, 'shopeefood' => ''],
         ])->assertRedirect(route('admin.users.show', $this->member));
 
         $this->assertDatabaseHas('affiliate_account_user', ['user_id' => $this->member->id, 'platform' => 'shopee', 'affiliate_account_id' => $shopee->id]);
-        $this->assertDatabaseHas('affiliate_account_user', ['user_id' => $this->member->id, 'platform' => 'tiktok', 'affiliate_account_id' => $tiktok->id]);
-        $this->assertDatabaseCount('affiliate_account_user', 2);
+        $this->assertDatabaseHas('affiliate_account_user', ['user_id' => $this->member->id, 'platform' => 'facebook', 'affiliate_account_id' => $shopee->id]);
+        $this->assertDatabaseHas('affiliate_account_user', ['user_id' => $this->member->id, 'platform' => 'instagram', 'affiliate_account_id' => $instagram->id]);
+        $this->assertDatabaseCount('affiliate_account_user', 3);
 
         // Bỏ chọn = quay về mặc định.
         $this->actingAs($this->admin)->put(route('admin.users.affiliate-accounts.assign', $this->member), [
@@ -204,7 +385,7 @@ class AffiliateAccountTest extends TestCase
         $this->assertDatabaseCount('affiliate_account_user', 1);
     }
 
-    public function test_assign_rejects_account_of_another_platform(): void
+    public function test_assign_rejects_account_that_does_not_serve_the_platform(): void
     {
         $food = $this->account('shopeefood', '44444');
 
@@ -213,6 +394,18 @@ class AffiliateAccountTest extends TestCase
         ])->assertSessionHasErrors('accounts.shopee');
 
         $this->assertDatabaseCount('affiliate_account_user', 0);
+    }
+
+    public function test_assign_keeps_assignments_of_platforms_not_managed_here(): void
+    {
+        $tiktok = $this->account('tiktok', 'creator_b');
+        $this->assign($this->member, $tiktok);
+
+        $this->actingAs($this->admin)->put(route('admin.users.affiliate-accounts.assign', $this->member), [
+            'accounts' => [],
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('affiliate_account_user', ['user_id' => $this->member->id, 'platform' => 'tiktok']);
     }
 
     public function test_user_detail_page_shows_affiliate_selector(): void
@@ -289,6 +482,60 @@ class AffiliateAccountTest extends TestCase
         // Không truyền ID → vẫn dùng Affiliate ID trong settings như cũ.
         $legacy = app(ShopeeFoodAffiliateLinkService::class)->buildAffiliateUrl('123456', 'member01');
         $this->assertStringContainsString('utm_source=an_11111', $legacy);
+    }
+
+    private function createShopeeFoodLink(User $user): LinkRequest
+    {
+        $response = $this->actingAs($user)->postJson('/link-requests', [
+            'original_url' => 'https://shopeefood.vn/now-food/shop/757850',
+        ]);
+
+        $response->assertOk()->assertJson(['success' => true]);
+
+        return LinkRequest::findOrFail($response->json('request_id'));
+    }
+
+    public function test_shopeefood_link_end_to_end_uses_the_id_chosen_for_shopeefood_not_shopee(): void
+    {
+        $shopee = $this->account(AffiliateAccount::MANAGED, '22222', ['name' => 'ID Shopee']);
+        $food = $this->account(AffiliateAccount::MANAGED, '44444', ['name' => 'ID Food']);
+        $this->actingAs($this->admin)->put(route('admin.affiliate-accounts.channels'), [
+            'channels' => ['shopee' => $shopee->id, 'shopeefood' => $food->id],
+        ])->assertSessionHasNoErrors();
+
+        $foodLink = $this->createShopeeFoodLink($this->member);
+        $shopeeLink = $this->createShopeeLink($this->member);
+
+        $this->assertStringContainsString('utm_source=an_44444', $foodLink->affiliate_url);
+        $this->assertSame($food->id, $foodLink->affiliate_account_id);
+        $this->assertStringContainsString('affiliate_id=22222', $shopeeLink->affiliate_url);
+        $this->assertSame($shopee->id, $shopeeLink->affiliate_account_id);
+    }
+
+    public function test_shopeefood_link_uses_account_assigned_to_the_user(): void
+    {
+        $this->account(AffiliateAccount::MANAGED, '44444', ['is_default' => true]);
+        $mine = $this->account(AffiliateAccount::MANAGED, '55555');
+        $this->assign($this->member, $mine, 'shopeefood');
+
+        $this->assertStringContainsString('utm_source=an_55555', $this->createShopeeFoodLink($this->member)->affiliate_url);
+        $this->assertStringContainsString('utm_source=an_44444', $this->createShopeeFoodLink($this->admin)->affiliate_url);
+    }
+
+    public function test_shopeefood_link_ignores_a_disabled_assigned_account(): void
+    {
+        $this->account(AffiliateAccount::MANAGED, '44444', ['is_default' => true]);
+        $mine = $this->account(AffiliateAccount::MANAGED, '55555', ['is_active' => false]);
+        $this->assign($this->member, $mine, 'shopeefood');
+
+        $this->assertStringContainsString('utm_source=an_44444', $this->createShopeeFoodLink($this->member)->affiliate_url);
+    }
+
+    public function test_shopeefood_link_falls_back_to_system_setting_when_no_usable_account(): void
+    {
+        $this->account(AffiliateAccount::MANAGED, '44444', ['is_default' => true, 'is_active' => false]);
+
+        $this->assertStringContainsString('utm_source=an_11111', $this->createShopeeFoodLink($this->member)->affiliate_url);
     }
 
     public function test_riohub_uses_selected_creator_username(): void

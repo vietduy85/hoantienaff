@@ -213,21 +213,25 @@ class UserController extends Controller
             return [];
         }
 
-        $accounts = AffiliateAccount::query()->orderByDesc('is_default')->orderBy('name')->get()->groupBy('platform');
+        if (! Schema::hasTable('affiliate_account_platforms')) {
+            return [];
+        }
+
+        $accounts = AffiliateAccount::query()->with('platformLinks')->orderBy('name')->get();
         $assigned = DB::table('affiliate_account_user')
             ->where('user_id', $user->id)
             ->pluck('affiliate_account_id', 'platform');
 
         $options = [];
 
-        foreach (AffiliateAccount::PLATFORMS as $key => $meta) {
-            $list = $accounts->get($key, collect());
+        foreach (AffiliateAccount::MANAGED as $key) {
+            $list = $accounts->filter(fn (AffiliateAccount $a) => $a->usesPlatform($key))->values();
 
             $options[$key] = [
-                'label' => $meta['label'],
+                'label' => AffiliateAccount::platformLabel($key),
                 'accounts' => $list,
                 'assigned' => isset($assigned[$key]) ? (int) $assigned[$key] : null,
-                'default' => $list->first(fn (AffiliateAccount $a) => $a->is_default && $a->is_active),
+                'default' => $list->first(fn (AffiliateAccount $a) => $a->is_active && $a->isDefaultFor($key)),
             ];
         }
 

@@ -7,6 +7,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Trích xuất giao dịch thẻ từ GIỌNG NÓI hoặc ẢNH bằng Gemini.
@@ -79,6 +80,140 @@ class GeminiTransactionExtractor
         // `usage` để caller ghi chi phí (`GeminiUsageRecorder`).
         return $this->parse($text, $today, $cards, $categories, $kind === self::KIND_IMAGE ? $keywordRules : [])
             + ['usage' => $usage];
+    }
+
+    /**
+     * Sổ thu chi: trích xuất khoản THU và CHI (không có thẻ). Hai danh sách danh mục đóng
+     * (chi / thu) của Sổ thu chi; mỗi dòng có thêm cột "loại" (thu | chi).
+     *
+     * @param  array<int, string>  $expenseCategories  [id => tên]
+     * @param  array<int, string>  $incomeCategories   [id => tên]
+     * @return array{rows: list<array{date: string, amount: int, type: ?string, category_id: ?int, merchant: string}>, warnings: list<string>, usage: array<string, mixed>}
+     *
+     * @throws GeminiException
+     */
+    public function extractCash(
+        string $kind,
+        string $bytes,
+        string $mime,
+        array $expenseCategories,
+        array $incomeCategories,
+        CarbonImmutable $today,
+    ): array {
+        if (! $this->isConfigured()) {
+            throw new GeminiException('Tính năng nhập bằng AI chưa được cấu hình.', 503);
+        }
+
+        $response = $this->call([
+            ['text' => $this->buildCashPrompt($kind, $today, array_values($expenseCategories), array_values($incomeCategories))],
+            ['inline_data' => ['mime_type' => $mime, 'data' => base64_encode($bytes)]],
+        ]);
+
+        $text = collect($response['candidates'][0]['content']['parts'] ?? [])
+            ->filter(fn ($part): bool => is_array($part) && empty($part['thought']))
+            ->pluck('text')
+            ->implode('');
+
+        $usage = is_array($response['usageMetadata'] ?? null) ? $response['usageMetadata'] : [];
+        $this->logUsage($kind, $usage);
+
+        return $this->parseCash($text, $today, $expenseCategories, $incomeCategories) + ['usage' => $usage];
+    }
+
+    public function buildCashPrompt(string $kind, CarbonImmutable $today, array $expenseNames, array $incomeNames): string
+    {
+        $image = $kind !== self::KIND_AUDIO;
+
+        $task = $image
+            ? 'Đọc ảnh (sao kê, thông báo ngân hàng hoặc hóa đơn), trích xuất MỌI khoản thu và chi nhìn thấy. '
+                .'Chỉ ghi dữ liệu nhìn thấy, không suy đoán.'
+            : 'Nghe ghi âm tiếng Việt, trích xuất các khoản thu và chi (tiền mặt, chuyển khoản).';
+
+        return $task.' Hôm nay là '.$today->toDateString().' ('.self::WEEKDAYS[$today->dayOfWeek].'). '
+            .'Quy đổi ngày tương đối (hôm qua, sáng nay, mùng 3...) ra ngày cụ thể. '
+            .'Nếu KHÔNG nói/không thấy ngày thì để ngày rỗng. '
+            ."Loại chỉ là 'chi' (mua, trả, chuyển đi) hoặc 'thu' (lương, thưởng, tiền nhận về). "
+            .'Danh mục CHI chọn đúng 1 trong: '.implode(' | ', [...$expenseNames, self::UNKNOWN]).'. '
+            .'Danh mục THU chọn đúng 1 trong: '.implode(' | ', [...$incomeNames, self::UNKNOWN]).'. '
+            ."Danh mục phải thuộc đúng loại của dòng; không chắc thì '".self::UNKNOWN."'. "
+            .'Số tiền là số nguyên VNĐ dương (không dấu chấm, không đơn vị). '
+            .($image
+                ? 'Mỗi khoản một dòng, đúng dạng: ngày|số tiền|loại|danh mục|nơi chi hoặc nguồn thu '
+                    .'(cột cuối ngắn gọn, để rỗng nếu không thấy; không giải thích, không tiêu đề).'
+                : 'Mỗi khoản một dòng, đúng dạng: ngày|số tiền|loại|danh mục (không giải thích, không tiêu đề).');
+    }
+
+    /**
+     * Kiểm từng dòng output của Sổ thu chi. Loại không nhận ra ⇒ `type = null` (người dùng chọn
+     * lại ở màn xác nhận, không đoán); danh mục chỉ lấy từ danh sách ĐÚNG loại của dòng.
+     *
+     * @param  array<int, string>  $expense
+     * @param  array<int, string>  $income
+     * @return array{rows: list<array{date: string, amount: int, type: ?string, category_id: ?int, merchant: string}>, warnings: list<string>}
+     */
+    public function parseCash(string $text, CarbonImmutable $today, array $expense, array $income): array
+    {
+        $ids = ['expense' => $this->nameIndex($expense), 'income' => $this->nameIndex($income)];
+
+        $rows = [];
+        $warnings = [];
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\R/u', $text) ?: []), 'strlen'));
+
+        foreach ($lines as $i => $line) {
+            $n = $i + 1;
+
+            if (count($rows) >= self::MAX_ROWS) {
+                $warnings[] = 'Chỉ lấy tối đa '.self::MAX_ROWS.' khoản mỗi lần.';
+                break;
+            }
+
+            $parts = array_map('trim', explode('|', $line, 5));
+
+            if (count($parts) < 4) {
+                $warnings[] = "Dòng {$n}: không đọc được, đã bỏ qua.";
+
+                continue;
+            }
+
+            [$rawDate, $rawAmount, $rawType, $rawCategory] = $parts;
+
+            $amount = $this->parseAmount($rawAmount);
+
+            if ($amount === null || $amount <= 0) {
+                $warnings[] = "Dòng {$n}: số tiền không hợp lệ ({$rawAmount}), đã bỏ qua.";
+
+                continue;
+            }
+
+            $date = $today->toDateString();
+            if ($rawDate !== '') {
+                if ($this->validDate($rawDate)) {
+                    $date = $rawDate;
+                } else {
+                    $warnings[] = "Dòng {$n}: ngày không hợp lệ, dùng hôm nay.";
+                }
+            }
+
+            $type = match ($this->key($rawType)) {
+                'chi', 'chi tiêu', 'chi tieu', 'expense' => 'expense',
+                'thu', 'thu nhập', 'thu nhap', 'income' => 'income',
+                default => null,
+            };
+
+            if ($type === null) {
+                $warnings[] = "Dòng {$n}: không rõ là thu hay chi, hãy chọn lại.";
+            }
+
+            $rows[] = [
+                'date' => $date,
+                'amount' => $amount,
+                'type' => $type,
+                'category_id' => $type === null ? null : ($ids[$type][$this->key($rawCategory)] ?? null),
+                'merchant' => mb_substr($parts[4] ?? '', 0, 150),
+            ];
+        }
+
+        return ['rows' => $rows, 'warnings' => $warnings];
     }
 
     /**
@@ -159,8 +294,7 @@ class GeminiTransactionExtractor
 
             $date = $today->toDateString();
             if ($rawDate !== '') {
-                $parsed = CarbonImmutable::createFromFormat('!Y-m-d', $rawDate);
-                if ($parsed !== false && $parsed->format('Y-m-d') === $rawDate) {
+                if ($this->validDate($rawDate)) {
                     $date = $rawDate;
                 } else {
                     $warnings[] = "Dòng {$n}: ngày không hợp lệ, dùng hôm nay.";
@@ -265,6 +399,21 @@ class GeminiTransactionExtractor
                 ->mapWithKeys(fn ($d): array => [(string) ($d['modality'] ?? '?') => $d['tokenCount'] ?? 0])
                 ->all(),
         ]);
+    }
+
+    /**
+     * "YYYY-MM-DD" có phải ngày thật không. Carbon ở chế độ nghiêm ném exception với chuỗi
+     * không đúng định dạng (vd. AI trả "hôm qua"), nên phải bắt — output của model không đáng tin.
+     */
+    private function validDate(string $value): bool
+    {
+        try {
+            $parsed = CarbonImmutable::createFromFormat('!Y-m-d', $value);
+        } catch (Throwable) {
+            return false;
+        }
+
+        return $parsed !== false && $parsed->format('Y-m-d') === $value;
     }
 
     private function parseAmount(string $raw): ?int

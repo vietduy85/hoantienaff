@@ -113,6 +113,33 @@ class AddLiveTagShopeeLinkTest extends TestCase
     }
 
     #[Test]
+    public function rate_limited_429_uses_the_long_link_and_pauses_the_api_for_retry_after(): void
+    {
+        Http::fake([self::API => Http::response(['ok' => false, 'error' => 'rate_limited'], 429, ['Retry-After' => '120'])]);
+
+        // Quá giới hạn: link vẫn tạo được, dùng link dài đúng affiliate_id và sub_id.
+        $this->create()->assertOk()->assertJson(['success' => true]);
+        $first = LinkRequest::latest('id')->first();
+        $this->assertStringStartsWith('https://s.shopee.vn/an_redir?', $first->affiliate_url);
+        $this->assertStringContainsString('affiliate_id=12345', $first->affiliate_url);
+        $this->assertStringContainsString('sub_id=testuser', $first->affiliate_url);
+        $this->assertSame('completed', $first->status);
+
+        // Trong thời gian Retry-After không gọi API thêm (tránh tăng số lần bị 429).
+        $this->create('https://shopee.vn/product/300/400')->assertOk();
+        Http::assertSentCount(1);
+
+        // Breaker kéo dài theo Retry-After (120 giây), không chỉ 60 giây mặc định.
+        $this->travel(90)->seconds();
+        $this->create('https://shopee.vn/product/500/600')->assertOk();
+        Http::assertSentCount(1);
+
+        $this->travel(40)->seconds();
+        $this->create('https://shopee.vn/product/700/800')->assertOk();
+        Http::assertSentCount(2);
+    }
+
+    #[Test]
     public function api_exception_falls_back(): void
     {
         Http::fake([self::API => fn () => throw new \Illuminate\Http\Client\ConnectionException('timeout')]);

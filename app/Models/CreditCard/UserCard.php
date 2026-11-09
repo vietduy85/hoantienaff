@@ -95,6 +95,9 @@ class UserCard extends CreditCardModel
      * 4 số cuối không bao giờ nên serialize ra ngoài.
      */
     protected $hidden = [
+        // Ghi chú riêng (mã hoá, có thể chứa mật khẩu): KHÔNG fillable — chỉ ghi qua
+        // `StatementController::updateCardNote()`; cột `note` cũ là thứ khác.
+        'private_note',
         'card_number_last4',
     ];
 
@@ -119,6 +122,7 @@ class UserCard extends CreditCardModel
             'statement_period_end' => 'date',
             'closed_at' => 'date',
             'current_policy_id' => 'integer',
+            'private_note' => 'encrypted',
         ];
     }
 

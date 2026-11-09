@@ -317,7 +317,62 @@
         </form>
         </details>
 
+        {{-- Cách chọn Reels cho mỗi link --}}
+        @php
+            $pickLabels = [
+                'balanced' => 'Cân bằng (Reels ít được dùng nhất)',
+                'random' => 'Ngẫu nhiên',
+                'sequential' => 'Lần lượt (theo thứ tự thêm vào Kho)',
+            ];
+        @endphp
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 text-sm space-y-3" data-testid="pick-settings">
+            <p class="font-semibold text-gray-800">🎯 Cách chọn Reels cho mỗi link</p>
+            <p class="text-gray-600">
+                Khi khách bấm "Mua ngay", hệ thống chọn 1 Reels đang bật trong Kho: ưu tiên Reels có từ khoá khớp tên sản phẩm, không khớp thì dùng Reels chung (không từ khoá). Trong nhóm đó:
+            </p>
+            <ul class="text-xs text-gray-500 space-y-0.5 list-disc list-inside">
+                <li><b>Cân bằng:</b> chọn Reels ít được dùng nhất, lâu chưa comment nhất (mặc định cũ, không dùng hạn mức).</li>
+                <li><b>Ngẫu nhiên:</b> chọn ngẫu nhiên trong các Reels còn hạn mức.</li>
+                <li><b>Lần lượt:</b> dồn vào Reels đầu tiên cho đến khi đủ hạn mức rồi sang Reels kế tiếp; hết một vòng thì quay lại từ đầu.</li>
+            </ul>
+            <p class="text-gray-700">Hiện đang dùng: <b data-testid="pick-current">{{ $pickLabels[$pickMode] }}</b>@if ($pickMode !== 'balanced'), tối đa <b>{{ $pickMax }}</b> comment mỗi Reels rồi chuyển Reels khác @endif</p>
+            @if ($pickMode !== 'balanced' && $reels->where('is_active', true)->isNotEmpty())
+                <p class="text-xs text-gray-500">Vòng hiện tại:
+                    @foreach ($reels->where('is_active', true) as $r)
+                        <span class="inline-block mr-2">Reels #{{ $r->id }}: <b>{{ min($pickCounts[$r->id] ?? 0, $pickMax) }}/{{ $pickMax }}</b></span>
+                    @endforeach
+                </p>
+            @endif
+
+            @if ($canEditApi)
+                <form method="POST" action="{{ route('admin.social-reels.pick') }}" class="flex flex-wrap items-end gap-3">
+                    @csrf
+                    @method('PUT')
+                    <label class="space-y-1">
+                        <span class="block text-xs text-gray-500">Cách chọn</span>
+                        <select name="mode" class="rounded-lg border-gray-200 text-sm">
+                            @foreach ($pickLabels as $value => $label)
+                                <option value="{{ $value }}" @selected($pickMode === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <label class="space-y-1">
+                        <span class="block text-xs text-gray-500">Tối đa comment / Reels rồi chuyển Reels khác</span>
+                        <input type="number" name="max" min="1" max="{{ \App\Services\Social\ReelCommentService::MAX_PICK_MAX }}" value="{{ $pickMax }}" class="w-24 rounded-lg border-gray-200 text-sm">
+                    </label>
+                    <button type="submit" class="px-3 py-2 rounded-xl bg-gray-800 text-white text-sm font-semibold hover:bg-gray-900">Lưu</button>
+                </form>
+                <p class="text-xs text-gray-400">Lưu sẽ bắt đầu một vòng đếm mới. Hạn mức áp dụng cho Ngẫu nhiên và Lần lượt.</p>
+            @else
+                <p class="text-xs text-gray-500">Chỉ Admin được đổi cách chọn Reels.</p>
+            @endif
+        </div>
+
         {{-- Danh sách --}}
+        <h3 class="font-semibold text-gray-800 px-1" data-testid="reel-list-title">
+            🎬 Kho Reels hiện tại
+            <span class="ml-1 text-xs font-medium text-gray-500">({{ $reels->count() }} Reels, {{ $reels->where('is_active', true)->count() }} đang bật)</span>
+        </h3>
         @forelse ($reels as $reel)
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-2" data-testid="reel-row">
                 <div class="flex flex-wrap items-center gap-2 text-sm">
@@ -386,7 +441,7 @@
                 <div class="overflow-x-auto">
                     <table class="w-full text-xs">
                         <thead class="text-gray-500 text-left">
-                            <tr><th class="py-1 pr-3">Thời gian</th><th class="py-1 pr-3">Người dùng</th><th class="py-1 pr-3">Reels</th><th class="py-1 pr-3">Trạng thái</th><th class="py-1">Lỗi</th></tr>
+                            <tr><th class="py-1 pr-3">Thời gian</th><th class="py-1 pr-3">Người dùng</th><th class="py-1 pr-3">Page</th><th class="py-1 pr-3">Reels</th><th class="py-1 pr-3">Sản phẩm</th><th class="py-1 pr-3">Link hoàn tiền sẽ comment</th><th class="py-1 pr-3">Trạng thái</th><th class="py-1">Lỗi</th></tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
                             @foreach ($comments as $comment)
@@ -398,7 +453,25 @@
                                             <span class="ml-1 px-1.5 py-0.5 rounded bg-violet-100 text-violet-800">thử</span>
                                         @endif
                                     </td>
+                                    <td class="py-1.5 pr-3 whitespace-nowrap" data-testid="comment-page">
+                                        @if ($comment->page_name)
+                                            {{ $comment->page_name }}
+                                        @elseif ($comment->platform === 'facebook' && ! $comment->is_test && $botPage !== '')
+                                            <span class="text-gray-400" title="Chưa đăng: sẽ đăng bằng Page đang cấu hình">{{ $botPage }} (dự kiến)</span>
+                                        @else
+                                            —
+                                        @endif
+                                    </td>
                                     <td class="py-1.5 pr-3">{{ $comment->reel?->title ?: 'Reels #'.$comment->social_reel_id }} ({{ $comment->reel?->platformLabel() ?? $comment->platform }})</td>
+                                    <td class="py-1.5 pr-3 max-w-[14rem] break-words" title="{{ $comment->linkRequest?->product_name }}">{{ \Illuminate\Support\Str::limit((string) $comment->linkRequest?->product_name, 60) ?: '—' }}</td>
+                                    <td class="py-1.5 pr-3 max-w-[16rem] break-all">
+                                        @php $aff = (string) $comment->linkRequest?->urlForChannel($comment->platform); @endphp
+                                        @if (\Illuminate\Support\Str::startsWith($aff, ['https://', 'http://']))
+                                            <a href="{{ $aff }}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 hover:underline" title="{{ $aff }}">{{ \Illuminate\Support\Str::limit($aff, 50) }}</a>
+                                        @else
+                                            {{ $aff ?: '—' }}
+                                        @endif
+                                    </td>
                                     <td class="py-1.5 pr-3">
                                         @php
                                             $badge = match ($comment->status) {

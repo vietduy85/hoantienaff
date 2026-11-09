@@ -4,6 +4,7 @@ namespace App\Http\Controllers\CreditCard;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CreditCard\StoreStatementRequest;
+use App\Http\Requests\CreditCard\UpdateCardNoteRequest;
 use App\Http\Requests\CreditCard\UpdateStatementPaymentRequest;
 use App\Http\Requests\CreditCard\UpdateStatementRequest;
 use App\Models\CreditCard\CreditCardStatement;
@@ -132,6 +133,7 @@ class StatementController extends Controller
                 // URL này theo cờ `statement_id` server gửi lên.
                 'paymentPeriod' => route('credit-cards.api.statements.payment.update-period', ['userCard' => 0]),
                 'destroy' => route('credit-cards.api.statements.destroy', ['statement' => 0]),
+                'cardNote' => route('credit-cards.api.cards.note.update', ['userCard' => 0]),
                 'reminder' => route('credit-cards.api.settings.payment-reminder.update'),
             ],
         ]);
@@ -424,6 +426,24 @@ class StatementController extends Controller
         ]);
     }
 
+    /**
+     * Ghi chú riêng của THẺ (chung cho mọi kỳ) — số TK thanh toán, mật khẩu mở sao kê…
+     *
+     * Tách khỏi nhập sao kê: không tạo dòng sao kê, không chạm số tiền, và dùng được cả
+     * khi kỳ đã chốt. Quyền theo `UserCardPolicy::update` (403 nếu không phải thẻ của mình).
+     * Chỉ trả đúng ghi chú vừa lưu; không ghi vào log.
+     */
+    public function updateCardNote(UpdateCardNoteRequest $request, string $userCard): JsonResponse
+    {
+        $card = UserCard::findOrFail((int) $userCard);
+
+        $this->authorize('update', $card);
+
+        $card->forceFill(['private_note' => $request->note()])->save();
+
+        return response()->json(['data' => ['id' => (int) $card->id, 'note' => $card->private_note]]);
+    }
+
     public function destroy(Request $request, string $statement): JsonResponse
     {
         $model = CreditCardStatement::findOrFail((int) $statement);
@@ -489,6 +509,8 @@ class StatementController extends Controller
             'bank' => $card->bank?->name,
             'color' => \App\Support\CreditCard\CardColor::for($card),
             'sort_order' => (int) $card->sort_order,
+            // Ghi chú riêng của thẻ (chung mọi kỳ, lưu mã hoá) — chỉ trang HTML của chủ thẻ.
+            'note' => $card->private_note,
             // Thẻ chưa có sao kê vẫn sửa được (đó là lúc cần nhập); có sao kê
             // trong kỳ đã chốt thì không. View chỉ đọc cờ này.
             'editable' => ! $finalized,

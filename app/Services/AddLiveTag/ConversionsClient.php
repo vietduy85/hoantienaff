@@ -29,6 +29,12 @@ class ConversionsClient
         private readonly int $delayMs = 2000
     ) {}
 
+    /** Cùng cấu hình nhưng dùng API key khác (mỗi Affiliate ID có API key AddLiveTag riêng). */
+    public function withApiKey(string $apiKey): static
+    {
+        return new static($this->baseUrl, $apiKey, $this->maxPages, $this->pageSize, $this->delayMs);
+    }
+
     public function fetch(
         ?string $from = null,
         ?string $to = null,

@@ -11,6 +11,14 @@ use Illuminate\Support\Facades\Route;
 | Xác thực bằng middleware `agent.auth:<feature>` (HMAC), không dùng session.
 | `api/*` đã được miễn CSRF trong bootstrap/app.php.
 */
+// Bot đăng comment Reels (tools/reel-bot): xác thực bằng mã bot trong ReelBotController, luôn bật.
+Route::prefix('api/reel-bot')->name('reel-bot.')->middleware('throttle:60,1')->group(function () {
+    Route::post('ping', [\App\Http\Controllers\Api\ReelBotController::class, 'ping'])->name('ping');
+    Route::post('next', [\App\Http\Controllers\Api\ReelBotController::class, 'next'])->name('next');
+    Route::post('report', [\App\Http\Controllers\Api\ReelBotController::class, 'report'])->name('report');
+    Route::post('command', [\App\Http\Controllers\Api\ReelBotController::class, 'command'])->name('command');
+});
+
 Route::prefix('api/agent/v1')->name('agent.')->group(function () {
     Route::middleware('agent.auth:link')->prefix('link')->group(function () {
         Route::post('claim', [LinkController::class, 'claim'])->name('link.claim');

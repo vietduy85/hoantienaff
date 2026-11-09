@@ -139,7 +139,7 @@ class AffiliateSyncAllTest extends TestCase
     private function okShopeeFood(?array &$calls = null, int $times = 1): Mockery\MockInterface
     {
         $mock = Mockery::mock(ShopeeFoodOrderSyncService::class);
-        $mock->shouldReceive('run')->times($times)->with(null, null, true, true)
+        $mock->shouldReceive('runAll')->times($times)->with(null, null, true, true)
             ->andReturnUsing(function () use (&$calls): ShopeeFoodSyncResult {
                 if ($calls !== null) {
                     $calls[] = 'shopeeFoodSync';
@@ -407,7 +407,7 @@ class AffiliateSyncAllTest extends TestCase
         $tikTok = Mockery::mock(TikTokOrderSyncService::class)->shouldNotReceive('run')->getMock();
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class)->shouldNotReceive('run')->getMock();
         $finalizer = Mockery::mock(LazadaFinalizeService::class)->shouldNotReceive('run')->getMock();
-        $shopeeFood = Mockery::mock(ShopeeFoodOrderSyncService::class)->shouldNotReceive('run')->getMock();
+        $shopeeFood = Mockery::mock(ShopeeFoodOrderSyncService::class)->shouldNotReceive('runAll')->getMock();
 
         $this->bindAll($tikTok, $lazadaSync, $finalizer, $shopeeFood);
 
@@ -591,7 +591,7 @@ class AffiliateSyncAllTest extends TestCase
         $tikTok = Mockery::mock(TikTokOrderSyncService::class)->shouldNotReceive('run')->getMock();
         $lazadaSync = Mockery::mock(LazadaOrderSyncService::class)->shouldNotReceive('run')->getMock();
         $finalizer = Mockery::mock(LazadaFinalizeService::class)->shouldNotReceive('run')->getMock();
-        $shopeeFood = Mockery::mock(ShopeeFoodOrderSyncService::class)->shouldNotReceive('run')->getMock();
+        $shopeeFood = Mockery::mock(ShopeeFoodOrderSyncService::class)->shouldNotReceive('runAll')->getMock();
 
         $this->bindAll($tikTok, $lazadaSync, $finalizer, $shopeeFood);
 

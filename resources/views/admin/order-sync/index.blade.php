@@ -14,6 +14,11 @@
     $tiktok = $orderStatuses['tiktok'];
     $lazada = $orderStatuses['lazada'];
 
+    // Nguồn lấy đơn của Shopee / ShopeeFood: mỗi Affiliate ID một thông tin đăng nhập (không hiện key/cookie).
+    $srcText = fn ($k) => collect($syncSources[$k] ?? [])
+        ->map(fn ($s) => $s['label'].($s['own'] ? ' (riêng)' : ' (hệ thống)'))->implode(' · ') ?: 'Chưa có';
+    $accountStats = $accountStats ?? [];
+
     $platformKeys = ['tiktok' => 'TikTok', 'lazada' => 'Lazada', 'shopeefood' => 'ShopeeFood', 'shopee' => 'Shopee'];
     $todayLabel = $now->format('d/m');
     $yesterdayLabel = $now->copy()->subDay()->format('d/m');
@@ -118,6 +123,7 @@
                 :state="$shopeeFoodCookieConfigured ? 'ok' : 'error'" :state-label="$shopeeFoodCookieConfigured ? 'Ổn' : 'Chưa có cookie'"
                 :rows="[
                     ['Lần đồng bộ ShopeeFood gần nhất', $fmt($lastShopeeFoodSyncAt)],
+                    ['Nguồn lấy đơn theo Affiliate ID', $srcText('shopeefood'), 'shopeefood-sync-sources'],
                     ['Cookie', $shopeeFoodCookieConfigured ? 'Đã cấu hình' : 'Chưa cấu hình'],
                     ['Import cookie gần nhất', ! empty($shopeeFoodCookieMeta['imported_at'] ?? null) ? $fmt($shopeeFoodCookieMeta['imported_at']) : 'Chưa có'],
                 ]">
@@ -145,6 +151,7 @@
                 :state="$shopeeState" :state-label="['ok' => 'Ổn', 'warn' => 'Thiếu đơn hôm qua', 'error' => 'Cần kiểm tra'][$shopeeState]"
                 :rows="array_values(array_filter([
                     ['Lần đồng bộ Shopee gần nhất', $fmt($lastShopeeSyncAt)],
+                    ['Nguồn lấy đơn theo Affiliate ID', $srcText('shopee'), 'shopee-sync-sources'],
                     ['Lần cập nhật đơn Shopee từ LiveTag gần nhất', $shopeeAlert['last_order_update_at'] ? $shopeeAlert['last_order_update_at']->format('d/m/Y H:i:s') : 'Chưa có'],
                     $shopeeAlert['attempt'] ? ['Lần thử đồng bộ gần nhất', $attemptText($shopeeAlert['attempt'])] : null,
                 ]))">
@@ -199,6 +206,70 @@
             </section>
         @endif
 
+        @if ($reelSuspects->isNotEmpty())
+            <section id="reel-suspects" class="bg-red-50 border border-red-200 rounded-2xl p-4 text-sm text-red-900 space-y-3" data-testid="reel-suspect-alert">
+                <div>
+                    <h2 class="font-semibold">🔴 {{ $reelSuspects->count() }} nhóm đơn nghi người khác mua bằng link đã đăng lên Reels</h2>
+                    <p class="text-xs text-red-800 mt-1">
+                        Link của User cho sản phẩm này đã lên comment Reels công khai, sau đó có nhiều đơn (khác lần bấm link) cùng tính cho User.
+                        Có thể User mua nhiều lần, cũng có thể người xem Reels bấm link của User. Hệ thống <b>không tự đổi người hay trừ tiền</b>, chỉ báo để kiểm tra.
+                    </p>
+                </div>
+                @foreach ($reelSuspects as $group)
+                    <div class="bg-white/70 rounded-xl p-3 space-y-2" data-testid="reel-suspect-group">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <p class="font-semibold">{{ $group->username ?? 'User #'.$group->user_id }} — <span class="font-normal">{{ \Illuminate\Support\Str::limit((string) $group->item_name, 70) }}</span></p>
+                                <p class="text-xs text-red-800">
+                                    Link lên Reels lúc {{ $group->published_at->format('d/m/Y H:i') }}
+                                    @if ($group->reel_url)
+                                        · <a href="{{ $group->reel_url }}" target="_blank" rel="noopener noreferrer" class="underline">mở Reels</a>
+                                    @endif
+                                </p>
+                            </div>
+                            <form method="POST" action="{{ route('admin.tiktok-order-sync.reel-suspect-ack') }}">
+                                @csrf
+                                <input type="hidden" name="user_id" value="{{ $group->user_id }}">
+                                <input type="hidden" name="item_id" value="{{ $group->item_id }}">
+                                <input type="hidden" name="key" value="{{ $group->key }}">
+                                <button type="submit" class="px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-800 text-xs font-semibold hover:bg-red-100">✔️ Đã kiểm tra</button>
+                            </form>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-xs">
+                                <thead class="text-red-700 text-left">
+                                    <tr>
+                                        <th class="py-1 pe-4 font-semibold">Bấm link</th>
+                                        <th class="py-1 pe-4 font-semibold">Đặt hàng</th>
+                                        <th class="py-1 pe-4 font-semibold">Mã đơn</th>
+                                        <th class="py-1 pe-4 font-semibold text-right">SL</th>
+                                        <th class="py-1 pe-4 font-semibold">Trạng thái</th>
+                                        <th class="py-1 pe-4 font-semibold text-right">Hoàn tiền</th>
+                                        <th class="py-1 font-semibold">Ví</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-red-100">
+                                    @foreach ($group->orders as $o)
+                                        <tr>
+                                            <td class="py-1 pe-4 whitespace-nowrap font-mono">{{ $o->clicked_at?->format('d/m H:i:s') ?? '—' }}</td>
+                                            <td class="py-1 pe-4 whitespace-nowrap font-mono">{{ $o->ordered_at?->format('d/m H:i') ?? '—' }}</td>
+                                            <td class="py-1 pe-4 whitespace-nowrap font-mono">{{ $o->order_id }}</td>
+                                            <td class="py-1 pe-4 text-right">{{ $o->quantity }}</td>
+                                            <td class="py-1 pe-4 whitespace-nowrap">{{ $o->affiliate_status }}</td>
+                                            <td class="py-1 pe-4 text-right whitespace-nowrap font-mono">{{ number_format((float) $o->cashback_amount, 0, ',', '.') }} đ</td>
+                                            <td class="py-1 whitespace-nowrap">{!! $o->credited ? '<span class="font-semibold text-red-700">Đã cộng</span>' : '—' !!}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                @endforeach
+            </section>
+        @elseif (session('success'))
+            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-sm text-emerald-700">{{ session('success') }}</div>
+        @endif
+
         @include('admin.order-sync.partials._stale-warning', ['alert' => $shopeeAlert, 'testid' => 'shopee-stale-warning', 'emptyNote' => 'Chưa có đơn Shopee nào được cập nhật từ LiveTag.'])
         @include('admin.order-sync.partials._stale-warning', ['alert' => $tiktok, 'testid' => 'tiktok-stale-warning', 'emptyNote' => 'Chưa có đơn TikTok nào được cập nhật.'])
         @include('admin.order-sync.partials._stale-warning', ['alert' => $lazada, 'testid' => 'lazada-stale-warning', 'emptyNote' => 'Chưa có đơn Lazada nào được cập nhật.'])
@@ -242,6 +313,23 @@
                                 <td class="px-4 py-3 font-mono text-emerald-700">{{ number_format($st['settled'], 0, ',', '.') }}</td>
                                 <td class="px-5 py-3 font-mono text-red-600">{{ number_format($st['refunded'], 0, ',', '.') }}</td>
                             </tr>
+                            {{-- Shopee / ShopeeFood: thêm thống kê riêng theo Affiliate ID (tên gợi nhớ) --}}
+                            @foreach (($accountStats[$name] ?? []) as $acc)
+                                @php $ad = $acc['daily']; $am = $acc['monthly']; $as = $acc['stats']; @endphp
+                                <tr class="text-right bg-gray-50/60" data-testid="daily-orders-{{ $key }}-account-{{ $acc['id'] ?? 'none' }}">
+                                    <th scope="row" class="ps-9 pe-5 py-2 text-left font-medium text-gray-600 text-xs">↳ {{ $name }} · {{ $acc['name'] }}</th>
+                                    <td class="px-4 py-2 font-mono text-xs font-semibold">{{ number_format($ad['today'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($ad['yesterday'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($ad['day_before'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 border-r border-gray-100 text-xs">@include('admin.order-sync.partials._diff', ['d' => $ad['diff'], 'p' => $ad['pct']])</td>
+                                    <td class="px-4 py-2 font-mono text-xs font-semibold">{{ number_format($am['this_month'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($am['last_month'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 border-r border-gray-100 text-xs">@include('admin.order-sync.partials._diff', ['d' => $am['diff'], 'p' => $am['pct']])</td>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($as['total'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 font-mono text-xs text-emerald-700">{{ number_format($as['settled'], 0, ',', '.') }}</td>
+                                    <td class="px-5 py-2 font-mono text-xs text-red-600">{{ number_format($as['refunded'], 0, ',', '.') }}</td>
+                                </tr>
+                            @endforeach
                         @endforeach
                     </tbody>
                 </table>
@@ -259,12 +347,13 @@
                 <p class="px-5 py-4 text-sm text-gray-500">Chưa có đơn TikTok / Lazada / ShopeeFood / Shopee nào được đồng bộ.</p>
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-sm min-w-[1100px]">
+                    <table class="w-full text-sm min-w-[1200px]">
                         <thead class="bg-gray-50 text-left text-xs text-gray-500">
                             <tr>
                                 <th class="px-5 py-2.5 font-semibold">Ngày đặt</th>
                                 <th class="px-3 py-2.5 font-semibold">Người dùng</th>
                                 <th class="px-3 py-2.5 font-semibold">Sàn</th>
+                                <th class="px-3 py-2.5 font-semibold">Affiliate ID</th>
                                 <th class="px-3 py-2.5 font-semibold">Sản phẩm</th>
                                 <th class="px-3 py-2.5 text-right font-semibold">Giá trị đơn</th>
                                 <th class="px-3 py-2.5 text-right font-semibold">HH sàn</th>
@@ -325,6 +414,20 @@
                                     <td class="px-3 py-2 align-top text-xs whitespace-nowrap">
                                         {{ $order->platform }}
                                         @if ($isFashion)<span class="ms-1 inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800">Thời trang</span>@endif
+                                    </td>
+                                    <td class="px-3 py-2 align-top text-xs whitespace-nowrap" data-testid="order-affiliate-account">
+                                        {{-- Chỉ Shopee / ShopeeFood có Affiliate ID riêng; "Chưa phân loại" = đồng bộ trước khi chia ID. --}}
+                                        @if (in_array($order->platform, ['Shopee', 'ShopeeFood'], true))
+                                            @if ($order->affiliateAccount)
+                                                {{ $order->affiliateAccount->name }}
+                                            @elseif ($order->affiliate_account_id)
+                                                <span class="text-gray-400">ID đã xoá</span>
+                                            @else
+                                                <span class="text-gray-400">Chưa phân loại</span>
+                                            @endif
+                                        @else
+                                            <span class="text-gray-300">—</span>
+                                        @endif
                                     </td>
                                     <td class="px-3 py-2 align-top text-xs max-w-[28rem]" title="{{ $itemName }}">
                                         <span class="line-clamp-2">{{ $itemName }}</span>
@@ -406,6 +509,19 @@
                                 <td class="px-4 py-3 font-mono">{{ number_format($g * $taxRate, 0, ',', '.') }} đ</td>
                                 <td class="px-5 py-3 font-mono {{ $g - $g * $taxRate - $c < 0 ? 'text-red-600' : 'text-gray-900' }}">{{ number_format($g - $g * $taxRate - $c, 0, ',', '.') }} đ</td>
                             </tr>
+                            {{-- Shopee / ShopeeFood: thêm thống kê riêng theo Affiliate ID (tên gợi nhớ) --}}
+                            @foreach (($accountStats[$pl] ?? []) as $acc)
+                                @php $af = $acc['finance']; $ag = (float) ($af->total_commission ?? 0); $ac = (float) ($af->total_cashback ?? 0); @endphp
+                                <tr class="text-right bg-gray-50/60" data-testid="commission-{{ $pl }}-account-{{ $acc['id'] ?? 'none' }}">
+                                    <th scope="row" class="ps-9 pe-5 py-2 text-left font-medium text-gray-600 text-xs">↳ {{ $pl }} · {{ $acc['name'] }}</th>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($af->total_orders ?? 0, 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($af->total_order_amount ?? 0, 0, ',', '.') }} đ</td>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($ag, 0, ',', '.') }} đ</td>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($ac, 0, ',', '.') }} đ</td>
+                                    <td class="px-4 py-2 font-mono text-xs">{{ number_format($ag * $taxRate, 0, ',', '.') }} đ</td>
+                                    <td class="px-5 py-2 font-mono text-xs {{ $ag - $ag * $taxRate - $ac < 0 ? 'text-red-600' : 'text-gray-900' }}">{{ number_format($ag - $ag * $taxRate - $ac, 0, ',', '.') }} đ</td>
+                                </tr>
+                            @endforeach
                         @endforeach
                     </tbody>
                 </table>

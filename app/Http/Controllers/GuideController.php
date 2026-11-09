@@ -82,6 +82,12 @@ class GuideController extends Controller
         ]);
     }
 
+    /** Hướng dẫn từng bước mua qua Link Facebook (trang riêng, ảnh minh họa dựng bằng HTML). */
+    public function facebookLink()
+    {
+        return view('guide.facebook-link');
+    }
+
     public function show(string $slug)
     {
         if (!isset($this->guides[$slug])) {

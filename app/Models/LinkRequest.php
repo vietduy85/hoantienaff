@@ -12,6 +12,7 @@ class LinkRequest extends Model
         'platform',
         'affiliate_account_id',
         'affiliate_url',
+        'channel_links',
         'estimated_cashback',
         'status',
         'notes',
@@ -42,6 +43,7 @@ class LinkRequest extends Model
     protected function casts(): array
     {
         return [
+            'channel_links' => 'array',
             'estimated_cashback' => 'decimal:2',
             'user_estimated_cashback' => 'decimal:2',
             'cashback_rate' => 'decimal:2',
@@ -103,6 +105,17 @@ class LinkRequest extends Model
         $code = substr(md5($url), 0, 8);
 
         return $host . '/' . $code;
+    }
+
+    /**
+     * Link dùng khi đăng lên Reels của kênh `facebook` / `instagram`: link riêng của kênh
+     * (Affiliate ID của kênh) nếu có, không thì link thường.
+     */
+    public function urlForChannel(string $channel): ?string
+    {
+        $url = $this->channel_links[$channel]['url'] ?? null;
+
+        return filled($url) ? (string) $url : $this->affiliate_url;
     }
 
     public function isPending(): bool

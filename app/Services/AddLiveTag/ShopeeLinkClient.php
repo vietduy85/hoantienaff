@@ -43,21 +43,30 @@ class ShopeeLinkClient
     }
 
     /**
+     * @param  string|null  $affId  Affiliate ID cần tạo link (tham số `aff_id` của API: chọn tài khoản theo ID,
+     *                              trong các tài khoản có cookie lưu ở addlivetag.com của chủ key). Bỏ trống = tài
+     *                              khoản đầu tiên còn cookie. Nơi gọi vẫn so `aff_id` trả về với ID mong muốn.
      * @return array{short_link: string, aff_id: string}|null
      */
-    public function generate(string $productUrl, string $subId): ?array
+    public function generate(string $productUrl, string $subId, ?string $affId = null): ?array
     {
+        $affId = $affId !== null ? trim($affId) : null;
+        $affId = $affId === '' ? null : $affId;
+
         // API bỏ ký tự ngoài [A-Za-z0-9] khỏi SubID (a_b -> ab) làm lệch đối soát đơn theo username:
         // gặp SubID như vậy thì không dùng API.
         if ($subId !== '' && ! preg_match('/^[A-Za-z0-9]+$/', $subId)) {
             return null;
         }
 
-        if (Cache::has(self::BREAKER_KEY)) {
+        if (Cache::has(self::BREAKER_KEY) || ($affId !== null && Cache::has(self::BREAKER_KEY.':'.$affId))) {
             return null;
         }
 
         $query = ['url' => $productUrl];
+        if ($affId !== null) {
+            $query['aff_id'] = $affId;
+        }
         if ($subId !== '') {
             $query['sub1'] = $subId;
         }
@@ -69,13 +78,13 @@ class ShopeeLinkClient
                 ->timeout((int) config('services.addlivetag.shopee_link_timeout', 6))
                 ->get((string) config('services.addlivetag.shopee_link_url'), $query);
         } catch (\Throwable $e) {
-            $this->trip('exception', $e::class);
+            $this->trip('exception', $e::class, null);
 
             return null;
         }
 
         if (! $response->successful() || $response->json('ok') !== true) {
-            $this->trip('http_'.$response->status(), (string) $response->json('error'));
+            $this->trip('http_'.$response->status(), (string) $response->json('error'), $affId, $response->status(), (int) $response->header('Retry-After'));
 
             return null;
         }
@@ -93,9 +102,20 @@ class ShopeeLinkClient
         return ['short_link' => $short, 'aff_id' => trim((string) $response->json('account.aff_id'))];
     }
 
-    private function trip(string $reason, string $detail): void
+    /**
+     * 404 (không có tài khoản với aff_id này) / 422 (cookie hết hạn) chỉ liên quan RIÊNG ID đó: chỉ tạm
+     * ngưng ID đó, các ID khác vẫn gọi được. Mọi lỗi khác (mạng, 401, 429, 5xx) tạm ngưng toàn bộ.
+     */
+    private function trip(string $reason, string $detail, ?string $affId, ?int $status = null, int $retryAfter = 0): void
     {
-        Cache::put(self::BREAKER_KEY, 1, self::BREAKER_SECONDS);
+        $perAccount = $affId !== null && in_array($status, [404, 422], true);
+
+        // 429 (quá 30 request/phút/key): tôn trọng Retry-After của API (tối đa 5 phút), tối thiểu như mọi lỗi khác.
+        $seconds = $status === 429
+            ? max(self::BREAKER_SECONDS, min(300, $retryAfter))
+            : self::BREAKER_SECONDS;
+
+        Cache::put($perAccount ? self::BREAKER_KEY.':'.$affId : self::BREAKER_KEY, 1, $seconds);
         // Không ghi API key hay URL đầy đủ vào log.
         Log::warning('[AddLiveTag] shopee-link lỗi, tạm dùng link direct', ['reason' => $reason, 'detail' => $detail]);
     }

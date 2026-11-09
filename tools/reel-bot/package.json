@@ -1,0 +1,16 @@
+{
+  "name": "hoantien-reel-bot",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Bot đăng hàng chờ comment Reels của HoanTien bằng trình duyệt thật (Playwright).",
+  "type": "module",
+  "scripts": {
+    "login": "node --use-system-ca --env-file=.env bot.mjs login",
+    "dry": "node --use-system-ca --env-file=.env bot.mjs run --dry-run --once",
+    "once": "node --use-system-ca --env-file=.env bot.mjs run --once",
+    "start": "node supervisor.mjs run"
+  },
+  "dependencies": {
+    "playwright-core": "1.49.1"
+  }
+}

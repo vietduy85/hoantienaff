@@ -10,7 +10,7 @@ use App\Services\AccessTrade\AccessTradeConfig;
 use App\Services\AccessTrade\AccessTradeException;
 use App\Services\AccessTrade\AccessTradeLinkEnricher;
 use App\Services\AccessTrade\AccessTradeLinkService;
-use App\Services\AddLiveTag\ShopeeLinkClient;
+use App\Services\Affiliate\ShopeeLinkSetBuilder;
 use App\Services\Affiliate\AffiliateAccountResolver;
 use App\Services\AffiliateCacheService;
 use App\Services\CashbackCalculator;
@@ -40,7 +40,7 @@ class DashboardCreateDirectLinkController extends Controller
         private readonly AccessTradeConfig $accessTradeConfig,
         private readonly AccessTradeLinkService $accessTradeLink,
         private readonly AffiliateAccountResolver $affiliateAccounts,
-        private readonly ShopeeLinkClient $addLiveTagLink,
+        private readonly ShopeeLinkSetBuilder $linkSets,
     ) {}
 
     public function store(Request $request): JsonResponse|RedirectResponse
@@ -171,7 +171,7 @@ class DashboardCreateDirectLinkController extends Controller
 
                     // Affiliate URL chỉ phụ thuộc URL đã resolve + user, KHÔNG phụ thuộc dữ liệu
                     // sản phẩm: ghi cùng lúc và hoàn tất link ngay trong 1 câu UPDATE.
-                    $update['affiliate_url'] = $this->buildAffiliateUrl($resolvedUrl, $user);
+                    $update += $this->buildLinkSet($resolvedUrl, $user);
                     $update['status'] = 'completed';
 
                     $link->update($update);
@@ -192,9 +192,8 @@ class DashboardCreateDirectLinkController extends Controller
                 // timeout hay bị kill thì link vẫn 'completed' và dùng được (không kẹt 'processing').
                 $link->update([
                     'item_id' => $itemId,
-                    'affiliate_url' => $this->buildAffiliateUrl($resolvedUrl, $user),
                     'status' => 'completed',
-                ]);
+                ] + $this->buildLinkSet($resolvedUrl, $user));
 
                 $this->dispatchProductDataRefresh($link->id, $resolvedUrl, $itemId, $platform);
             }
@@ -606,14 +605,14 @@ class DashboardCreateDirectLinkController extends Controller
         $user = auth()->user();
 
         $shopeeUrl = $this->cleanShopeeProductUrl($resolvedUrl);
-        $affiliateUrl = $this->buildAffiliateUrl($resolvedUrl, $user);
+        $linkSet = $this->buildLinkSet($resolvedUrl, $user);
+        $affiliateUrl = $linkSet['affiliate_url'];
 
         $link->update([
             'item_id' => $itemId,
             'product_link' => $shopeeUrl,
-            'affiliate_url' => $affiliateUrl,
             'status' => 'completed',
-        ]);
+        ] + $linkSet);
 
         if (config('app.affiliate_timing')) {
             Log::info('[FastMode] Shopee link created without ProductData', [
@@ -667,28 +666,26 @@ class DashboardCreateDirectLinkController extends Controller
         return explode('?', $resolvedUrl)[0];
     }
 
-    private function buildAffiliateUrl(string $resolvedUrl, $user): string
+    /**
+     * Link thường + link riêng kênh Reels Facebook/Instagram (mỗi kênh dùng Affiliate ID của kênh).
+     *
+     * Admin chọn "API AddLiveTag": nhờ API tạo s.shopee.vn/xxx. Chỉ nhận kết quả cho ID TRÙNG tài
+     * khoản của API; mọi trường hợp khác (lỗi, timeout, SubID lạ, ID khác) dùng link an_redir.
+     * Chi tiết ở `ShopeeLinkSetBuilder`.
+     *
+     * `channel_links` chỉ có mặt khi có link kênh riêng, nên chưa cấu hình ID kênh thì câu UPDATE
+     * giống hệt trước đây (không đụng cột mới).
+     *
+     * @return array{affiliate_url: string, channel_links?: array}
+     */
+    private function buildLinkSet(string $resolvedUrl, $user): array
     {
-        $affiliateId = $this->affiliateAccounts->externalIdFor($user, AffiliateAccount::SHOPEE)
-            ?? Setting::get('affiliate.direct.shopee_affiliate_id', '');
-        $cleanUrl = $this->cleanShopeeProductUrl($resolvedUrl);
-        $encodedUrl = rawurlencode($cleanUrl);
-        $subId = app(\App\Services\Affiliate\AffiliateSubId::class)->subIdFor($user, 'shopee', $user->username ?? '');
+        $set = $this->linkSets->build($this->cleanShopeeProductUrl($resolvedUrl), $user);
 
-        // Admin chọn "API AddLiveTag": nhờ API tạo s.shopee.vn/xxx. Chỉ nhận kết quả khi API tạo trên ĐÚNG
-        // tài khoản affiliate đang áp dụng cho user này; mọi trường hợp khác (lỗi, timeout, SubID lạ,
-        // user dùng tài khoản riêng) quay về link an_redir bên dưới như trước.
-        if ($this->addLiveTagLink->enabled()) {
-            $viaApi = $this->addLiveTagLink->generate($cleanUrl, $subId);
-
-            if ($viaApi !== null && ($affiliateId === '' || $viaApi['aff_id'] === trim((string) $affiliateId))) {
-                return $viaApi['short_link'];
-            }
+        if ($set['channel_links'] === null) {
+            unset($set['channel_links']);
         }
 
-        return 'https://s.shopee.vn/an_redir'
-            .'?origin_link='.$encodedUrl
-            .'&affiliate_id='.$affiliateId
-            .'&sub_id='.$subId;
+        return $set;
     }
 }

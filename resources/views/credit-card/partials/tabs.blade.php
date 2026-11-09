@@ -7,7 +7,7 @@
     Mobile: dải chip cuộn ngang; "Cài đặt" là nút mở menu xổ xuống.
 
     Thanh chính (6 mục): Tổng quan · Sao kê · Báo cáo · Lựa chọn thẻ · Tra cứu · Cài đặt.
-    Menu Cài đặt: Quản lý thẻ · Đơn vị tiền · Chính sách hoàn tiền · Danh mục.
+    Menu Cài đặt: Quản lý thẻ · Đơn vị tiền · Chính sách hoàn tiền · Danh mục · Sổ thu chi.
 
     Vì sao menu xổ xuống nằm NGOÀI vùng cuộn ngang: vùng `overflow-x: auto` cắt
     (clip) mọi phần tử absolute/fixed bên trong. Trên mobile menu là `position:
@@ -17,19 +17,25 @@
     (`data-active`, `bg-emerald-500`) và đúng một mục con có `aria-current="page"`.
 --}}
 @php
-    $ccTabsMain = [
+    // "Sổ thu chi" (khoản thu/chi ngoài thẻ) chỉ hiện khi người dùng bật ở Cài đặt.
+    $ccCashBookOn = auth()->check()
+        && app(\App\Services\CreditCard\CreditCardUserSettingService::class)->cashBookEnabledFor((int) auth()->id());
+
+    $ccTabsMain = array_values(array_filter([
         ['key' => 'index', 'label' => 'Tổng quan', 'route' => 'credit-cards.index', 'icon' => 'grid'],
+        $ccCashBookOn ? ['key' => 'cash-book', 'label' => 'Sổ thu chi', 'route' => 'credit-cards.cash-book', 'icon' => 'wallet'] : null,
         ['key' => 'statements', 'label' => 'Sao kê', 'route' => 'credit-cards.statements', 'icon' => 'file'],
         ['key' => 'reports', 'label' => 'Báo cáo', 'route' => 'credit-cards.reports', 'icon' => 'chart'],
         ['key' => 'compare', 'label' => 'Lựa chọn thẻ', 'route' => 'credit-cards.compare', 'icon' => 'star'],
         ['key' => 'lookup', 'label' => 'Tra cứu', 'route' => 'credit-cards.lookup', 'icon' => 'search'],
-    ];
+    ]));
 
     $ccSettingsMenu = [
         ['key' => 'manage', 'label' => 'Quản lý thẻ', 'route' => 'credit-cards.manage'],
         ['key' => 'settings', 'label' => 'Đơn vị tiền', 'route' => 'credit-cards.settings'],
         ['key' => 'policies', 'label' => 'Chính sách hoàn tiền', 'route' => 'credit-cards.policies'],
         ['key' => 'categories', 'label' => 'Danh mục', 'route' => 'credit-cards.categories'],
+        ['key' => 'cash-book-settings', 'label' => 'Bật / Tắt Sổ thu chi', 'route' => 'credit-cards.cash-book.settings'],
     ];
 
     $isSettingsActive = in_array($active, array_column($ccSettingsMenu, 'key'), true);

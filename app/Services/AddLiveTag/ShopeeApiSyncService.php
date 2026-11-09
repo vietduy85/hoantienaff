@@ -2,6 +2,7 @@
 
 namespace App\Services\AddLiveTag;
 
+use App\Services\Affiliate\OrderSyncSources;
 use App\Services\WalletService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -80,9 +81,17 @@ class ShopeeApiSyncService
      *     notice: ?string
      * }
      */
-    public function run(?string $from = null, ?string $to = null, bool $dryRun = false): array
-    {
+    public function run(
+        ?string $from = null,
+        ?string $to = null,
+        bool $dryRun = false,
+        ?string $apiKey = null,
+        ?int $affiliateAccountId = null,
+    ): array {
         $startedAt = microtime(true);
+
+        // Mỗi Affiliate ID có API key AddLiveTag riêng; null = client mặc định (khóa hệ thống).
+        $client = $apiKey !== null && $apiKey !== '' ? $this->client->withApiKey($apiKey) : $this->client;
 
         $from = ($from !== null && $from !== '') ? $from : self::defaultFrom();
         $to = ($to !== null && $to !== '') ? $to : Carbon::now(config('app.timezone'))->format('Y-m-d');
@@ -156,9 +165,9 @@ class ShopeeApiSyncService
         ];
 
         try {
-            $fetched = $this->client->fetch(from: $from, to: $to, orderId: null);
+            $fetched = $client->fetch(from: $from, to: $to, orderId: null);
         } catch (\Throwable $e) {
-            $result['error'] = 'Shopee AddLiveTag fetch failed: '.$this->maskSecrets($e->getMessage());
+            $result['error'] = 'Shopee AddLiveTag fetch failed: '.$this->maskSecrets($e->getMessage(), $apiKey);
             $result['duration'] = round(microtime(true) - $startedAt, 2);
             $this->logResult($result);
 
@@ -182,7 +191,7 @@ class ShopeeApiSyncService
         $result['normalized'] = count($rows);
         $result['orders'] = count(array_unique(array_map(static fn (array $r): string => (string) $r['order_id'], $rows)));
 
-        $plan = $this->importer->plan($rows, now()->format('Ymd_His'));
+        $plan = $this->importer->plan($rows, now()->format('Ymd_His'), $affiliateAccountId);
         $result['plan_create'] = (int) ($plan['counts'][ConversionsImporter::ACTION_CREATE] ?? 0);
         $result['plan_update'] = (int) ($plan['counts'][ConversionsImporter::ACTION_UPDATE] ?? 0);
         $result['plan_protected'] = (int) ($plan['counts'][ConversionsImporter::ACTION_PROTECTED] ?? 0);
@@ -314,15 +323,98 @@ class ShopeeApiSyncService
     }
 
     /** Never let the AddLiveTag API key reach console / logs / flash. */
-    public function maskSecrets(string $message): string
+    public function maskSecrets(string $message, ?string $extraKey = null): string
     {
-        $key = trim((string) config('services.addlivetag.api_key', ''));
+        foreach ([config('services.addlivetag.api_key', ''), $extraKey] as $key) {
+            $key = trim((string) $key);
 
-        if ($key !== '' && str_contains($message, $key)) {
-            $message = str_replace($key, '****', $message);
+            if ($key !== '' && str_contains($message, $key)) {
+                $message = str_replace($key, '****', $message);
+            }
         }
 
         return preg_replace('/([?&]key=)[^&\s]+/i', '$1****', $message) ?? $message;
+    }
+
+    /**
+     * Chạy đồng bộ cho MỌI nguồn lấy đơn (khóa hệ thống + API key riêng của từng Affiliate ID) và
+     * gộp thành MỘT kết quả cùng khuôn với `run()`, nên `affiliate:sync-all` và nút "Đồng bộ ngay"
+     * dùng như trước. Một nguồn lỗi không chặn các nguồn còn lại, nhưng kết quả gộp báo thất bại.
+     *
+     * Khi chỉ có nguồn hệ thống (chưa cấu hình API key riêng nào) đây là đúng một lần `run()` như cũ.
+     * Thêm khóa `accounts`: tóm tắt từng nguồn (tên, trạng thái, số đơn) — không chứa key.
+     *
+     * @return array<string, mixed>
+     */
+    public function runAll(?string $from = null, ?string $to = null, bool $dryRun = false): array
+    {
+        $sources = app(OrderSyncSources::class)->shopee();
+        $results = [];
+
+        foreach ($sources as $source) {
+            $results[] = $this->run($from, $to, $dryRun, $source['secret'], $source['account']?->id);
+        }
+
+        return $this->mergeResults($results, $sources);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $results
+     * @param  list<array{account: mixed, label: string, secret: ?string}>  $sources
+     * @return array<string, mixed>
+     */
+    private function mergeResults(array $results, array $sources): array
+    {
+        $merged = $results[0];
+        $merged['accounts'] = [];
+
+        if (count($results) > 1) {
+            $sum = ['raw_items', 'normalized', 'orders', 'plan_create', 'plan_update', 'plan_protected', 'user_conflict',
+                'sub_id_mismatch', 'overlap_groups', 'commission_invalid', 'applied_created', 'applied_updated',
+                'api_pages_fetched', 'api_records', 'api_duration_ms', 'orders_written'];
+
+            foreach (array_slice($results, 1) as $r) {
+                foreach ($sum as $k) {
+                    $merged[$k] += (int) ($r[$k] ?? 0);
+                }
+                foreach ($merged['credit'] as $k => $v) {
+                    $merged['credit'][$k] = $v + (int) ($r['credit'][$k] ?? 0);
+                }
+                $merged['duration'] = round($merged['duration'] + (float) ($r['duration'] ?? 0), 2);
+            }
+
+            $failed = array_filter($results, static fn (array $r): bool => ! $r['success']);
+            $merged['success'] = $failed === [];
+
+            $merged['error'] = $failed === [] ? null : implode(' | ', array_map(
+                static fn (int $i): string => '['.$sources[$i]['label'].'] '.$results[$i]['error'],
+                array_keys($failed),
+            ));
+
+            $rank = ['failed' => 3, 'success_with_credit_errors' => 2, 'success' => 1, 'success_zero' => 0];
+            $merged['sync_state'] = collect($results)->pluck('sync_state')
+                ->sortByDesc(static fn (string $s): int => $rank[$s] ?? 0)->first();
+
+            $merged['notice'] = collect($results)->map(
+                static fn (array $r, int $i): ?string => $r['notice'] !== null ? '['.$sources[$i]['label'].'] '.$r['notice'] : null,
+            )->filter()->implode(' | ') ?: null;
+        }
+
+        foreach ($results as $i => $r) {
+            $merged['accounts'][] = [
+                'label' => $sources[$i]['label'],
+                'account_id' => $sources[$i]['account']?->id,
+                'success' => $r['success'],
+                'sync_state' => $r['sync_state'],
+                'error' => $r['error'],
+                'orders' => $r['orders'],
+                'created' => $r['applied_created'],
+                'updated' => $r['applied_updated'],
+                'credited' => (int) ($r['credit']['credited'] ?? 0),
+            ];
+        }
+
+        return $merged;
     }
 
     /**

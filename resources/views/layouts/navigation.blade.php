@@ -23,6 +23,7 @@ $travelPlatforms = collect(config('travel.platforms'))
         'Hoàn tiền' => array_values(array_filter([
             $navUser->hasRole(['Admin', 'Operator']) ? ['Đồng bộ đơn hàng', 'admin.tiktok-order-sync.index', 'admin.tiktok-order-sync.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tạo short link affiliate', 'admin.affiliate-short-link.index', 'admin.affiliate-short-link.*'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Tạo link hàng loạt', 'admin.bulk-links.index', 'admin.bulk-links.*'] : null,
             $navUser->hasRole('Admin') ? ['Cấu hình tạo link', 'admin.affiliate-config.index', 'admin.affiliate-config.*'] : null,
             $navUser->hasRole('Admin') ? ['Quản lý Affiliate ID', 'admin.affiliate-accounts.index', 'admin.affiliate-accounts.*'] : null,
             $navUser->hasRole('Admin') ? ['Giao diện trang chủ', 'admin.ui-version.index', 'admin.ui-version.*'] : null,
@@ -31,7 +32,7 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tin tức khuyến mãi', 'admin.promotion-news.index', 'admin.promotion-news.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Thông báo trang chủ', 'admin.announcements.index', 'admin.announcements.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Kho Reels (comment link)', 'admin.social-reels.index', 'admin.social-reels.index'] : null,
-            $navUser->hasRole(['Admin', 'Operator']) ? ['Hàng chờ comment Reels', 'admin.social-reels.queue', 'admin.social-reels.queue'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Hàng chờ Reels / Cấu hình Bot', 'admin.social-reels.queue', 'admin.social-reels.queue'] : null,
             $navUser->hasRole('Admin') ? ['Yêu cầu xóa dữ liệu', 'admin.data-deletion.index', 'admin.data-deletion.*'] : null,
         ])),
         'Tiền & người dùng' => array_values(array_filter([
@@ -432,11 +433,14 @@ $travelPlatforms = collect(config('travel.platforms'))
     </div>
 </nav>
 
-{{-- Cảnh báo Admin/Operator khi có link mới vào "Hàng chờ comment Reels" (hỏi máy chủ mỗi 30 giây khi tab đang mở). --}}
+{{-- Cảnh báo Admin/Operator (hỏi máy chủ mỗi 30 giây khi tab đang mở):
+     - đang đăng tay: có link mới vào "Hàng chờ Reels / Cấu hình Bot";
+     - đang bật bot tự đăng: máy chạy bot mất kết nối (link sẽ nằm chờ). --}}
 @if ($navUser->hasRole(['Admin', 'Operator']) && ! request()->routeIs('admin.social-reels.queue'))
     <div x-data="{
-            count: 0, show: false,
+            count: 0, show: false, offline: false, offlineAgo: null, latest: 0,
             seen() { try { return parseInt(localStorage.getItem('reelQueueSeen') || '0', 10) || 0 } catch (e) { return 0 } },
+            offlineDismissed() { try { return sessionStorage.getItem('reelBotOfflineDismissed') === '1' } catch (e) { return false } },
             async check() {
                 if (document.hidden) return;
                 try {
@@ -444,24 +448,63 @@ $travelPlatforms = collect(config('travel.platforms'))
                     if (!res.ok) return;
                     const data = await res.json();
                     this.count = data.count || 0;
-                    this.show = this.count > 0 && (data.latest_id || 0) > this.seen();
                     this.latest = data.latest_id || 0;
+                    const lost = !!data.auto && !!data.bot && !data.bot.online;
+                    if (!lost) { try { sessionStorage.removeItem('reelBotOfflineDismissed') } catch (e) {} }
+                    this.offline = lost && !this.offlineDismissed();
+                    this.offlineAgo = data.bot ? data.bot.last_seen_ago : null;
+                    this.show = this.offline || (!data.auto && this.count > 0 && this.latest > this.seen());
                 } catch (e) {}
             },
-            dismiss() { this.show = false; try { localStorage.setItem('reelQueueSeen', String(this.latest || 0)) } catch (e) {} },
-            latest: 0,
+            dismiss() {
+                this.show = false;
+                try {
+                    if (this.offline) sessionStorage.setItem('reelBotOfflineDismissed', '1');
+                    else localStorage.setItem('reelQueueSeen', String(this.latest || 0));
+                } catch (e) {}
+            },
          }"
          x-init="check(); setInterval(() => check(), 30000); document.addEventListener('visibilitychange', () => check())"
          x-show="show" x-cloak x-transition
          class="fixed right-4 bottom-20 sm:bottom-6 z-50 w-[calc(100%-2rem)] max-w-sm"
          data-testid="reel-queue-alert">
-        <div class="flex items-start gap-3 rounded-2xl bg-white shadow-lg ring-1 ring-orange-200 p-4">
-            <span class="text-2xl leading-none">🎬</span>
+        <div class="flex items-start gap-3 rounded-2xl bg-white shadow-lg ring-1 p-4" x-bind:class="offline ? 'ring-red-300' : 'ring-orange-200'">
+            <span class="text-2xl leading-none" x-text="offline ? '🤖' : '🎬'"></span>
             <a href="{{ route('admin.social-reels.queue') }}" class="flex-1 min-w-0 text-sm">
-                <p class="font-semibold text-gray-800">Có link mới chờ comment Reels</p>
-                <p class="text-gray-600"><b class="text-orange-600" x-text="count"></b> link đang chờ đăng — bấm để xem hàng chờ.</p>
+                <template x-if="offline">
+                    <div>
+                        <p class="font-semibold text-red-700">Bot đăng Reels mất kết nối</p>
+                        <p class="text-gray-600">Đang bật Bot tự đăng nhưng bot không chạy<span x-show="offlineAgo !== null" x-text="' (lần cuối ' + (offlineAgo < 60 ? offlineAgo + ' giây' : Math.floor(offlineAgo / 60) + ' phút') + ' trước)'"></span>.
+                            <b class="text-orange-600" x-text="count"></b> link đang chờ — bấm để xử lý.</p>
+                    </div>
+                </template>
+                <template x-if="!offline">
+                    <div>
+                        <p class="font-semibold text-gray-800">Có link mới chờ comment Reels</p>
+                        <p class="text-gray-600"><b class="text-orange-600" x-text="count"></b> link đang chờ đăng — bấm để xem hàng chờ.</p>
+                    </div>
+                </template>
             </a>
             <button type="button" @click="dismiss()" class="text-gray-400 hover:text-gray-600" aria-label="Đóng">✕</button>
+        </div>
+    </div>
+@endif
+
+{{-- Cảnh báo Admin/Operator: có đơn nghi người khác mua bằng link đã đăng lên Reels (chưa kiểm tra). Ẩn trong phiên khi bấm ✕. --}}
+@if ($navUser->hasRole(['Admin', 'Operator']) && ! request()->routeIs('admin.tiktok-order-sync.index')
+    && ($reelSuspectCount = app(\App\Services\Social\ReelOrderAttributionAlert::class)->count()) > 0)
+    <div x-data="{ show: (() => { try { return sessionStorage.getItem('reelSuspectDismissed') !== '{{ $reelSuspectCount }}' } catch (e) { return true } })() }"
+         x-show="show" x-cloak x-transition
+         class="fixed right-4 top-20 z-50 w-[calc(100%-2rem)] max-w-sm"
+         data-testid="reel-suspect-toast">
+        <div class="flex items-start gap-3 rounded-2xl bg-white shadow-lg ring-1 ring-red-300 p-4">
+            <span class="text-2xl leading-none">🔴</span>
+            <a href="{{ route('admin.tiktok-order-sync.index') }}#reel-suspects" class="flex-1 min-w-0 text-sm">
+                <p class="font-semibold text-red-700">Đơn nghi người khác mua qua link Reels</p>
+                <p class="text-gray-600"><b>{{ $reelSuspectCount }}</b> nhóm đơn cần kiểm tra — bấm để xem.</p>
+            </a>
+            <button type="button" @click="show = false; try { sessionStorage.setItem('reelSuspectDismissed', '{{ $reelSuspectCount }}') } catch (e) {}"
+                    class="text-gray-400 hover:text-gray-600" aria-label="Đóng">✕</button>
         </div>
     </div>
 @endif

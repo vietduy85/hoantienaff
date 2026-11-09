@@ -25,6 +25,8 @@ use App\Http\Controllers\Auth\CompleteProfileController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\CreditCard\AnnualFeeController;
 use App\Http\Controllers\CreditCard\CategoryComboController;
+use App\Http\Controllers\CreditCard\CashBookAiController;
+use App\Http\Controllers\CreditCard\CashBookController;
 use App\Http\Controllers\CreditCard\CategoryKeywordController;
 use App\Http\Controllers\CreditCard\CategoryController;
 use App\Http\Controllers\CreditCard\CategoryRuleController;
@@ -145,6 +147,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/{orderId}', [OrderController::class, 'show'])->name('orders.show');
     Route::get('/guide', [GuideController::class, 'index'])->name('guide.index');
+    Route::get('/guide/link-facebook', [GuideController::class, 'facebookLink'])->name('guide.facebook-link');
     Route::get('/guide/{slug}', [GuideController::class, 'show'])->name('guide.show');
 
     // === Module Thẻ tín dụng (Giai đoạn 1: skeleton — routing + UI placeholder) ===
@@ -155,6 +158,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/danh-muc', [CreditCardController::class, 'categories'])->name('categories');
         // Từ khóa → danh mục (gợi ý cho AI khi đọc ảnh/giọng nói); hệ thống có sẵn bộ mặc định.
         Route::get('/danh-muc/tu-khoa', [CategoryKeywordController::class, 'page'])->name('category-keywords');
+        // Sổ thu chi (tab sau Tổng quan); chỉ mở khi người dùng bật ở Cài đặt.
+        Route::get('/so-thu-chi', [CashBookController::class, 'page'])->name('cash-book');
+        Route::get('/cai-dat/so-thu-chi', [CashBookController::class, 'settingsPage'])->name('cash-book.settings');
         // Báo cáo chi tiêu: danh sách báo cáo đã lưu + tạo/sửa/xem kết quả.
         // `{report}` ràng buộc SỐ để `/bao-cao/tao` và `/bao-cao/{id}/sua` không
         // bị nhầm thành id. Quyền kiểm qua `ReportPolicy`, không lọc ở route.
@@ -255,6 +261,15 @@ Route::middleware('auth')->group(function () {
             Route::delete('/tu-khoa', [CategoryKeywordController::class, 'destroy'])->name('category-keywords.destroy');
             Route::post('/tu-khoa/khoi-phuc', [CategoryKeywordController::class, 'restore'])->name('category-keywords.restore');
             Route::post('/tu-khoa/dat-lai', [CategoryKeywordController::class, 'reset'])->name('category-keywords.reset');
+
+            // Sổ thu chi: khoản thu/chi KHÔNG qua thẻ (tách khỏi giao dịch thẻ).
+            Route::get('/so-thu-chi', [CashBookController::class, 'month'])->name('cash-book.month');
+            // Nhập bằng giọng nói / ảnh: AI chỉ trả dòng NHÁP, lưu vẫn qua `cash-book.store`.
+            Route::post('/so-thu-chi/ai-trich-xuat', [CashBookAiController::class, 'extract'])->name('cash-book.ai-extract');
+            Route::post('/so-thu-chi', [CashBookController::class, 'store'])->name('cash-book.store');
+            Route::patch('/so-thu-chi/{entry}', [CashBookController::class, 'update'])->whereNumber('entry')->name('cash-book.update');
+            Route::delete('/so-thu-chi/{entry}', [CashBookController::class, 'destroy'])->whereNumber('entry')->name('cash-book.destroy');
+            Route::patch('/cai-dat/so-thu-chi', [CashBookController::class, 'toggle'])->name('settings.cash-book.update');
             Route::patch('/giao-dich/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
             Route::delete('/giao-dich/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
 
@@ -282,6 +297,9 @@ Route::middleware('auth')->group(function () {
             // KHÔNG phải nghiệp vụ sao kê nên đứng riêng, không nhét vào
             // `statements.update`.
             Route::patch('/the/{userCard}/chi-tieu-luy-ke', [AnnualFeeController::class, 'update'])->name('cumulative-spend.update');
+
+            // Ghi chú riêng cho THẺ (chung mọi kỳ): số TK thanh toán, mật khẩu sao kê… Lưu mã hoá.
+            Route::patch('/the/{userCard}/ghi-chu', [StatementController::class, 'updateCardNote'])->name('cards.note.update');
 
             // Thiết lập CHUNG của user (nhắc thanh toán trước mấy ngày). Route phẳng
             // không có `{id}`: dòng thiết lập luôn thuộc `auth()->id()`, không bao
@@ -427,12 +445,23 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->middleware('role:Admin|Operator')
         ->name('affiliate-short-link.store');
 
+    // Tạo link affiliate HÀNG LOẠT từ một đoạn văn bản (đổi mọi link sản phẩm trong đoạn).
+    Route::get('/bulk-links', [App\Http\Controllers\Admin\BulkLinkController::class, 'index'])
+        ->middleware('role:Admin|Operator')
+        ->name('bulk-links.index');
+    Route::post('/bulk-links', [App\Http\Controllers\Admin\BulkLinkController::class, 'convert'])
+        ->middleware(['role:Admin|Operator', 'throttle:30,1'])
+        ->name('bulk-links.convert');
+
     Route::get('/tiktok-order-sync', [OrderSyncController::class, 'index'])
         ->middleware('role:Admin|Operator')
         ->name('tiktok-order-sync.index');
     Route::post('/tiktok-order-sync', [OrderSyncController::class, 'sync'])
         ->middleware('role:Admin|Operator')
         ->name('tiktok-order-sync.sync');
+    Route::post('/tiktok-order-sync/reel-suspects/ack', [OrderSyncController::class, 'acknowledgeReelSuspect'])
+        ->middleware(['role:Admin|Operator', 'throttle:30,1'])
+        ->name('tiktok-order-sync.reel-suspect-ack');
     Route::post('/tiktok-order-sync/shopeefood-cookie', [OrderSyncController::class, 'importShopeeFoodCookie'])
         ->middleware('role:Admin')
         ->name('tiktok-order-sync.shopeefood-cookie.import');
@@ -458,12 +487,13 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     Route::post('/affiliate-accounts', [AffiliateAccountController::class, 'store'])
         ->middleware('role:Admin')
         ->name('affiliate-accounts.store');
+    // Phải khai báo TRƯỚC `/affiliate-accounts/{account}` để "channels" không bị hiểu là id.
+    Route::put('/affiliate-accounts/channels', [AffiliateAccountController::class, 'updateChannels'])
+        ->middleware('role:Admin')
+        ->name('affiliate-accounts.channels');
     Route::put('/affiliate-accounts/{account}', [AffiliateAccountController::class, 'update'])
         ->middleware('role:Admin')
         ->name('affiliate-accounts.update');
-    Route::post('/affiliate-accounts/{account}/default', [AffiliateAccountController::class, 'makeDefault'])
-        ->middleware('role:Admin')
-        ->name('affiliate-accounts.default');
     Route::delete('/affiliate-accounts/{account}', [AffiliateAccountController::class, 'destroy'])
         ->middleware('role:Admin')
         ->name('affiliate-accounts.destroy');
@@ -592,6 +622,24 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         Route::post('/social-reels/queue/posted', [App\Http\Controllers\Admin\SocialReelController::class, 'markPosted'])
             ->middleware('throttle:30,1')
             ->name('social-reels.queue-posted');
+        Route::post('/social-reels/queue/requeue', [App\Http\Controllers\Admin\SocialReelController::class, 'requeue'])
+            ->middleware('throttle:30,1')
+            ->name('social-reels.queue-requeue');
+        Route::put('/social-reels/bot', [App\Http\Controllers\Admin\SocialReelController::class, 'updateBot'])
+            ->middleware('role:Admin')
+            ->name('social-reels.bot');
+        Route::post('/social-reels/bot/token', [App\Http\Controllers\Admin\SocialReelController::class, 'botToken'])
+            ->middleware(['role:Admin', 'throttle:5,1'])
+            ->name('social-reels.bot-token');
+        Route::put('/social-reels/pick', [App\Http\Controllers\Admin\SocialReelController::class, 'updatePick'])
+            ->middleware('role:Admin')
+            ->name('social-reels.pick');
+        Route::put('/social-reels/bot/target', [App\Http\Controllers\Admin\SocialReelController::class, 'updateBotTarget'])
+            ->middleware(['role:Admin', 'throttle:20,1'])
+            ->name('social-reels.bot-target');
+        Route::post('/social-reels/bot/command', [App\Http\Controllers\Admin\SocialReelController::class, 'botCommand'])
+            ->middleware(['role:Admin', 'throttle:10,1'])
+            ->name('social-reels.bot-command');
         Route::post('/social-reels', [App\Http\Controllers\Admin\SocialReelController::class, 'store'])
             ->name('social-reels.store');
         Route::put('/social-reels/settings', [App\Http\Controllers\Admin\SocialReelController::class, 'updateSettings'])

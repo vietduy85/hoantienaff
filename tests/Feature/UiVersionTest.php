@@ -159,6 +159,41 @@ class UiVersionTest extends TestCase
         $this->assertStringContainsString($this->reelAttr([]), $this->home($this->member));
     }
 
+    public function test_new_ui_hides_fast_mode_and_links_facebook_guide_only_when_facebook_available(): void
+    {
+        Setting::set(Setting::UI_HOME_VERSION, 'new');
+
+        $html = $this->home($this->member);
+        $this->assertStringNotContainsString('id="fast_mode"', $html);
+        $this->assertStringNotContainsString('data-testid="ui2-facebook-guide"', $html);
+
+        $this->reel('facebook');
+        $html = $this->home($this->member);
+        $this->assertStringContainsString('data-testid="ui2-facebook-guide"', $html);
+        $this->assertStringContainsString(route('guide.facebook-link'), $html);
+        $this->assertStringContainsString('dismissFbGuide()', $html);
+        $this->assertStringNotContainsString('id="fast_mode"', $html);
+        // Hướng dẫn nằm trong dòng Link Facebook, sau nút Mua ngay của dòng đó.
+        $this->assertGreaterThan(strpos($html, "reelQuick(p)"), strpos($html, 'data-testid="ui2-facebook-guide"'));
+
+        // Giao diện cũ vẫn giữ Chế độ nhanh.
+        Setting::set(Setting::UI_HOME_VERSION, 'classic');
+        $this->assertStringContainsString('id="fast_mode"', $this->home($this->member));
+    }
+
+    public function test_facebook_guide_page_shows_steps_and_requires_login(): void
+    {
+        $this->get(route('guide.facebook-link'))->assertRedirect();
+
+        $this->actingAs($this->member)->get(route('guide.facebook-link'))
+            ->assertOk()
+            ->assertSee('Mua ngay')
+            ->assertSee('Tìm bình luận có tên sản phẩm của bạn')
+            ->assertSee('cao hơn nhiều')
+            ->assertSee('Mua Sắm Thông Minh')
+            ->assertDontSee('Trái Cây Giá Sỉ');
+    }
+
     public function test_classic_ui_keeps_reel_buttons_regardless_of_v2_toggles(): void
     {
         $this->reel('facebook');

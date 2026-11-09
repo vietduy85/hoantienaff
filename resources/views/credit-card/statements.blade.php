@@ -82,6 +82,9 @@
         default => \Carbon\CarbonImmutable::parse($kpi['next'])->format('d/m'),
     };
 
+    // Ghi chú riêng của từng thẻ (chung mọi kỳ). Rỗng ⇒ ''.
+    $ccNotes = (object) collect($rows)->mapWithKeys(fn ($r) => [$r['id'] => (string) ($r['note'] ?? '')])->all();
+
     $ccColors = collect($rows)->mapWithKeys(fn ($r) => [$r['id'] => $r['color'] ?? '#667085'])->all();
 
     // KPI tab phí — đọc thẳng số server đã tính trong `CreditCardCumulativeSpendService`.
@@ -169,11 +172,12 @@
         </div>
 
     {{-- ═══════════════════════ TAB 1: SAO KÊ ═══════════════════════ --}}
-    <div x-data="creditCardStatements(@js(['urls' => $urls, 'reminderDays' => $reminderDays, 'reminderEnabled' => $reminderEnabled, 'today' => $today]))"
+    <div x-data="creditCardStatements(@js(['urls' => $urls, 'reminderDays' => $reminderDays, 'reminderEnabled' => $reminderEnabled, 'today' => $today, 'notes' => $ccNotes]))"
          id="statements-panel-statements"
          role="tabpanel"
          aria-labelledby="statements-tab-statements"
          x-show="ccTab === 'statements'"
+         :class="{ 'notes-off': ! showNotes }"
          style="display:flex;flex-direction:column;gap:16px"
          {{-- `x-ref="cardList"` là container `ccCardSearchMatchCount` đọc để đếm dòng
               khớp — phải bọc đúng các dòng `data-testid="statement-row"`. --}}
@@ -298,6 +302,12 @@
                                 'sortBare' => true,
                             ])
                         </div>
+                        {{-- Ẩn/hiện ghi chú — lựa chọn ghi nhớ trên trình duyệt, không đụng dữ liệu. --}}
+                        <button type="button" class="btn st-notes-toggle" data-testid="statements-notes-toggle"
+                                :aria-pressed="showNotes ? 'true' : 'false'" aria-pressed="true"
+                                @click="toggleNotes()">
+                            <span x-text="showNotes ? 'Ẩn ghi chú' : 'Hiện ghi chú'">Ẩn ghi chú</span>
+                        </button>
                     </div>
                 @endif
             </div>
@@ -522,8 +532,36 @@
                        data-testid="statement-no-data-{{ $rid }}"
                        data-payment-no-data>Chưa nhập sao kê thực tế cho kỳ này — số tiền ở trên là mặc định 0.</p>
 
+                    {{-- GHI CHÚ CỦA THẺ — chung mọi kỳ (số TK thanh toán, mật khẩu sao kê…).
+                         Lưu mã hoá, sửa bằng endpoint riêng; ẩn cả loạt bằng `.notes-off`. --}}
+                    <div class="st-usernote" :class="{ 'has-note': !! cardNotes[{{ $rid }}] }"
+                         data-testid="card-note-{{ $rid }}">
+                        <div class="nv" x-show="noteEditId !== {{ $rid }}">
+                            <span class="nt" data-card-note-text
+                                  x-text="cardNotes[{{ $rid }}] || 'Chưa có ghi chú cho thẻ này'">{{ $row['note'] ?: 'Chưa có ghi chú cho thẻ này' }}</span>
+                            <button type="button" class="linkbtn" data-testid="card-note-edit-{{ $rid }}"
+                                    @click="openNote({{ $rid }})"
+                                    x-text="cardNotes[{{ $rid }}] ? 'Sửa ghi chú' : '+ Thêm ghi chú'">{{ $row['note'] ? 'Sửa ghi chú' : '+ Thêm ghi chú' }}</button>
+                        </div>
+                        <div class="ne" x-show="noteEditId === {{ $rid }}" x-cloak>
+                            <textarea rows="3" maxlength="500" x-model="noteDraft" :disabled="noteBusy"
+                                      data-testid="card-note-input-{{ $rid }}"
+                                      aria-label="Ghi chú thẻ {{ $row['name'] }}"
+                                      placeholder="VD: TK thanh toán 0123456789 (VCB) · mật khẩu mở sao kê: ddmmyy…"></textarea>
+                            <span class="ferr" x-show="noteError" x-cloak x-text="noteError"></span>
+                            <div class="na">
+                                <span class="cnt" x-text="noteDraft.length + '/500'"></span>
+                                <button type="button" class="btn" @click="cancelNote()" :disabled="noteBusy">Huỷ</button>
+                                <button type="button" class="btn btn-primary" data-testid="card-note-save-{{ $rid }}"
+                                        @click="saveNote({{ $rid }})" :disabled="noteBusy">
+                                    <span x-text="noteBusy ? 'Đang lưu…' : 'Lưu'">Lưu</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
                     @if ($row['editable'])
-                        {{-- Chi tiết dòng: thanh toán tối thiểu + xoá + lưu. Mobile còn là nơi
+                        {{-- Chi tiết dòng: thanh toán tối thiểu + ghi chú + xoá + lưu. Mobile còn là nơi
                              hiện hai ô tiền (xem CSS `.is-open`). --}}
                         <div class="c-extra" x-show="openId === {{ $rid }}" x-cloak>
                             <label class="fld" for="statement-minimum-{{ $rid }}">
@@ -887,6 +925,16 @@
                 /** Lọc trạng thái: `all` | `due` | `paid`. */
                 stTab: 'all',
 
+                /** Hiện ghi chú của từng dòng (mặc định hiện; lựa chọn ẩn được nhớ ở localStorage). */
+                showNotes: true,
+
+                /** Ghi chú riêng của từng THẺ (chung mọi kỳ), khoá theo id thẻ. */
+                cardNotes: state.notes ?? {},
+                noteEditId: null,
+                noteDraft: '',
+                noteBusy: false,
+                noteError: '',
+
                 // Ô tìm kiếm thẻ ở Sao kê. Lọc CLIENT-SIDE trên danh sách thẻ server
                 // đã sắp: rỗng ⇒ hiện tất cả, gõ ⇒ khớp tên HOẶC ngân hàng, bỏ dấu.
                 cardQuery: '',
@@ -925,6 +973,12 @@
                 reminderTimer: null,
 
                 init() {
+                    try {
+                        this.showNotes = localStorage.getItem('cc-statement-notes-hidden') !== '1';
+                    } catch (e) {
+                        // Không đọc được lựa chọn đã nhớ ⇒ giữ mặc định (hiện).
+                    }
+
                     this.$watch('openId', (id) => {
                         if (id === null) { this.errors = {}; this.errorId = null; }
                     });
@@ -1034,6 +1088,7 @@
                     }
 
                     reset('minimum_payment', p.minimum_payment ?? null);
+
                     this.closeEdit(cardId);
                 },
 
@@ -1251,6 +1306,58 @@
                             statement_id: statement.id,
                             statement_exists: true,
                         };
+                    }
+                },
+
+                /** Mở ô sửa ghi chú của một thẻ (đóng ô đang sửa của thẻ khác). */
+                openNote(cardId) {
+                    if (this.noteBusy) return;
+
+                    this.noteError = '';
+                    this.noteDraft = this.cardNotes[cardId] ?? '';
+                    this.noteEditId = cardId;
+                },
+
+                cancelNote() {
+                    if (this.noteBusy) return;
+
+                    this.noteEditId = null;
+                    this.noteError = '';
+                },
+
+                /** Lưu ghi chú của thẻ — endpoint riêng, KHÔNG liên quan số liệu sao kê. */
+                async saveNote(cardId) {
+                    if (this.noteBusy) return;
+
+                    this.noteBusy = true;
+                    this.noteError = '';
+
+                    const result = await this.request(this.bind(this.urls.cardNote, cardId), {
+                        method: 'PATCH',
+                        body: JSON.stringify({ note: this.noteDraft }),
+                    });
+
+                    this.noteBusy = false;
+
+                    if (! result) {
+                        this.noteError = this.errors.note || this.error || 'Không lưu được ghi chú, thử lại.';
+
+                        return;
+                    }
+
+                    this.cardNotes[cardId] = result.data.note ?? '';
+                    this.noteEditId = null;
+                    this.error = '';
+                },
+
+                /** Ẩn/hiện toàn bộ ghi chú — nhớ trên trình duyệt này. */
+                toggleNotes() {
+                    this.showNotes = ! this.showNotes;
+
+                    try {
+                        localStorage.setItem('cc-statement-notes-hidden', this.showNotes ? '0' : '1');
+                    } catch (e) {
+                        // Chế độ riêng tư chặn localStorage: vẫn ẩn/hiện được trong phiên này.
                     }
                 },
 
@@ -1597,6 +1704,7 @@
                                     actual_spend: this.firstOf(payload.errors.actual_spend),
                                     actual_reward: this.firstOf(payload.errors.actual_reward),
                                     minimum_payment: this.firstOf(payload.errors.minimum_payment),
+                                    note: this.firstOf(payload.errors.note),
                                 };
 
                                 this.error = 'Vui lòng kiểm tra lại các ô được đánh dấu.';

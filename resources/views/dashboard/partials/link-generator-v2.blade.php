@@ -28,6 +28,11 @@
                 }
             }
         },
+        fbGuideHidden: (() => { try { return localStorage.getItem('ui2_fb_guide_hidden') === '1'; } catch (e) { return false; } })(),
+        dismissFbGuide() {
+            this.fbGuideHidden = true;
+            try { localStorage.setItem('ui2_fb_guide_hidden', '1'); } catch (e) {}
+        },
         // Ước tính do máy chủ tính (hệ số khuyến mãi chỉ nhân hoa hồng sàn, trần 40k/đơn); chỉ để hiển thị.
         reelEstimate(p) {
             const v = Number(this.reelEstimates[p]);
@@ -49,12 +54,12 @@
         },
     })"
     x-effect="syncResultView()"
-    class="space-y-3"
+    class="space-y-2"
     data-testid="ui2-link-generator"
 >
-    {{-- Card tạo link --}}
-    <div class="bg-white rounded-3xl border border-emerald-100 shadow-sm p-4">
-        <div class="flex items-center gap-3 mb-3">
+    {{-- Card tạo link (có kết quả thì ẩn phần tiêu đề để thấy nút Mua ngay của Link Facebook ngay trên màn hình điện thoại) --}}
+    <div class="bg-white rounded-3xl border border-emerald-100 shadow-sm p-3">
+        <div x-show="!result" class="flex items-center gap-3 mb-3">
             <span class="w-11 h-11 shrink-0 rounded-full bg-emerald-50 text-[#079b5b] flex items-center justify-center" aria-hidden="true">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M10 13a5 5 0 007.07 0l3-3a5 5 0 00-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 00-7.07 0l-3 3a5 5 0 007.07 7.07l1.5-1.5"/></svg>
             </span>
@@ -101,16 +106,6 @@
                 </button>
             </div>
 
-            <label for="fast_mode" class="flex items-center gap-3 cursor-pointer select-none bg-gray-50 rounded-2xl px-3 py-2.5 min-h-[44px]">
-                <span class="text-xl shrink-0" aria-hidden="true">⚡</span>
-                <span class="min-w-0 flex-1">
-                    <span class="block text-sm font-semibold text-gray-900">Chế độ nhanh</span>
-                    <span class="block text-xs text-gray-500">Tạo link nhanh, không hiển thị thông tin sản phẩm</span>
-                </span>
-                <input id="fast_mode" type="checkbox" role="switch" x-model="fastMode" x-bind:disabled="loading" class="sr-only peer">
-                <span class="relative shrink-0 w-11 h-6 rounded-full bg-gray-300 transition-colors peer-checked:bg-[#079b5b] peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-5 after:h-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" aria-hidden="true"></span>
-            </label>
-
             <button
                 type="button"
                 @click="submit"
@@ -127,7 +122,7 @@
 
     {{-- Card kết quả --}}
     <template x-if="result">
-        <div class="bg-white rounded-3xl border border-emerald-100 shadow-sm p-4 space-y-3" data-testid="ui2-result">
+        <div class="bg-white rounded-3xl border border-emerald-100 shadow-sm p-3 space-y-2" data-testid="ui2-result">
             <div class="flex items-center justify-between gap-2">
                 <h3 class="flex items-center gap-2 text-base font-bold text-gray-900">
                     <svg class="w-6 h-6 text-[#079b5b]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a10 10 0 100 20 10 10 0 000-20zm4.7 7.7a1 1 0 00-1.4-1.4L10.5 13.1 8.7 11.3a1 1 0 10-1.4 1.4l2.5 2.5a1 1 0 001.4 0l5.5-5.5z" clip-rule="evenodd"/></svg>
@@ -141,7 +136,7 @@
             </div>
 
             <div x-show="!result.fast_mode && (result.product_name || result.product_image)" class="flex items-center gap-3">
-                <div class="w-16 h-16 shrink-0 bg-gray-100 rounded-xl overflow-hidden flex items-center justify-center">
+                <div class="w-12 h-12 shrink-0 bg-gray-100 rounded-xl overflow-hidden flex items-center justify-center">
                     <img x-show="result.product_image" x-bind:src="result.product_image" alt="" class="w-full h-full object-contain" x-on:error="$el.style.display='none'">
                 </div>
                 <div class="min-w-0 flex-1">
@@ -164,7 +159,7 @@
             </button>
 
             {{-- Hàng của nền tảng gốc: copy / mở ĐÚNG affiliate_url do backend trả về. --}}
-            <div class="rounded-2xl bg-emerald-50 border border-emerald-100 p-3 space-y-3" data-testid="ui2-row-main">
+            <div class="rounded-2xl bg-emerald-50 border border-emerald-100 p-2.5 space-y-2" data-testid="ui2-row-main">
                 <div class="flex items-center gap-3">
                     <span class="w-11 h-11 shrink-0 rounded-xl text-white font-extrabold text-lg flex items-center justify-center"
                           x-bind:class="platformMeta(result.platform)[1]" x-text="platformMeta(result.platform)[0]" aria-hidden="true"></span>
@@ -196,7 +191,7 @@
 
             {{-- Hàng Facebook / Instagram: chỉ với link Shopee. Link = Reels trong kho; chỉ khi bấm "Mua ngay"/"Sao chép" mới gọi API comment link hoàn tiền. --}}
             <template x-for="p in reelPlatforms" :key="p">
-                <div x-show="requestId && result.platform === 'Shopee'" class="rounded-2xl bg-white border border-gray-200 p-3 space-y-3" x-bind:data-testid="'ui2-row-' + p">
+                <div x-show="requestId && result.platform === 'Shopee'" class="rounded-2xl bg-white border border-gray-200 p-2.5 space-y-2" x-bind:data-testid="'ui2-row-' + p">
                     <div class="flex items-center gap-3">
                         <span class="w-11 h-11 shrink-0 rounded-xl text-white font-extrabold text-base flex items-center justify-center"
                               x-bind:class="platformMeta(p)[1]" x-text="platformMeta(p)[0]" aria-hidden="true"></span>
@@ -221,6 +216,17 @@
                             <span x-text="reelBusy === p ? 'Đang xử lý…' : '🛒 Mua ngay'"></span>
                         </button>
                     </div>
+                    {{-- Hướng dẫn Link Facebook: tắt được, ghi nhớ trên trình duyệt (chỉ là tiện ích hiển thị). --}}
+                    @if (in_array('facebook', $reelPlatforms, true))
+                        <div x-show="p === 'facebook' && !fbGuideHidden" x-cloak data-testid="ui2-facebook-guide"
+                             class="flex items-center gap-1 bg-blue-50 rounded-xl pl-3 min-h-[40px]">
+                            <a href="{{ route('guide.facebook-link') }}" class="flex-1 min-w-0 py-2 text-xs font-semibold text-[#1877f2] truncate">
+                                📘 Hướng dẫn Link Facebook: hoàn tiền cao hơn nhiều
+                            </a>
+                            <button type="button" @click="dismissFbGuide()" aria-label="Không hiển thị lại hướng dẫn"
+                                    class="w-10 h-10 shrink-0 flex items-center justify-center text-gray-400 hover:text-gray-600 rounded-full">✕</button>
+                        </div>
+                    @endif
                 </div>
             </template>
             <p x-show="reelMsg" x-cloak x-text="reelMsg" x-bind:class="reelOk ? 'text-emerald-700' : 'text-amber-700'" class="text-xs text-center"></p>

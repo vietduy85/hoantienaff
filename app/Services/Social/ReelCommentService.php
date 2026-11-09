@@ -3,11 +3,14 @@
 namespace App\Services\Social;
 
 use App\Models\LinkRequest;
+use App\Models\Setting;
 use App\Models\SocialReel;
 use App\Models\SocialReelComment;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -27,6 +30,25 @@ class ReelCommentService
 
     /** Số sản phẩm tối đa gộp trong một comment của hàng chờ. */
     public const QUEUE_BATCH_SIZE = 10;
+
+    /** Cách chọn Reels cho mỗi link: cân bằng (ít dùng nhất), ngẫu nhiên, lần lượt (theo thứ tự thêm vào Kho). */
+    public const PICK_BALANCED = 'balanced';
+
+    public const PICK_RANDOM = 'random';
+
+    public const PICK_SEQUENTIAL = 'sequential';
+
+    public const PICK_MODES = [self::PICK_BALANCED, self::PICK_RANDOM, self::PICK_SEQUENTIAL];
+
+    public const DEFAULT_PICK_MAX = 5;
+
+    public const MAX_PICK_MAX = 500;
+
+    private const PICK_MODE_KEY = 'social.reels.pick_mode';
+
+    private const PICK_MAX_KEY = 'social.reels.pick_max_per_reel';
+
+    private const PICK_COUNTS_KEY = 'social.reels.pick_counts';
 
     public const QUEUE_HEADER = '🔥 DEAL HOT ĐANG ƯU ĐÃI 🔥';
 
@@ -183,9 +205,10 @@ class ReelCommentService
                     'link_request_id' => $link->id,
                     'user_id' => $link->user_id,
                     'platform' => $platform,
-                    'message' => str_replace('{link}', (string) $link->affiliate_url, self::MESSAGE_TEMPLATE),
+                    'message' => str_replace('{link}', (string) $link->urlForChannel($platform), self::MESSAGE_TEMPLATE),
                     'status' => SocialReelComment::PENDING,
                 ]);
+                $this->recordPick($reel);
             } catch (UniqueConstraintViolationException) {
                 // Hai lần bấm cùng lúc: lần kia đã tạo bản ghi.
                 $comment = SocialReelComment::query()
@@ -233,9 +256,10 @@ class ReelCommentService
                 'link_request_id' => $link->id,
                 'user_id' => $link->user_id,
                 'platform' => $platform,
-                'message' => trim((string) $link->product_name)."\n👉 ".$link->affiliate_url,
+                'message' => trim((string) $link->product_name)."\n👉 ".$link->urlForChannel($platform),
                 'status' => SocialReelComment::PENDING,
             ]);
+            $this->recordPick($reel);
         } catch (UniqueConstraintViolationException) {
             // Hai lần bấm cùng lúc: lần kia đã ghi vào hàng chờ.
         }
@@ -319,7 +343,7 @@ class ReelCommentService
         foreach ($items->values() as $i => $comment) {
             $name = trim((string) $comment->linkRequest?->product_name);
             $lines[] = (self::NUMBER_ICONS[$i] ?? ($i + 1).'.').' '.Str::limit($name !== '' ? $name : 'Sản phẩm đang ưu đãi', 80);
-            $lines[] = '👉 '.$comment->linkRequest?->affiliate_url;
+            $lines[] = '👉 '.$comment->linkRequest?->urlForChannel($comment->platform);
             $lines[] = '';
         }
 
@@ -333,19 +357,28 @@ class ReelCommentService
      * (bấm 2 lần / 2 admin cùng bấm không cộng trùng lượt dùng Reels).
      *
      * @param  list<int>  $ids
+     * @param  list<string>  $statuses  trạng thái được phép chuyển (mặc định: đang chờ hoặc bot đang đăng dở)
      */
-    public function markPosted(array $ids): int
+    public function markPosted(array $ids, array $statuses = [SocialReelComment::PENDING, SocialReelComment::PUBLISHING]): int
     {
-        return DB::transaction(function () use ($ids) {
-            $rows = $this->pendingQueue()->whereKey($ids)->lockForUpdate()->get(['id', 'social_reel_id']);
+        return DB::transaction(function () use ($ids, $statuses) {
+            $rows = SocialReelComment::query()
+                ->where('is_test', false)
+                ->whereNotNull('link_request_id')
+                ->whereIn('status', $statuses)
+                ->whereKey($ids)
+                ->lockForUpdate()
+                ->get(['id', 'social_reel_id']);
 
             if ($rows->isEmpty()) {
                 return 0;
             }
 
             $now = now();
+            // Page đang cấu hình cho bot tại thời điểm đăng; đổi Page sau này không làm đổi lịch sử.
+            $page = trim((string) Setting::get(ReelBotService::PAGE_KEY, ''));
             SocialReelComment::query()->whereKey($rows->pluck('id'))
-                ->update(['status' => SocialReelComment::PUBLISHED, 'published_at' => $now, 'error' => null]);
+                ->update(['status' => SocialReelComment::PUBLISHED, 'published_at' => $now, 'error' => null, 'page_name' => $page !== '' ? $page : null]);
 
             foreach ($rows->countBy('social_reel_id') as $reelId => $count) {
                 SocialReel::query()->whereKey($reelId)->increment('usage_count', $count, ['last_comment_at' => $now]);
@@ -353,6 +386,38 @@ class ReelCommentService
 
             return $rows->count();
         });
+    }
+
+    /**
+     * Lô bot đã giữ chỗ nhưng chưa xong (đang đăng hoặc bot không chắc đã đăng), để admin kiểm tra.
+     *
+     * @return Collection<int, SocialReelComment>
+     */
+    public function inProgress(): Collection
+    {
+        return SocialReelComment::query()
+            ->where('status', SocialReelComment::PUBLISHING)
+            ->where('is_test', false)
+            ->whereNotNull('link_request_id')
+            ->with(['reel', 'linkRequest', 'user'])
+            ->orderBy('id')
+            ->limit(100)
+            ->get();
+    }
+
+    /**
+     * Admin đã kiểm tra Reels và thấy CHƯA đăng: đưa lô đang dở về lại hàng chờ.
+     *
+     * @param  list<int>  $ids
+     */
+    public function requeue(array $ids): int
+    {
+        return SocialReelComment::query()
+            ->whereKey($ids)
+            ->where('status', SocialReelComment::PUBLISHING)
+            ->where('is_test', false)
+            ->whereNotNull('link_request_id')
+            ->update(['status' => SocialReelComment::PENDING, 'error' => null]);
     }
 
     private function pendingQueue(): Builder
@@ -429,11 +494,84 @@ class ReelCommentService
             ? $matched
             : $reels->filter(fn (SocialReel $reel) => $reel->keywordList() === []);
 
-        // Cân bằng tần suất: Reels ít được dùng nhất, lâu chưa comment nhất.
-        return $candidates
-            ->sort(fn (SocialReel $a, SocialReel $b) => [$a->usage_count, $a->last_comment_at?->timestamp ?? 0, $a->id]
-                <=> [$b->usage_count, $b->last_comment_at?->timestamp ?? 0, $b->id])
-            ->first();
+        if ($candidates->isEmpty()) {
+            return null;
+        }
+
+        if ($this->pickMode() === self::PICK_BALANCED) {
+            // Cân bằng tần suất: Reels ít được dùng nhất, lâu chưa comment nhất.
+            return $candidates
+                ->sort(fn (SocialReel $a, SocialReel $b) => [$a->usage_count, $a->last_comment_at?->timestamp ?? 0, $a->id]
+                    <=> [$b->usage_count, $b->last_comment_at?->timestamp ?? 0, $b->id])
+                ->first();
+        }
+
+        // Lần lượt / ngẫu nhiên: mỗi Reels nhận tối đa pickMax() link trong một vòng; hết hạn mức thì sang Reels khác,
+        // tất cả đủ hạn mức thì bắt đầu vòng mới. (Hàm này chỉ chọn, việc đếm nằm ở recordPick khi link được ghi.)
+        $counts = $this->pickCounts();
+        $ordered = $candidates->sortBy('id')->values();
+        $eligible = $ordered->filter(fn (SocialReel $reel) => ($counts[$reel->id] ?? 0) < $this->pickMax())->values();
+
+        if ($eligible->isEmpty()) {
+            $eligible = $ordered;
+        }
+
+        return $this->pickMode() === self::PICK_RANDOM ? $eligible->random() : $eligible->first();
+    }
+
+    public function pickMode(): string
+    {
+        $mode = (string) Setting::get(self::PICK_MODE_KEY, self::PICK_BALANCED);
+
+        return in_array($mode, self::PICK_MODES, true) ? $mode : self::PICK_BALANCED;
+    }
+
+    /** Số link tối đa mỗi Reels trong một vòng (chỉ dùng cho lần lượt / ngẫu nhiên). */
+    public function pickMax(): int
+    {
+        return max(1, min(self::MAX_PICK_MAX, (int) Setting::get(self::PICK_MAX_KEY, self::DEFAULT_PICK_MAX)));
+    }
+
+    /** Đổi cách chọn Reels; bắt đầu vòng đếm mới. */
+    public function configurePick(string $mode, int $max): void
+    {
+        Setting::set(self::PICK_MODE_KEY, in_array($mode, self::PICK_MODES, true) ? $mode : self::PICK_BALANCED);
+        Setting::set(self::PICK_MAX_KEY, (string) max(1, min(self::MAX_PICK_MAX, $max)));
+        Setting::set(self::PICK_COUNTS_KEY, '{}');
+    }
+
+    /** @return array<int, int> reel_id => số link đã nhận trong vòng hiện tại. */
+    public function pickCounts(): array
+    {
+        $raw = json_decode((string) Setting::get(self::PICK_COUNTS_KEY, '{}'), true) ?: [];
+
+        return collect($raw)->mapWithKeys(fn ($n, $id) => [(int) $id => (int) $n])->all();
+    }
+
+    /** Ghi nhận 1 link đã được xếp vào Reels (chỉ khi thực sự tạo bản ghi, không tính lúc xem trước). */
+    private function recordPick(SocialReel $reel): void
+    {
+        if ($this->pickMode() === self::PICK_BALANCED) {
+            return;
+        }
+
+        $update = function () use ($reel) {
+            $counts = $this->pickCounts();
+
+            // Reels đã đủ hạn mức mà vẫn được chọn nghĩa là vòng mới đã bắt đầu.
+            if (($counts[$reel->id] ?? 0) >= $this->pickMax()) {
+                $counts = [];
+            }
+
+            $counts[$reel->id] = ($counts[$reel->id] ?? 0) + 1;
+            Setting::set(self::PICK_COUNTS_KEY, json_encode($counts));
+        };
+
+        try {
+            Cache::lock('social-reel-pick', 5)->block(3, $update);
+        } catch (LockTimeoutException) {
+            $update();
+        }
     }
 
     private function reachedDailyLimit(int $userId): bool

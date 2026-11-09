@@ -18,7 +18,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 
 /**
  * POST /thetindung/api/giao-dich/ai-trich-xuat
@@ -60,7 +59,7 @@ class TransactionAiController extends Controller
             return response()->json(['message' => 'Bạn chưa có thẻ nào để ghi giao dịch.'], 422);
         }
 
-        if (! $this->takeQuota($userId, $today)) {
+        if (! $this->daily->takeQuota($userId, $today)) {
             return response()->json([
                 'message' => 'Bạn đã dùng hết lượt nhập bằng AI hôm nay. Vui lòng nhập tay hoặc thử lại ngày mai.',
             ], 429);
@@ -129,20 +128,5 @@ class TransactionAiController extends Controller
 
             return [(int) $card->id => $label];
         })->all();
-    }
-
-    /** Trừ một lượt trong ngày; false khi đã hết. */
-    private function takeQuota(int $userId, CarbonImmutable $today): bool
-    {
-        $limit = (int) config('services.gemini.daily_limit');
-
-        if ($limit <= 0) {
-            return true;
-        }
-
-        $key = 'cc-ai-extract:'.$userId.':'.$today->toDateString();
-        Cache::add($key, 0, $today->addDays(2));
-
-        return Cache::increment($key) <= $limit;
     }
 }

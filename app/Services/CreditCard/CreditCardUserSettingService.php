@@ -50,6 +50,19 @@ class CreditCardUserSettingService
         return $this->forUser($userId)?->payment_reminder_enabled ?? true;
     }
 
+    /** Tab "Sổ thu chi" có bật cho user không. Chưa có dòng thiết lập ⇒ tắt (đọc không ghi). */
+    public function cashBookEnabledFor(int $userId): bool
+    {
+        return (bool) ($this->forUser($userId)?->cash_book_enabled ?? false);
+    }
+
+    public function updateCashBookEnabled(int $userId, bool $enabled): bool
+    {
+        CreditCardUserSetting::query()->updateOrCreate(['user_id' => $userId], ['cash_book_enabled' => $enabled]);
+
+        return $enabled;
+    }
+
     /**
      * Số ngày nhắc DÙNG ĐỂ TÍNH TRẠNG THÁI thanh toán: tắt nhắc ⇒ 0.
      *

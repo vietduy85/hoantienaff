@@ -18,4 +18,9 @@
     <a href="{{ route('credit-cards.reports') }}"><span><x-credit-card.icon name="chart" :size="20" /></span>Báo cáo</a>
     <a href="{{ route('credit-cards.compare') }}"><span><x-credit-card.icon name="star" :size="20" /></span>Nên quẹt</a>
     <a href="{{ route('credit-cards.lookup') }}"><span><x-credit-card.icon name="search" :size="20" /></span>Tra cứu</a>
+    {{-- Mobile không có dải menu module ở Tổng quan, nên Sổ thu chi (khi đã bật) và Cài đặt cũng phải có lối tắt ở đây. --}}
+    @if (auth()->check() && app(\App\Services\CreditCard\CreditCardUserSettingService::class)->cashBookEnabledFor((int) auth()->id()))
+        <a href="{{ route('credit-cards.cash-book') }}" data-testid="quick-cash-book"><span><x-credit-card.icon name="wallet" :size="20" /></span>Sổ thu chi</a>
+    @endif
+    <a href="{{ route('credit-cards.settings') }}" data-testid="quick-settings"><span><x-credit-card.icon name="settings" :size="20" /></span>Cài đặt</a>
 </nav>

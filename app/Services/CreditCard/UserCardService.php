@@ -3,6 +3,8 @@
 namespace App\Services\CreditCard;
 
 use App\Models\CreditCard\Bank;
+use App\Models\CreditCard\CreditCardStatement;
+use App\Models\CreditCard\StatementPeriod;
 use App\Models\CreditCard\UserCard;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -228,10 +230,42 @@ class UserCardService
                 $card->promotion_info = $attributes['promotion_info'];
             }
 
+            $dueDayChanged = $card->isDirty('payment_due_day');
+
             $card->save();
+
+            if ($dueDayChanged) {
+                $this->resyncUnpaidDueDates($card);
+            }
 
             return $card->refresh()->load('bank');
         });
+    }
+
+    /**
+     * `payment_due_date` chỉ được ghi LÚC TẠO kỳ, trong khi trang Sao kê đọc giá trị
+     * đã lưu trước. Đổi `payment_due_day` mà không tính lại thì kỳ tạo sẵn vẫn hiện
+     * hạn cũ. Kỳ ĐÃ THANH TOÁN giữ nguyên (lịch sử); kỳ chưa trả/chưa có sao kê thì
+     * suy lại từ cấu hình mới.
+     */
+    private function resyncUnpaidDueDates(UserCard $card): void
+    {
+        $periods = app(StatementPeriodService::class);
+
+        $paidPeriodIds = CreditCardStatement::query()
+            ->where('user_card_id', $card->id)
+            ->where('payment_status', CreditCardStatement::PAYMENT_STATUS_PAID)
+            ->pluck('statement_period_id');
+
+        StatementPeriod::query()
+            ->where('user_card_id', $card->id)
+            ->whereNotIn('id', $paidPeriodIds)
+            ->get()
+            ->each(function (StatementPeriod $period) use ($card, $periods): void {
+                $due = $periods->paymentDueDateFor($card, $period->period_end);
+
+                $period->forceFill(['payment_due_date' => $due?->toDateString()])->save();
+            });
     }
 
     /**

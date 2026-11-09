@@ -21,6 +21,7 @@ class SocialReelComment extends Model
         'link_request_id',
         'user_id',
         'platform',
+        'page_name',
         'is_test',
         'message',
         'status',

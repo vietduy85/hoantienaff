@@ -69,7 +69,7 @@ class ConversionsImporter
      *   mcn_fee_rows: int
      * }
      */
-    public function plan(array $normalizedRows, string $importBatch): array
+    public function plan(array $normalizedRows, string $importBatch, ?int $affiliateAccountId = null): array
     {
         $groups = [];
         foreach ($normalizedRows as $i => $row) {
@@ -130,6 +130,8 @@ class ConversionsImporter
             $row['import_batch'] = $importBatch;
             $row['source_file'] = self::SOURCE_FILE;
             $row['line_index'] = $rowIndex;
+            // Nhãn Affiliate ID đã lấy đơn (chỉ để thống kê, không vào diff / không ảnh hưởng tiền).
+            $row['affiliate_account_id'] = $affiliateAccountId;
 
             $dbRow = $existing[$key] ?? null;
 
@@ -255,7 +257,9 @@ class ConversionsImporter
                 if ($entry['action'] === self::ACTION_CREATE) {
                     $row = $entry['row'];
 
-                    AffiliateOrderItem::create([
+                    AffiliateOrderItem::create(array_filter([
+                        'affiliate_account_id' => AffiliateOrderItem::hasAccountColumn() ? ($row['affiliate_account_id'] ?? null) : null,
+                    ], static fn ($v) => $v !== null) + [
                         'order_id' => $entry['order_id'],
                         'order_status' => $row['order_status'],
                         'checkout_id' => $row['checkout_id'] ?? '',
@@ -368,6 +372,8 @@ class ConversionsImporter
      */
     private function syncCommissionStatus(array $plan): void
     {
+        $this->stampAffiliateAccount($plan);
+
         foreach ($plan as $entry) {
             $dbRow = $entry['db_row'] ?? null;
             $new = $entry['row']['commission_status'] ?? null;
@@ -380,6 +386,36 @@ class ConversionsImporter
             }
 
             DB::table('affiliate_order_items')->where('id', $dbRow->id)->update(['commission_status' => $new]);
+        }
+    }
+
+    /**
+     * Gắn nhãn Affiliate ID cho dòng ĐÃ CÓ mà chưa có nhãn (đơn cũ trước khi chia ID). Chỉ là nhãn
+     * thống kê nên áp cho cả dòng protected / đã cộng ví, không đụng `updated_at`, và KHÔNG ghi đè
+     * nhãn đã có (đơn của ID khác không bị chuyển ID).
+     */
+    private function stampAffiliateAccount(array $plan): void
+    {
+        if (! AffiliateOrderItem::hasAccountColumn()) {
+            return;
+        }
+
+        foreach ($plan as $entry) {
+            $dbRow = $entry['db_row'] ?? null;
+            $accountId = $entry['row']['affiliate_account_id'] ?? null;
+
+            if ($dbRow === null
+                || $accountId === null
+                || $dbRow->affiliate_account_id !== null
+                || $entry['action'] === self::ACTION_USER_CONFLICT
+            ) {
+                continue;
+            }
+
+            DB::table('affiliate_order_items')
+                ->where('id', $dbRow->id)
+                ->whereNull('affiliate_account_id')
+                ->update(['affiliate_account_id' => $accountId]);
         }
     }
 

@@ -33,9 +33,10 @@
             <aside @class(['sidebar', 'hide-on-mobile' => $active === 'index'])>
                 {{-- Lối tắt "Nhập giao dịch". Đang ở Tổng quan ⇒ mở form ngay; trang
                      khác ⇒ về Tổng quan và tự mở (`?nhap=1`). Mobile có nút nổi riêng. --}}
-                <a href="{{ route('credit-cards.index', ['nhap' => 1]) }}"
+                {{-- Sổ thu chi có form nhập riêng (thu/chi, không có thẻ): nút này mở form đó. --}}
+                <a href="{{ $active === 'cash-book' ? route('credit-cards.cash-book', ['nhap' => 1]) : route('credit-cards.index', ['nhap' => 1]) }}"
                    data-testid="cc-nav-add-transaction"
-                   @if ($active === 'index') @click.prevent="$dispatch('cc-open-transaction')" @endif
+                   @if (in_array($active, ['index', 'cash-book'], true)) @click.prevent="$dispatch('cc-open-transaction')" @endif
                    class="btn btn-primary">
                     <x-credit-card.icon name="plus" :size="18" />
                     Nhập giao dịch

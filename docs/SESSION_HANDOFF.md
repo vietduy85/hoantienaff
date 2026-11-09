@@ -119,6 +119,29 @@ File này dành cho phiên Claude Code mới: đọc file này trước, sau đ�
 - **Migration** `2026_11_05_100000_create_affiliate_accounts_table`: đã migrate local, tự tạo sẵn tài khoản mặc định Shopee + ShopeeFood từ Affiliate ID cũ. **Cần chạy migrate trên production.**
 - **Test:** `tests/Feature/Admin/AffiliateAccountTest.php`. 2 test AccessTrade lỗi từ trước, không do module này: `AccessTradeConfigTest::test_clearing_token_removes_it` và `AccessTradeDirectLinkTest::test_enabled_but_missing_token_falls_back_to_unsupported`.
 
+### 5b. Cập nhật 09/11/2026: một Affiliate ID dùng cho nhiều kênh + link Reels theo kênh
+
+- **Mô hình mới:** bảng `affiliate_account_platforms` (account, kênh, `is_default`). Mỗi ID Shopee có đủ 4 dòng kênh; dòng `is_default = 1` là ID mà kênh đang dùng. Cột `affiliate_accounts.platform` / `is_default` là dữ liệu cũ, **không còn đọc** (`platform` chỉ giữ giá trị cho cột NOT NULL).
+- **Giao diện:** trang Quản lý Affiliate ID có ô chọn ID cho từng kênh ở trên cùng (`PUT admin/affiliate-accounts/channels`), kèm dòng "Đang dùng: …". Phía dưới là danh sách ID (sửa tên/ID, bật/tắt, xoá) và form thêm ID (chỉ tên + ID, chưa tự áp dụng cho kênh nào). Tắt một ID thì các kênh đang dùng ID đó quay về mặc định hệ thống.
+- **Kênh quản lý trên giao diện** (`AffiliateAccount::MANAGED`): Shopee, ShopeeFood, Facebook Reels, Instagram Reels. TikTok, Lazada, AccessTrade bị ẩn khỏi trang quản trị, dữ liệu cũ (nếu có) vẫn được resolver áp dụng.
+- **Link Reels:** khi tạo link Shopee, `ShopeeLinkSetBuilder` tạo thêm link riêng cho Facebook / Instagram nếu kênh có ID KHÁC link thường. Lưu ở `link_requests.channel_links` (JSON), thiếu khóa nghĩa là dùng `affiliate_url`. Comment Reels (`ReelCommentService`, `ReelBotService`) lấy link qua `LinkRequest::urlForChannel()`. Comment đã tạo trước đó giữ nguyên nội dung.
+- AddLiveTag được gọi 1 lần cho MỖI Affiliate ID khác nhau, kèm tham số `aff_id` (API chọn tài khoản theo ID, dùng cookie các tài khoản đã lưu ở addlivetag.com của chủ key). Link rút gọn chỉ được nhận khi `account.aff_id` trả về đúng ID đã yêu cầu; ID chưa có cookie ở AddLiveTag (404 `no_cookie_account`) hoặc API lỗi → link `an_redir` đầy đủ cho ID đó. Lỗi 404/422 chỉ tạm ngưng riêng ID đó (breaker theo ID), lỗi mạng/401/429/5xx tạm ngưng toàn bộ 60 giây. Giới hạn API: 30 request/phút/key.
+- **Migration mới (cộng thêm, không xoá dữ liệu):** `2026_11_09_100000_create_affiliate_account_platforms_table` (chép dữ liệu cũ sang bảng nối), `2026_11_09_100100_add_channel_links_to_link_requests_table`. Đã chạy local, **cần chạy trên production trước/cùng lúc deploy code**.
+- **Test:** `Admin/AffiliateAccountTest`, `AffiliateChannelLinksTest`.
+
+### 5c. Cập nhật 09/11/2026: đồng bộ đơn Shopee / ShopeeFood theo từng Affiliate ID
+
+- **Vì sao cần:** dữ liệu đơn từ AddLiveTag / ShopeeFood KHÔNG có trường cho biết đơn thuộc Affiliate ID nào, chỉ tách được theo thông tin đăng nhập đã dùng để lấy đơn. Nên mỗi ID có API key AddLiveTag (Shopee) và cookie ShopeeFood **riêng**, lưu mã hoá ở `affiliate_accounts.sync_api_key` / `sync_cookie` (nhập ở trang Quản lý Affiliate ID, không bao giờ hiển thị lại).
+- **Nhãn đơn:** `affiliate_order_items.affiliate_account_id` (chỉ để thống kê). **Không đổi** công thức hoa hồng, cashback, ví, idempotency; đơn đã có nhãn không bị chuyển sang ID khác.
+- **Nguồn lấy đơn:** `OrderSyncSources` trả danh sách (ID, thông tin đăng nhập). Nguồn **hệ thống** (key/cookie cũ trong .env/file) luôn đứng đầu khi chưa ID nào có thông tin riêng → hành vi cũ không đổi; nó được gắn nhãn cho ID có thông tin trùng, hoặc ID có Affiliate ID khớp `affiliate.direct.shopee_affiliate_id`. Khi các ID đã có thông tin riêng mà hệ thống không còn key/cookie thì bỏ qua nguồn hệ thống.
+- **Điểm vào:** `ShopeeApiSyncService::runAll()` và `ShopeeFoodOrderSyncService::runAll()` lặp các nguồn, gộp kết quả cùng khuôn với `run()`; một nguồn lỗi không chặn nguồn khác nhưng kết quả gộp báo thất bại (ShopeeFood chỉ ném lỗi khi MỌI nguồn lỗi). `affiliate:sync-all` và nút "Đồng bộ ngay" đều gọi `runAll()`; **Task Scheduler không đổi**. `run()` vẫn là đồng bộ một nguồn.
+- **Thống kê:** trang Đồng bộ đơn thêm hàng "↳ Shopee · {tên ID}" / "↳ ShopeeFood · {tên ID}" ở bảng số đơn theo ngày/tháng và bảng hoa hồng theo tháng (`OrderSyncAccountStats`), nhóm "Chưa phân loại" cho đơn chưa có nhãn, cột "Affiliate ID" ở Đơn gần đây, và dòng "Nguồn lấy đơn theo Affiliate ID" ở thẻ trạng thái.
+- **Đơn cũ:** chạy `php artisan affiliate:backfill-order-accounts` (mặc định chỉ xem trước) rồi thêm `--apply`. Chỉ điền dòng còn trống, vào ID khớp cấu hình hệ thống, không đụng tiền / `updated_at`.
+- **Migration mới (chỉ thêm cột nullable):** `2026_11_09_120000_add_order_sync_credentials_and_order_account`. Đã chạy local. **Production: chạy migrate TRƯỚC khi deploy code.**
+- **Khi deploy:** (1) migrate, (2) nhập API key / cookie riêng cho từng ID, (3) chạy backfill xem trước rồi `--apply`. Nếu ID thứ hai chưa có key/cookie riêng thì đơn của nó chưa về hệ thống, và hệ thống không báo lỗi riêng cho việc này.
+- **Phát hiện không thuộc phạm vi:** `app/Services/ShopeeFood/ShopeeFoodCookieService.php` có ký tự BOM đầu file (đã có trong git) nên không nạp được ("Namespace declaration ... first statement"); class này không được dùng ở đâu. Trang đồng bộ dùng logic cookie riêng trong `OrderSyncController`.
+- **Test:** `AffiliateOrderSyncPerAccountTest`; `AffiliateSyncAllTest` đổi mock ShopeeFood từ `run` sang `runAll`.
+
 ## 6. Trạng thái git
 
 - Toàn bộ các việc ở mục 4 và 5, cùng nhiều thay đổi trước đó (credit card v2/v3, wallet, navigation, order-sync…), **đều chưa commit** trên branch `toi-uu-toc-do-tao-link`.

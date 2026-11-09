@@ -5,6 +5,7 @@ namespace App\Services\ShopeeFood;
 use App\Services\ShopeeFood\DTOs\ShopeeFoodCheckout;
 use App\Services\ShopeeFood\DTOs\ShopeeFoodOrderItem;
 use App\Models\AffiliateOrderItem;
+use App\Services\Affiliate\OrderSyncSources;
 use App\Services\WalletService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -50,16 +51,23 @@ class ShopeeFoodOrderSyncService
         bool $persist = false,
         bool $creditWallet = true,
         ?callable $onProgress = null,
+        ?string $cookie = null,
+        ?int $affiliateAccountId = null,
     ): ShopeeFoodSyncResult {
         $result = new ShopeeFoodSyncResult(startedAt: Carbon::now());
 
-        $this->assertReady();
+        // Mỗi Affiliate ID có cookie ShopeeFood riêng; null = client mặc định (cookie hệ thống).
+        // Clone để không đổi cookie của client dùng chung.
+        $client = $cookie !== null && $cookie !== '' ? (clone $this->client)->setCookie($cookie) : $this->client;
+        $stampAccount = $affiliateAccountId !== null && AffiliateOrderItem::hasAccountColumn();
+
+        $this->assertReady($client);
 
         $resolver = $this->resolver ?? app(ShopeeFoodUserResolver::class);
         $cashback = $this->cashbackCalculator ?? app(ShopeeFoodCashbackCalculator::class);
         $wallet = $this->walletService ?? app(WalletService::class);
 
-        $checkouts = $this->fetchAllCheckouts($from, $to);
+        $checkouts = $this->fetchAllCheckouts($from, $to, $client);
         $importBatch = Carbon::now()->format('Ymd_His');
 
         foreach ($checkouts as $checkout) {
@@ -77,6 +85,11 @@ class ShopeeFoodOrderSyncService
                     $result->itemsFetched++;
 
                     $line = $this->buildLine($checkout, $item, $resolved, $status, $cashback, $importBatch);
+
+                    // Nhãn Affiliate ID đã lấy đơn (chỉ để thống kê, không vào công thức tiền).
+                    if ($stampAccount && $line['row'] !== null) {
+                        $line['row']['affiliate_account_id'] = $affiliateAccountId;
+                    }
 
                     match ($status) {
                         self::STATUS_COMPLETED => $result->completed++,
@@ -143,13 +156,75 @@ class ShopeeFoodOrderSyncService
         return $result;
     }
 
+    /**
+     * Chạy cho MỌI nguồn lấy đơn (cookie hệ thống + cookie riêng của từng Affiliate ID) và gộp thành
+     * một kết quả cùng khuôn với `run()`. Chỉ có nguồn hệ thống (chưa cấu hình cookie riêng nào) thì
+     * đây là đúng một lần `run()` như cũ, kể cả cách ném lỗi.
+     *
+     * Nhiều nguồn: một nguồn lỗi không chặn các nguồn còn lại (tính vào `errors`); chỉ khi TẤT CẢ
+     * đều lỗi mới ném lỗi đầu tiên.
+     *
+     * @throws ShopeeFoodException
+     */
+    public function runAll(
+        ?string $from = null,
+        ?string $to = null,
+        bool $persist = false,
+        bool $creditWallet = true,
+        ?callable $onProgress = null,
+    ): ShopeeFoodSyncResult {
+        $sources = app(OrderSyncSources::class)->shopeeFood();
+
+        if (count($sources) === 1) {
+            return $this->run($from, $to, $persist, $creditWallet, $onProgress, null, $sources[0]['account']?->id);
+        }
+
+        $merged = new ShopeeFoodSyncResult(startedAt: Carbon::now());
+        $firstError = null;
+        $succeeded = 0;
+
+        foreach ($sources as $source) {
+            try {
+                $result = $this->run($from, $to, $persist, $creditWallet, $onProgress, $source['secret'], $source['account']?->id);
+                $this->mergeResult($merged, $result);
+                $succeeded++;
+            } catch (ShopeeFoodException $e) {
+                $firstError ??= $e;
+                $merged->errors++;
+                $merged->errorsDetail[] = '['.$source['label'].'] '.$e->getMessage();
+            }
+        }
+
+        if ($succeeded === 0 && $firstError !== null) {
+            throw $firstError;
+        }
+
+        $merged->finishedAt = Carbon::now();
+
+        return $merged;
+    }
+
+    private function mergeResult(ShopeeFoodSyncResult $into, ShopeeFoodSyncResult $from): void
+    {
+        foreach (['checkoutsFetched', 'ordersFetched', 'itemsFetched', 'wouldInsert', 'wouldUpdate', 'pending', 'completed',
+            'cancelled', 'unresolvedUsers', 'cashbackEligible', 'commissionMismatches', 'inserted', 'updated',
+            'cashbackCredited', 'cashbackReversed', 'cashbackSkipped', 'invalidLines', 'errors'] as $field) {
+            $into->{$field} += $from->{$field};
+        }
+
+        $into->totalCommission += $from->totalCommission;
+        $into->cashbackEstimate += $from->cashbackEstimate;
+        $into->errorsDetail = array_merge($into->errorsDetail, $from->errorsDetail);
+        $into->lines = array_merge($into->lines, $from->lines);
+    }
+
     // ------------------------------------------------------------------
     //  Readiness guards (fast-fail before any HTTP / persistence)
     // ------------------------------------------------------------------
 
-    private function assertReady(): void
+    private function assertReady(ShopeeFoodClient $client): void
     {
-        if ($this->client->getCookie() === null || $this->client->getCookie() === '') {
+        if ($client->getCookie() === null || $client->getCookie() === '') {
             throw new ShopeeFoodException(
                 'SHOPEEFOOD_COOKIE chưa được cấu hình (config services.shopeefood.cookie) - không thể gọi API ShopeeFood. Đồng bộ TikTok vẫn chạy bình thường.',
                 kind: 'config_missing',
@@ -171,13 +246,13 @@ class ShopeeFoodOrderSyncService
     /**
      * @return ShopeeFoodCheckout[]
      */
-    private function fetchAllCheckouts(?string $from, ?string $to): array
+    private function fetchAllCheckouts(?string $from, ?string $to, ShopeeFoodClient $client): array
     {
         $checkouts = [];
         $page = 1;
 
         do {
-            $response = $this->client->getOrders($from, $to, page: $page, pageSize: self::PAGE_SIZE);
+            $response = $client->getOrders($from, $to, page: $page, pageSize: self::PAGE_SIZE);
 
             $batch = $response->getCheckouts();
             $totalCount = $response->getTotalCount();
@@ -421,6 +496,10 @@ class ShopeeFoodOrderSyncService
                 if ($existing !== null) {
                     unset($row['first_imported_at']);
                     unset($row['created_at']);
+                    // Đơn đã thuộc một Affiliate ID thì không bị chuyển sang ID khác.
+                    if ($existing->affiliate_account_id !== null) {
+                        unset($row['affiliate_account_id']);
+                    }
                     $existing->update($row);
                     $item = $existing->fresh();
                     $result->updated++;

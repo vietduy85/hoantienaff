@@ -31,7 +31,34 @@ class SocialReelAdminTest extends TestCase
             'services.meta.page_id' => '111',
             'services.meta.page_token' => 'page-token',
             'services.meta.ig_user_id' => '222',
+            // Các test dưới đây kiểm tra xác minh qua Meta API; chế độ hàng chờ có test riêng.
+            'services.meta.reels_mode' => 'api',
         ]);
+    }
+
+    public function test_queue_mode_adds_reel_of_another_page_without_calling_meta_api(): void
+    {
+        config(['services.meta.reels_mode' => 'queue']);
+        Http::fake();
+
+        $this->actingAs($this->admin)->post(route('admin.social-reels.store'), [
+            'platform' => 'facebook',
+            'permalink' => 'https://www.facebook.com/reel/5550001',
+        ])->assertRedirect(route('admin.social-reels.index'))->assertSessionHas('success');
+
+        $reel = SocialReel::firstOrFail();
+        $this->assertSame('5550001', $reel->media_id);
+        $this->assertNotNull($reel->verified_at);
+        $this->assertTrue(SocialReel::query()->usable()->whereKey($reel->id)->exists());
+
+        // Link không có mã Reels: báo lỗi, chưa dùng được.
+        $this->actingAs($this->admin)->post(route('admin.social-reels.store'), [
+            'platform' => 'facebook',
+            'permalink' => 'https://www.facebook.com/share/r/abc123/',
+        ])->assertSessionHas('error');
+        $this->assertSame(1, SocialReel::query()->usable()->count());
+
+        Http::assertNothingSent();
     }
 
     public function test_facebook_reel_of_connected_page_is_verified(): void
@@ -160,7 +187,8 @@ class SocialReelAdminTest extends TestCase
     {
         $reel = SocialReel::create(['platform' => 'facebook', 'permalink' => 'https://www.facebook.com/reel/5', 'is_active' => true]);
 
-        $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertOk()->assertSee('reel/5');
+        $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertOk()->assertSee('reel/5')
+            ->assertSee('Kho Reels hiện tại')->assertSee('1 Reels, 1 đang bật');
 
         $this->actingAs($this->admin)->post(route('admin.social-reels.toggle', $reel))->assertRedirect();
         $this->assertFalse($reel->fresh()->is_active);

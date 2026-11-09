@@ -65,28 +65,28 @@ class OrderSyncController extends Controller
         $hasCreatedAtRo = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'created_at');
         if ($hasOrderedAtRo && $hasCreatedAtRo) {
             $recentOrders = AffiliateOrderItem::query()
-                ->with('user')
+                ->with(['user', 'affiliateAccount'])
                 ->orderByRaw('COALESCE(ordered_at, created_at) DESC')
                 ->orderByDesc('id')
                 ->limit(50)
                 ->get();
         } elseif ($hasOrderedAtRo) {
             $recentOrders = AffiliateOrderItem::query()
-                ->with('user')
+                ->with(['user', 'affiliateAccount'])
                 ->orderByRaw('ordered_at DESC')
                 ->orderByDesc('id')
                 ->limit(50)
                 ->get();
         } elseif ($hasCreatedAtRo) {
             $recentOrders = AffiliateOrderItem::query()
-                ->with('user')
+                ->with(['user', 'affiliateAccount'])
                 ->orderByRaw('created_at DESC')
                 ->orderByDesc('id')
                 ->limit(50)
                 ->get();
         } else {
             $recentOrders = AffiliateOrderItem::query()
-                ->with('user')
+                ->with(['user', 'affiliateAccount'])
                 ->orderByDesc('id')
                 ->limit(50)
                 ->get();
@@ -348,7 +348,16 @@ class OrderSyncController extends Controller
                 ->first();
         }
 
+        // Thống kê Shopee / ShopeeFood tách theo Affiliate ID + nguồn lấy đơn của từng ID (không chứa key/cookie).
+        $accountStats = app(\App\Services\Affiliate\OrderSyncAccountStats::class)->build($now, $startOfMonth, $endOfMonthNext);
+        $syncSources = [
+            'shopee' => array_map(fn (array $s): array => ['label' => $s['label'], 'own' => $s['secret'] !== null], app(\App\Services\Affiliate\OrderSyncSources::class)->shopee()),
+            'shopeefood' => array_map(fn (array $s): array => ['label' => $s['label'], 'own' => $s['secret'] !== null], app(\App\Services\Affiliate\OrderSyncSources::class)->shopeeFood()),
+        ];
+
         return view('admin.order-sync.index', compact(
+            'accountStats',
+            'syncSources',
             'recentOrders',
             'stats',
             'dailyOrders',
@@ -371,7 +380,22 @@ class OrderSyncController extends Controller
         ) + [
             'summaryMonth' => $month,
             'summaryYear' => $year,
+            'reelSuspects' => app(\App\Services\Social\ReelOrderAttributionAlert::class)->suspects(),
         ]);
+    }
+
+    /** Admin đã kiểm tra một nhóm "nghi người khác mua bằng link đã đăng lên Reels": ẩn đến khi có đơn mới. */
+    public function acknowledgeReelSuspect(Request $request, \App\Services\Social\ReelOrderAttributionAlert $alert): RedirectResponse
+    {
+        $data = $request->validate([
+            'user_id' => ['required', 'integer'],
+            'item_id' => ['required', 'string', 'max:32'],
+            'key' => ['required', 'string', 'size:12'],
+        ]);
+
+        $alert->acknowledge((int) $data['user_id'], $data['item_id'], $data['key']);
+
+        return redirect()->to(route('admin.tiktok-order-sync.index').'#reel-suspects')->with('success', 'Đã đánh dấu đã kiểm tra.');
     }
 
     /**
@@ -688,7 +712,7 @@ class OrderSyncController extends Controller
         try {
             // Phase 2: REAL import + wallet (idempotent — repeating the sync
             // never double-credits / double-reverses).
-            $result = $this->shopeeFoodService->run(from: $from, to: $to, persist: true, creditWallet: true);
+            $result = $this->shopeeFoodService->runAll(from: $from, to: $to, persist: true, creditWallet: true);
 
             Log::info('[Admin Sync][ShopeeFood] manual sync', [
                 'sync_type' => $request->user()->hasRole('Operator') ? 'manual_operator' : 'manual_admin',
@@ -767,7 +791,7 @@ class OrderSyncController extends Controller
             // apply rows + wallet credit, idempotent). The form's from/to
             // does NOT change Shopee's own 14-day API lookback (business rule);
             // truncation / API errors report FAIL instead of a fake success.
-            $result = $this->shopeeService->run();
+            $result = $this->shopeeService->runAll();
 
             if (! $result['success']) {
                 Log::error('[Admin Sync][Shopee] AddLiveTag error', ['error' => $result['error']]);
