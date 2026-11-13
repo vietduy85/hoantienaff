@@ -400,6 +400,7 @@
                             <input id="statement-spend-{{ $rid }}" name="actual_spend"
                                    type="text" inputmode="decimal" autocomplete="off"
                                    class="f-money"
+                                   @input="ccMoneyLiveFormat($event.target)"
                                    x-show="openId === {{ $rid }}" x-cloak
                                    value="{{ CreditCardMoneyFormatter::input($statement['actual_spend'] ?? null, $ccUserId) }}"
                                    aria-label="Tổng sao kê {{ $row['name'] }}"
@@ -418,6 +419,7 @@
                             <input id="statement-reward-{{ $rid }}" name="actual_reward"
                                    type="text" inputmode="decimal" autocomplete="off"
                                    class="f-money cb"
+                                   @input="ccMoneyLiveFormat($event.target)"
                                    x-show="openId === {{ $rid }}" x-cloak
                                    value="{{ CreditCardMoneyFormatter::input($statement['actual_reward'] ?? null, $ccUserId) }}"
                                    aria-label="Số tiền hoàn {{ $row['name'] }}"
@@ -569,6 +571,7 @@
                                 <input id="statement-minimum-{{ $rid }}" name="minimum_payment"
                                        type="text" inputmode="decimal" autocomplete="off"
                                        class="f-money"
+                                       @input="ccMoneyLiveFormat($event.target)"
                                        value="{{ ($statement['minimum_payment'] ?? null) === null ? '' : CreditCardMoneyFormatter::input($statement['minimum_payment'], $ccUserId) }}"
                                        :disabled="busyId === {{ $rid }}"
                                        :class="{ 'is-error': errorId === {{ $rid }} && errors.minimum_payment }"
@@ -853,6 +856,7 @@
                                 <input id="fee-baseline-{{ $fid }}" name="cumulative_spend_baseline"
                                        type="text" inputmode="decimal" autocomplete="off"
                                        class="f-money"
+                                       @input="ccMoneyLiveFormat($event.target)"
                                        value="{{ CreditCardMoneyFormatter::input($fee['baseline'], $ccUserId) }}"
                                        :disabled="busyId === {{ $fid }}"
                                        :class="{ 'is-error': errors.cumulative_spend_baseline }">

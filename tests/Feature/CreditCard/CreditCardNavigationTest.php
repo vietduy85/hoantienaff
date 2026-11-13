@@ -57,6 +57,26 @@ class CreditCardNavigationTest extends TestCase
     }
 
     #[Test]
+    public function mobile_hides_the_module_menu_and_settings_pages_get_their_own_shortcuts(): void
+    {
+        // Sidebar luôn mang class ẩn trên mobile (CSS < 900px) — trang con đã có thanh tiêu đề.
+        foreach (['credit-cards.index', 'credit-cards.statements', 'credit-cards.reports', 'credit-cards.compare', 'credit-cards.lookup'] as $route) {
+            $html = $this->getContent(route($route));
+            $this->assertStringContainsString('class="sidebar hide-on-mobile"', $html, $route);
+            $this->assertStringNotContainsString('data-testid="settings-quick"', $html, $route);
+        }
+
+        // Nhóm Cài đặt: hàng lối tắt đủ 5 mục con, đúng mục đang mở được đánh dấu.
+        $html = $this->getContent(route('credit-cards.policies'));
+        $this->assertStringContainsString('data-testid="settings-quick"', $html);
+        foreach (['manage', 'settings', 'policies', 'categories', 'cash-book-settings'] as $key) {
+            $this->assertStringContainsString('data-testid="settings-quick-'.$key.'"', $html);
+        }
+        $this->assertMatchesRegularExpression('/data-testid="settings-quick-policies"\s+aria-current="page"/', $html);
+        $this->assertDoesNotMatchRegularExpression('/data-testid="settings-quick-manage"\s+aria-current/', $html);
+    }
+
+    #[Test]
     public function main_nav_contains_only_the_primary_links(): void
     {
         $xpath = $this->xpath($this->getContent(route('credit-cards.index')));

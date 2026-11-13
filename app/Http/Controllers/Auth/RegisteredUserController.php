@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\ReferralService;
+use App\Services\WalletService;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -59,12 +60,23 @@ class RegisteredUserController extends Controller
         ]);
 
         $this->attachReferralForNewUser($user);
+        $this->grantWelcomeBonus($user);
 
         event(new Registered($user));
 
         Auth::login($user);
 
         return redirect(route('dashboard', absolute: false));
+    }
+
+    /** Tiền chào mừng tài khoản mới. Lỗi ghi ví KHÔNG được chặn việc đăng ký. */
+    private function grantWelcomeBonus(User $user): void
+    {
+        try {
+            app(WalletService::class)->creditWelcomeBonus($user);
+        } catch (\Throwable $e) {
+            Log::error('Welcome bonus failed', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+        }
     }
 
     private function attachReferralForNewUser(User $user): void

@@ -141,7 +141,7 @@
                     <label @click="aiGuardImage($event)" class="h-12 rounded-xl bg-white border border-emerald-300 text-emerald-700 text-sm font-bold inline-flex items-center justify-center gap-2 active:bg-emerald-50 cursor-pointer">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                         Tải ảnh
-                        <input type="file" accept="image/*" class="sr-only" data-testid="ai-image-input" @change="aiPickImage($event)">
+                        <input type="file" accept="image/*" multiple class="sr-only" data-testid="ai-image-input" @change="aiPickImage($event)">
                     </label>
                 </div>
 
@@ -158,9 +158,10 @@
 
                 <p x-show="aiBusy" x-cloak class="text-sm text-emerald-700 font-semibold">AI đang đọc, vui lòng đợi vài giây…</p>
                 <p x-show="! aiRecording && ! aiBusy" class="text-xs text-gray-500">
-                    Chọn trước <strong>ngày</strong> và <strong>thẻ</strong> ở trên nếu muốn áp cho tất cả giao dịch AI đọc được (vẫn sửa được từng dòng).
-                    Nói tự do, ví dụ: “hôm nay, ăn uống, 300 nghìn, thẻ VP Cake”. Có thể nói nhiều giao dịch một lần hoặc tải ảnh sao kê / thông báo ngân hàng. Bạn sẽ xem và sửa lại trước khi lưu.
-                    Phí AI được trừ vào ví, tổng kết mỗi tuần và hiện trong lịch sử giao dịch của ví.
+                    Chọn trước <strong>ngày</strong> ở trên nếu muốn áp cho tất cả giao dịch AI đọc được; <strong>thẻ</strong> chọn trước chỉ dùng cho dòng AI không nhận ra thẻ (vẫn sửa được từng dòng).
+                    Nói tự do, có thể nhiều giao dịch ở nhiều thẻ, ví dụ: “ăn uống 300 nghìn thẻ VP Cake, siêu thị 1 triệu 2 thẻ Shinhan” hoặc “thẻ VP Cake: ăn uống 300 nghìn, xăng 200 nghìn”.
+                    Tải được nhiều ảnh một lần (tối đa {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }} ảnh, ví dụ các ảnh chụp cuộn sao kê). Bạn sẽ xem và sửa lại trước khi lưu.
+                    Phí AI (vài đồng mỗi lượt) được trừ vào ví ngay sau mỗi lượt và hiện trong lịch sử giao dịch của ví.
                 </p>
                 <p x-show="aiError" x-cloak class="text-sm text-red-700" x-text="aiError"></p>
             </div>
@@ -271,7 +272,7 @@
                 <p class="text-sm text-gray-600">
                     Hôm nay bạn đã dùng AI hết khoảng <strong x-text="aiChargeLabel()"></strong>
                     (ngưỡng nhắc <span x-text="ccMoneyVnd(aiDaily.threshold)"></span>).
-                    Phí AI được trừ vào ví, tổng kết mỗi tuần. Bạn muốn tiếp tục dùng AI hay nhập tay?
+                    Phí AI được trừ vào ví ngay sau mỗi lượt. Bạn muốn tiếp tục dùng AI hay nhập tay?
                 </p>
                 <p class="text-xs text-gray-500">Nếu tiếp tục, hôm nay sẽ không hỏi lại.</p>
             </div>

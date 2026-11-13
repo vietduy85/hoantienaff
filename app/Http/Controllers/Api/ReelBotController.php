@@ -57,9 +57,10 @@ class ReelBotController extends Controller
             'ids.*' => ['integer', 'min:1'],
             'result' => ['required', 'in:posted,failed,uncertain,blocked,dry_run'],
             'error' => ['nullable', 'string', 'max:1000'],
+            'timings' => ['nullable', 'array'],
         ]);
 
-        $this->bot->report(array_map('intval', $validated['ids']), $validated['result'], $validated['error'] ?? null);
+        $this->bot->report(array_map('intval', $validated['ids']), $validated['result'], $validated['error'] ?? null, $validated['timings'] ?? null);
 
         return response()->json(['ok' => true, 'mode' => $this->bot->mode()]);
     }

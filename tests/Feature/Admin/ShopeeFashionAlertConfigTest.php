@@ -7,7 +7,9 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\UserShopeeFashionSeenOrder;
 use App\Services\ShopeeFashionAlertService;
+use App\Services\UrlResolverService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -148,6 +150,69 @@ class ShopeeFashionAlertConfigTest extends TestCase
                 'display_url' => 'http://s.shopee.vn/1BFBNN81J',
             ])
             ->assertSessionHasErrors('display_url');
+    }
+
+    // ─── Tự tạo URL hiển thị qua API ────────────────────────
+
+    private function fakeLinkApi(string $affId = '11111'): void
+    {
+        Setting::set('affiliate.direct.shopee_affiliate_id', '11111');
+        config([
+            'services.addlivetag.api_key' => 'test-key',
+            'services.addlivetag.shopee_link_url' => 'https://addlivetag.test/shopee-link.php',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake(['addlivetag.test/*' => Http::response([
+            'ok' => true,
+            'data' => [['ok' => true, 'short_link' => 'https://s.shopee.vn/4VeJyhVswc']],
+            'account' => ['aff_id' => $affId],
+        ])]);
+        $this->mock(UrlResolverService::class, function ($mock) {
+            $mock->shouldReceive('needsResolution')->andReturn(true);
+            $mock->shouldReceive('resolve')->andReturn('https://games.shopee.vn/cashback/1d885fc5f891930c?stm_source=rw');
+            $mock->shouldReceive('isShopeeLanding')->andReturnUsing(fn ($u) => str_contains((string) $u, 'shopee.vn'));
+        });
+    }
+
+    public function test_admin_gets_display_url_generated_from_destination_without_saving(): void
+    {
+        $this->fakeLinkApi();
+
+        $this->actingAs($this->admin)
+            ->postJson(route('admin.shopee-fashion-alert-config.display-url'), ['destination_url' => 'https://shp.ee/h35bcf46t6t'])
+            ->assertOk()
+            ->assertJson(['display_url' => 'https://s.shopee.vn/4VeJyhVswc']);
+
+        Http::assertSent(fn ($req) => str_contains($req->url(), 'aff_id=11111')
+            && str_contains($req->url(), rawurlencode('https://games.shopee.vn/cashback/1d885fc5f891930c'))
+            && ! str_contains($req->url(), 'sub1='));
+        $this->assertNull(Setting::get(Setting::SHOPEE_FASHION_ALERT_DISPLAY_URL));
+    }
+
+    public function test_display_url_is_rejected_when_api_uses_another_affiliate_account(): void
+    {
+        $this->fakeLinkApi('99999');
+
+        $this->actingAs($this->admin)
+            ->postJson(route('admin.shopee-fashion-alert-config.display-url'), ['destination_url' => 'https://shp.ee/h35bcf46t6t'])
+            ->assertStatus(422)
+            ->assertJsonStructure(['error']);
+    }
+
+    public function test_display_url_generator_is_admin_only_and_needs_https(): void
+    {
+        $this->fakeLinkApi();
+
+        $this->actingAs($this->member)
+            ->postJson(route('admin.shopee-fashion-alert-config.display-url'), ['destination_url' => 'https://shp.ee/abc'])
+            ->assertForbidden();
+
+        $this->actingAs($this->admin)
+            ->postJson(route('admin.shopee-fashion-alert-config.display-url'), ['destination_url' => 'http://shp.ee/abc'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('destination_url');
+
+        Http::assertNothingSent();
     }
 
     // ─── Dashboard dùng cấu hình ────────────────────────────

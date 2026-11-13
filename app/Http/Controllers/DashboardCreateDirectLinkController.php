@@ -479,6 +479,17 @@ class DashboardCreateDirectLinkController extends Controller
                     ]);
                 }
 
+                // Giá <= 0 (API trả bản dự phòng thiếu giá): link vẫn hiện ngay (tiền hoàn ước tính 0đ),
+                // nhưng KHÔNG ghi cache để lần tạo link sau gọi lại API lấy giá đúng.
+                $hasPrice = (float) ($productData['product_price'] ?? 0) > 0;
+                if (($productData['success'] ?? false) && ! $hasPrice) {
+                    Log::warning('[ShopeeLink] ProductData missing price, cache skipped', [
+                        'link_request_id' => $linkId,
+                        'item_id' => $productData['item_id'] ?? $itemId,
+                        'data_source' => $productData['data_source'] ?? null,
+                    ]);
+                }
+
                 if (($productData['success'] ?? false)) {
                     $commission = (float) ($productData['commission'] ?? 0);
                     $price = (float) ($productData['product_price'] ?? 0);
@@ -526,7 +537,7 @@ class DashboardCreateDirectLinkController extends Controller
                     LinkRequest::where('id', $linkId)->update($update);
 
                     $resolvedItemId = $productData['item_id'] ?? $itemId;
-                    if ($resolvedItemId) {
+                    if ($resolvedItemId && $hasPrice) {
                         $cacheService = app(AffiliateCacheService::class);
                         $cachePut = [
                             'platform' => $platform,

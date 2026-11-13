@@ -3,6 +3,9 @@
 namespace App\Services\AddLiveTag;
 
 use App\Models\Setting;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -53,6 +56,85 @@ class ShopeeLinkClient
         $affId = $affId !== null ? trim($affId) : null;
         $affId = $affId === '' ? null : $affId;
 
+        $query = $this->query($productUrl, $subId, $affId);
+        if ($query === null) {
+            return null;
+        }
+
+        try {
+            $response = $this->prepare(Http::acceptJson())
+                ->get((string) config('services.addlivetag.shopee_link_url'), $query);
+        } catch (\Throwable $e) {
+            $this->trip('exception', $e::class, null);
+
+            return null;
+        }
+
+        return $this->parse($response, $affId);
+    }
+
+    /**
+     * Như generate() cho nhiều Affiliate ID, các request chạy SONG SONG (Http::pool) nên tổng thời gian
+     * chỉ ≈ một lần gọi. Mỗi ID xử lý y như generate() (breaker, kiểm tra kết quả); khóa '' = không truyền aff_id.
+     *
+     * @param  list<string>  $affIds
+     * @return array<string, array{short_link: string, aff_id: string}|null>
+     */
+    public function generateMany(string $productUrl, string $subId, array $affIds): array
+    {
+        $affIds = array_values(array_unique(array_map(fn ($id) => trim((string) $id), $affIds)));
+
+        if (count($affIds) < 2) {
+            return array_combine($affIds, array_map(fn ($id) => $this->generate($productUrl, $subId, $id), $affIds));
+        }
+
+        $results = array_fill_keys($affIds, null);
+        $queries = [];
+        foreach ($affIds as $id) {
+            $query = $this->query($productUrl, $subId, $id === '' ? null : (string) $id);
+            if ($query !== null) {
+                $queries[$id] = $query;
+            }
+        }
+
+        if ($queries === []) {
+            return $results;
+        }
+
+        $url = (string) config('services.addlivetag.shopee_link_url');
+
+        try {
+            $responses = Http::pool(function (Pool $pool) use ($queries, $url) {
+                foreach ($queries as $id => $query) {
+                    $this->prepare($pool->as((string) $id))->get($url, $query);
+                }
+            });
+        } catch (\Throwable $e) {
+            $this->trip('exception', $e::class, null);
+
+            return $results;
+        }
+
+        foreach (array_keys($queries) as $id) {
+            $affId = (string) $id === '' ? null : (string) $id;
+            $response = $responses[$id] ?? null;
+
+            // Http::pool trả về exception (vd ConnectionException) thay vì ném ra.
+            if (! $response instanceof Response) {
+                $this->trip('exception', $response instanceof \Throwable ? $response::class : 'unknown', null);
+
+                continue;
+            }
+
+            $results[$id] = $this->parse($response, $affId);
+        }
+
+        return $results;
+    }
+
+    /** Tham số gọi API, hoặc null khi không được gọi (SubID không hợp lệ / đang tạm ngưng). */
+    private function query(string $productUrl, string $subId, ?string $affId): ?array
+    {
         // API bỏ ký tự ngoài [A-Za-z0-9] khỏi SubID (a_b -> ab) làm lệch đối soát đơn theo username:
         // gặp SubID như vậy thì không dùng API.
         if ($subId !== '' && ! preg_match('/^[A-Za-z0-9]+$/', $subId)) {
@@ -71,18 +153,20 @@ class ShopeeLinkClient
             $query['sub1'] = $subId;
         }
 
-        try {
-            $response = Http::withHeaders(['X-API-Key' => (string) config('services.addlivetag.api_key')])
-                ->acceptJson()
-                ->connectTimeout((int) config('services.addlivetag.shopee_link_connect_timeout', 3))
-                ->timeout((int) config('services.addlivetag.shopee_link_timeout', 6))
-                ->get((string) config('services.addlivetag.shopee_link_url'), $query);
-        } catch (\Throwable $e) {
-            $this->trip('exception', $e::class, null);
+        return $query;
+    }
 
-            return null;
-        }
+    private function prepare(PendingRequest $request): PendingRequest
+    {
+        return $request->withHeaders(['X-API-Key' => (string) config('services.addlivetag.api_key')])
+            ->acceptJson()
+            ->connectTimeout((int) config('services.addlivetag.shopee_link_connect_timeout', 3))
+            ->timeout((int) config('services.addlivetag.shopee_link_timeout', 6));
+    }
 
+    /** @return array{short_link: string, aff_id: string}|null */
+    private function parse(Response $response, ?string $affId): ?array
+    {
         if (! $response->successful() || $response->json('ok') !== true) {
             $this->trip('http_'.$response->status(), (string) $response->json('error'), $affId, $response->status(), (int) $response->header('Retry-After'));
 

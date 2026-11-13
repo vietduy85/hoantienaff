@@ -42,6 +42,9 @@ class CreditCardOverviewPageService
     /** Hiện mục "cần chú ý" khi kỳ chi tiêu còn ≤ số ngày này mà chưa đạt mục tiêu. */
     public const SPEND_ATTENTION_DAYS = 7;
 
+    /** Tab "Cần thanh toán": sao kê chưa trả đã quá hạn hoặc tới hạn trong vòng chừng này ngày. */
+    public const PAYMENT_TAB_DAYS = 5;
+
     /**
      * Màu nhận diện thẻ (ô màu cạnh tên thẻ). Chọn theo NGÂN HÀNG để các thẻ cùng
      * ngân hàng cùng màu như bản thiết kế. Chỉ là màu trang trí, không phải màu
@@ -167,9 +170,9 @@ class CreditCardOverviewPageService
             ],
             'tab_counts' => [
                 'all' => $rows->count(),
-                'active' => $rows->where('status', 'active')->count(),
-                'due' => $rows->where('due_soon', true)->count(),
-                'expired' => $rows->where('short', true)->count(),
+                'need' => $rows->where('tabs.need', true)->count(),
+                'achieved' => $rows->where('tabs.achieved', true)->count(),
+                'pay' => $rows->where('tabs.pay', true)->count(),
             ],
             'cards' => $rows->all(),
         ];
@@ -209,6 +212,24 @@ class CreditCardOverviewPageService
         $special = $this->specialPayload($metrics['spend_qualification'] ?? null);
         $policyRows = $this->policyRows($spent, $hasMinimum ? Decimal::money($metrics['minimum_spend'] ?? '0') : null, $special);
 
+        // ---- Bộ lọc của thanh tab (chỉ để HIỂN THỊ, không đổi số tiền nào) ----
+        // Cần chi thêm: còn hạn chi tiêu, chưa chạm trần cashback, và còn điều kiện của thẻ
+        // (tối thiểu / đặc biệt) hoặc mục tiêu cá nhân chưa đạt. Thẻ chưa đạt điều kiện
+        // (chưa đạt thì hoàn 0đ) xếp trước, rồi tới thẻ gần hết hạn chi tiêu.
+        $policyUnmet = collect($policyRows)->contains(fn (array $row): bool => ! $row['met']);
+        $capReached = $tierMax !== null && ! Decimal::isPositive(Decimal::subtract($tierMax, $expected));
+        $needMore = ! $isOverdue && ! $capReached && ($policyUnmet || $amountState === 'need');
+        // Đã đạt: chạm trần cashback (chi thêm không được hoàn), hoặc mọi điều kiện + mục tiêu
+        // đều đã đạt. Thẻ không có điều kiện lẫn mục tiêu thì không có gì để "đạt".
+        $achieved = $capReached
+            || (! $policyUnmet && $amountState !== 'need' && $amountState !== 'short'
+                && ($hasGoal || $policyRows !== []));
+        // Cần thanh toán: sao kê kỳ trước chưa trả, quá hạn hoặc tới hạn trong PAYMENT_TAB_DAYS
+        // ngày. Xếp theo số ngày tới hạn tăng dần ⇒ quá hạn (âm) đứng trước, rồi hạn gần nhất.
+        $daysToDue = $payment['days_to_due'] ?? null;
+        $needsPayment = $payment !== null && ! ($payment['is_paid'] ?? false)
+            && $daysToDue !== null && (int) $daysToDue <= self::PAYMENT_TAB_DAYS;
+
         return [
             'id' => (int) $card->id,
             'name' => $name,
@@ -224,6 +245,16 @@ class CreditCardOverviewPageService
             'due_soon' => $dueSoon,
             'short' => $isOverdue && $amountState === 'short',
             'needs_attention' => $dueSoon || $spendAttention,
+            'tabs' => [
+                'need' => $needMore,
+                'achieved' => $achieved,
+                'pay' => $needsPayment,
+            ],
+            // Thứ tự trong tab (nhỏ đứng trước). Tab khác giữ thứ tự sắp xếp của người dùng.
+            'tab_rank' => [
+                'need' => ($policyUnmet ? 0 : 1000) + (int) ($time['days_left'] ?? 999),
+                'pay' => $needsPayment ? (int) $daysToDue : null,
+            ],
 
             'time' => $time,
             // Dòng tiến độ dưới thanh, dựng SẴN ở server (tiền theo đơn vị của user)

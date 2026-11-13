@@ -35,7 +35,7 @@ class GeminiTransactionExtractor
     private const WEEKDAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 
     /** Trần số dòng nhận về từ một lượt (ảnh sao kê dài vẫn gọn, chặn output bất thường). */
-    private const MAX_ROWS = 40;
+    private const MAX_ROWS = 60;
 
     public function isConfigured(): bool
     {
@@ -43,6 +43,7 @@ class GeminiTransactionExtractor
     }
 
     /**
+     * @param  list<array{bytes: string, mime: string}>  $media  một bản ghi âm, hoặc một/nhiều ảnh
      * @param  array<int, string>  $cards          [user_card_id => nhãn duy nhất trong danh sách]
      * @param  array<int, string>  $categories     [category_id => tên]
      * @param  list<array{key: string, category_id: int}>  $keywordRules  từ khóa → danh mục của người dùng
@@ -53,8 +54,7 @@ class GeminiTransactionExtractor
      */
     public function extract(
         string $kind,
-        string $bytes,
-        string $mime,
+        array $media,
         array $cards,
         array $categories,
         CarbonImmutable $today,
@@ -65,8 +65,8 @@ class GeminiTransactionExtractor
         }
 
         $response = $this->call([
-            ['text' => $this->buildPrompt($kind, $today, array_values($cards), array_values($categories))],
-            ['inline_data' => ['mime_type' => $mime, 'data' => base64_encode($bytes)]],
+            ['text' => $this->buildPrompt($kind, $today, array_values($cards), array_values($categories), count($media))],
+            ...$this->mediaParts($media),
         ]);
 
         $text = collect($response['candidates'][0]['content']['parts'] ?? [])
@@ -86,6 +86,7 @@ class GeminiTransactionExtractor
      * Sổ thu chi: trích xuất khoản THU và CHI (không có thẻ). Hai danh sách danh mục đóng
      * (chi / thu) của Sổ thu chi; mỗi dòng có thêm cột "loại" (thu | chi).
      *
+     * @param  list<array{bytes: string, mime: string}>  $media  một bản ghi âm, hoặc một/nhiều ảnh
      * @param  array<int, string>  $expenseCategories  [id => tên]
      * @param  array<int, string>  $incomeCategories   [id => tên]
      * @return array{rows: list<array{date: string, amount: int, type: ?string, category_id: ?int, merchant: string}>, warnings: list<string>, usage: array<string, mixed>}
@@ -94,8 +95,7 @@ class GeminiTransactionExtractor
      */
     public function extractCash(
         string $kind,
-        string $bytes,
-        string $mime,
+        array $media,
         array $expenseCategories,
         array $incomeCategories,
         CarbonImmutable $today,
@@ -105,8 +105,8 @@ class GeminiTransactionExtractor
         }
 
         $response = $this->call([
-            ['text' => $this->buildCashPrompt($kind, $today, array_values($expenseCategories), array_values($incomeCategories))],
-            ['inline_data' => ['mime_type' => $mime, 'data' => base64_encode($bytes)]],
+            ['text' => $this->buildCashPrompt($kind, $today, array_values($expenseCategories), array_values($incomeCategories), count($media))],
+            ...$this->mediaParts($media),
         ]);
 
         $text = collect($response['candidates'][0]['content']['parts'] ?? [])
@@ -120,16 +120,17 @@ class GeminiTransactionExtractor
         return $this->parseCash($text, $today, $expenseCategories, $incomeCategories) + ['usage' => $usage];
     }
 
-    public function buildCashPrompt(string $kind, CarbonImmutable $today, array $expenseNames, array $incomeNames): string
+    public function buildCashPrompt(string $kind, CarbonImmutable $today, array $expenseNames, array $incomeNames, int $imageCount = 1): string
     {
         $image = $kind !== self::KIND_AUDIO;
 
         $task = $image
             ? 'Đọc ảnh (sao kê, thông báo ngân hàng hoặc hóa đơn), trích xuất MỌI khoản thu và chi nhìn thấy. '
                 .'Chỉ ghi dữ liệu nhìn thấy, không suy đoán.'
-            : 'Nghe ghi âm tiếng Việt, trích xuất các khoản thu và chi (tiền mặt, chuyển khoản).';
+            : 'Nghe ghi âm tiếng Việt, trích xuất MỌI khoản thu và chi được nói (tiền mặt, chuyển khoản); '
+                .'một bản ghi có thể nói nhiều khoản, mỗi khoản một dòng.';
 
-        return $task.' Hôm nay là '.$today->toDateString().' ('.self::WEEKDAYS[$today->dayOfWeek].'). '
+        return $task.$this->multiImageHint($image, $imageCount).' Hôm nay là '.$today->toDateString().' ('.self::WEEKDAYS[$today->dayOfWeek].'). '
             .'Quy đổi ngày tương đối (hôm qua, sáng nay, mùng 3...) ra ngày cụ thể. '
             .'Nếu KHÔNG nói/không thấy ngày thì để ngày rỗng. '
             ."Loại chỉ là 'chi' (mua, trả, chuyển đi) hoặc 'thu' (lương, thưởng, tiền nhận về). "
@@ -220,20 +221,28 @@ class GeminiTransactionExtractor
      * Ảnh có thêm cột thứ 5 "cửa hàng" (tên/nội dung giao dịch ghi trên ảnh) để SERVER
      * đối chiếu từ khóa → danh mục. Giọng nói giữ đúng 4 cột đã test, không thêm token.
      */
-    public function buildPrompt(string $kind, CarbonImmutable $today, array $cardLabels, array $categoryNames): string
+    public function buildPrompt(string $kind, CarbonImmutable $today, array $cardLabels, array $categoryNames, int $imageCount = 1): string
     {
         $image = $kind !== self::KIND_AUDIO;
 
         $task = $image
             ? 'Đọc ảnh (sao kê, thông báo ngân hàng hoặc hóa đơn), trích xuất MỌI khoản chi tiêu nhìn thấy. '
                 .'Bỏ qua khoản thanh toán dư nợ, hoàn tiền, tiền vào. Chỉ ghi dữ liệu nhìn thấy, không suy đoán.'
-            : 'Nghe ghi âm tiếng Việt, trích xuất các giao dịch chi tiêu bằng thẻ tín dụng.';
+            : 'Nghe ghi âm tiếng Việt, trích xuất MỌI giao dịch chi tiêu bằng thẻ tín dụng được nói. '
+                .'Một bản ghi có thể nói nhiều giao dịch ở NHIỀU THẺ khác nhau: mỗi giao dịch một dòng với đúng thẻ của nó; '
+                .'tên thẻ có thể nói TRƯỚC hoặc SAU số tiền — thẻ nói cùng một câu/vế với số tiền là thẻ của giao dịch đó '
+                .'(vd. "300 nghìn ăn uống thẻ VP Cake" hay "thẻ VP Cake 300 nghìn ăn uống" đều là VP Cake). '
+                .'Chỉ khi tên thẻ (hoặc ngày) được nói riêng như một tiêu đề cho nhóm (vd. "thẻ Shinhan: ..., ...") '
+                .'thì mới áp cho các giao dịch nói sau trong nhóm đó, tới khi nói thẻ (ngày) khác.';
 
-        return $task.' Hôm nay là '.$today->toDateString().' ('.self::WEEKDAYS[$today->dayOfWeek].'). '
+        return $task.$this->multiImageHint($image, $imageCount).' Hôm nay là '.$today->toDateString().' ('.self::WEEKDAYS[$today->dayOfWeek].'). '
             .'Quy đổi ngày tương đối (hôm qua, sáng nay, mùng 3...) ra ngày cụ thể. '
             .'Nếu KHÔNG nói/không thấy ngày thì để ngày rỗng. '
             .'Thẻ chọn đúng 1 trong: '.implode(' | ', [...$cardLabels, self::UNKNOWN])
-            ." (không chắc thì '".self::UNKNOWN."'). "
+            ." (ghi NGUYÊN tên thẻ trong danh sách; không chắc thì '".self::UNKNOWN."'). "
+            .($image ? '' : 'Người nói hay gọi thẻ bằng tên ngân hàng/tên ngắn và ĐÁNH VẦN chữ viết tắt kiểu tiếng Việt '
+                .'(vd. "mờ bê" = MB, "vê pê" = VP, "ét xê bê" = SCB, "ti pi bank" = TPBank, "vê i bê" = VIB): '
+                .'chọn thẻ có tên chứa tên đó; nếu khớp nhiều thẻ mà không phân biệt được thì ghi đúng tên ngắn đã nghe. ')
             .'Danh mục chọn đúng 1 trong: '.implode(' | ', [...$categoryNames, self::UNKNOWN])
             ." (không chắc thì '".self::UNKNOWN."'). "
             .'Số tiền là số nguyên VNĐ dương (không dấu chấm, không đơn vị). '
@@ -304,7 +313,7 @@ class GeminiTransactionExtractor
             $rows[] = [
                 'date' => $date,
                 'amount' => $amount,
-                'card_id' => $cardIds[$this->key($rawCard)] ?? null,
+                'card_id' => $cardIds[$this->key($rawCard)] ?? $this->looseCardMatch($rawCard, $cards),
                 'category_id' => $this->applyKeywordRules($merchant, $keywordRules)
                     ?? ($categoryIds[$this->key($rawCategory)] ?? null),
             ];
@@ -338,10 +347,168 @@ class GeminiTransactionExtractor
         return null;
     }
 
+    /**
+     * Tên chữ cái đọc kiểu Việt (đã bỏ dấu) → chữ cái. Chỉ dùng khi MỌI từ của tên thẻ AI
+     * trả về đều là tên chữ cái ("mo be" → "mb"), nên không đụng tới tên thường.
+     */
+    private const SPELLED_LETTERS = [
+        'a' => 'a', 'be' => 'b', 'bo' => 'b', 'xe' => 'c', 'de' => 'd', 'do' => 'd', 'e' => 'e',
+        'ep' => 'f', 'gie' => 'g', 'go' => 'g', 'hat' => 'h', 'ho' => 'h', 'i' => 'i', 'ca' => 'k',
+        'lo' => 'l', 'mo' => 'm', 'em' => 'm', 'no' => 'n', 'en' => 'n', 'o' => 'o', 'pe' => 'p', 'po' => 'p',
+        'qui' => 'q', 'ro' => 'r', 'et' => 's', 'so' => 's', 'te' => 't', 'to' => 't', 'u' => 'u',
+        've' => 'v', 'vo' => 'v', 'ich' => 'x', 'xo' => 'x', 'y' => 'y',
+    ];
+
+    /**
+     * Thẻ AI trả về KHÔNG đúng nguyên nhãn (vd. "MB", "mờ bê", "VP Cake"): nhận khi khớp
+     * DUY NHẤT một thẻ. Khớp = mọi từ của tên đều là một từ trong nhãn thẻ, hoặc tên viết
+     * liền ("vpcake") là một từ của nhãn. Khớp 0 hoặc nhiều thẻ ⇒ null (người dùng chọn
+     * lại) — thà để trống còn hơn ghi nhầm thẻ.
+     *
+     * @param  array<int, string>  $cards
+     */
+    private function looseCardMatch(string $raw, array $cards): ?int
+    {
+        $words = array_values(array_filter(explode(' ', self::normalizeForMatch($raw)), 'strlen'));
+
+        if ($words === [] || $this->key($raw) === Str::lower(self::UNKNOWN)) {
+            return null;
+        }
+
+        $variants = [$words];
+        $collapsed = $this->collapseSpelledLetters($words);
+
+        if ($collapsed !== $words) {
+            $variants[] = $collapsed;
+        }
+
+        foreach ($variants as $tokens) {
+            $found = [];
+
+            foreach ($cards as $id => $label) {
+                if ($this->tokensFormLabelWords($tokens, explode(' ', self::normalizeForMatch($label)))) {
+                    $found[] = (int) $id;
+                }
+            }
+
+            if (count($found) === 1) {
+                return $found[0];
+            }
+
+            if (count($found) > 1) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Gộp mỗi cụm ≥ 2 tên chữ cái liền nhau thành chữ viết tắt: "ve i be viet duy" → "vib viet duy".
+     * Một tên chữ cái đứng lẻ giữ nguyên (dễ là từ thường).
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private function collapseSpelledLetters(array $words): array
+    {
+        $out = [];
+        $run = [];
+
+        $flush = function () use (&$out, &$run): void {
+            if (count($run) >= 2) {
+                $out[] = implode('', array_map(fn (string $w): string => self::SPELLED_LETTERS[$w], $run));
+            } else {
+                array_push($out, ...$run);
+            }
+            $run = [];
+        };
+
+        foreach ($words as $word) {
+            if (isset(self::SPELLED_LETTERS[$word])) {
+                $run[] = $word;
+
+                continue;
+            }
+
+            $flush();
+            $out[] = $word;
+        }
+
+        $flush();
+
+        return $out;
+    }
+
+    /**
+     * Ghép các từ LIỀN NHAU của tên nghe được thành các từ của nhãn thẻ: "vp cake kim phuong"
+     * → vpcake · kim · phuong. Mọi từ phải dùng hết; một phần dư không thành từ nào ⇒ không khớp.
+     *
+     * @param  list<string>  $tokens
+     * @param  list<string>  $labelWords
+     */
+    private function tokensFormLabelWords(array $tokens, array $labelWords): bool
+    {
+        $buffer = '';
+
+        foreach ($tokens as $token) {
+            $buffer .= $token;
+
+            if (in_array($buffer, $labelWords, true)) {
+                $buffer = '';
+
+                continue;
+            }
+
+            $isPrefix = false;
+
+            foreach ($labelWords as $word) {
+                if (str_starts_with($word, $buffer)) {
+                    $isPrefix = true;
+                    break;
+                }
+            }
+
+            if (! $isPrefix) {
+                return false;
+            }
+        }
+
+        return $buffer === '';
+    }
+
     /** Chữ thường, bỏ dấu, mọi ký tự không phải chữ/số thành một khoảng trắng. */
     public static function normalizeForMatch(string $value): string
     {
         return trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii($value))));
+    }
+
+    /**
+     * Mỗi tệp một phần `inline_data`, theo đúng thứ tự gửi lên.
+     *
+     * @param  list<array{bytes: string, mime: string}>  $media
+     * @return list<array<string, mixed>>
+     */
+    private function mediaParts(array $media): array
+    {
+        return array_map(fn (array $m): array => [
+            'inline_data' => ['mime_type' => $m['mime'], 'data' => base64_encode($m['bytes'])],
+        ], array_values($media));
+    }
+
+    /**
+     * Nhiều ảnh trong một lượt: thường là các ảnh chụp cuộn của cùng một sao kê/lịch sử
+     * nên có phần chồng lấn — dặn AI ghi mỗi giao dịch MỘT lần. Giao dịch giống hệt nhau
+     * thật sự (ví dụ hai lần mua cùng số tiền) vẫn còn bước cảnh báo trùng khi lưu.
+     */
+    private function multiImageHint(bool $image, int $imageCount): string
+    {
+        if (! $image || $imageCount < 2) {
+            return '';
+        }
+
+        return ' Có '.$imageCount.' ảnh, đọc hết các ảnh. Các ảnh có thể chụp chồng lên nhau '
+            .'(cùng một danh sách cuộn xuống): giao dịch xuất hiện ở nhiều ảnh (cùng ngày, số tiền, nội dung) chỉ ghi MỘT lần.';
     }
 
     /**

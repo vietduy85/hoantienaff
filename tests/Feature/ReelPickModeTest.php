@@ -118,6 +118,26 @@ class ReelPickModeTest extends TestCase
         $this->assertSame([$general->id], $this->enqueue(1, 'Áo thun'), 'không khớp thì dùng Reels chung');
     }
 
+    public function test_keywords_match_without_case_or_accents_and_admin_can_edit_them(): void
+    {
+        $general = $this->reel();
+        $special = $this->reel();
+        Role::findOrCreate('Admin', 'web');
+        $admin = User::factory()->create();
+        $admin->assignRole('Admin');
+
+        $this->actingAs($admin)->put(route('admin.social-reels.keywords', $special), ['keywords' => ' Nồi chiên ,  air  fryer, nồi CHIÊN ,, '])
+            ->assertSessionHas('success');
+        $this->assertSame('Nồi chiên, air fryer', $special->fresh()->keywords, 'bỏ trùng, khoảng trắng thừa');
+
+        $this->assertSame([$special->id], $this->enqueue(1, 'NOI CHIEN khong dau 5L'), 'tên không dấu vẫn khớp từ khoá có dấu');
+        $this->assertSame([$special->id], $this->enqueue(1, 'Nồi Chiên Air Fryer'));
+        $this->assertSame([$general->id], $this->enqueue(1, 'Áo thun'));
+
+        $this->actingAs($admin)->put(route('admin.social-reels.keywords', $special), ['keywords' => ''])->assertSessionHas('success');
+        $this->assertNull($special->fresh()->keywords);
+    }
+
     public function test_preview_and_duplicates_do_not_use_up_the_limit(): void
     {
         [$a, $b] = [$this->reel(), $this->reel()];

@@ -39,7 +39,7 @@ class CodeDetectRules
                         'status' => 'active',
                     ],
                     [
-                        'pattern' => 's.shopee.vn, vn.shp.ee, s.shp.ee, shope.ee',
+                        'pattern' => 's.shopee.vn, vn.shp.ee, s.shp.ee, shp.ee, shope.ee',
                         'match' => 'hostname',
                         'scope' => 'UrlResolverService::isShortLink() — resolve link rút gọn',
                         'source' => 'code',

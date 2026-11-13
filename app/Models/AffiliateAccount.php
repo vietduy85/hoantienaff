@@ -131,6 +131,26 @@ class AffiliateAccount extends Model
         ];
     }
 
+    /**
+     * Affiliate ID theo tên tài khoản Shopee (trường `affiliate` trong API AddLiveTag), không phân biệt hoa thường.
+     * Chưa migrate cột thì trả rỗng để đồng bộ chạy như cũ.
+     *
+     * @return array<string, int>
+     */
+    public static function idsByShopeeUsername(): array
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('affiliate_accounts', 'shopee_username')) {
+            return [];
+        }
+
+        return self::query()
+            ->whereNotNull('shopee_username')
+            ->where('shopee_username', '!=', '')
+            ->get(['id', 'shopee_username'])
+            ->mapWithKeys(fn (self $a) => [mb_strtolower(trim((string) $a->shopee_username)) => $a->id])
+            ->all();
+    }
+
     public function hasSyncApiKey(): bool
     {
         return trim((string) $this->sync_api_key) !== '';

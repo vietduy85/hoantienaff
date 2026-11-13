@@ -78,11 +78,24 @@
 
     <div x-data="creditCardOverview(@js($overviewState))" style="display:contents"
          @cc-open-transaction.window="if (cards.length > 0) openForm(); else window.location.href = @js(route('credit-cards.manage'))"
-         x-init="(() => { const u = new URL(window.location.href); if (! u.searchParams.has('nhap')) return; u.searchParams.delete('nhap'); history.replaceState(null, '', u.pathname + u.search); if (cards.length > 0) $nextTick(() => openForm()); })()">
+         x-init="openFormFromUrl()">
 
         <x-credit-card.overview.page-head :updated="$overviewData['updated_label']" />
         <x-credit-card.overview.kpis :summary="$overviewData['summary']" />
         <x-credit-card.overview.hero :summary="$overviewData['summary']" />
+
+        {{-- "Nhập giao dịch" (mobile < 900px; PC dùng nút ở sidebar): CỐ ĐỊNH ở đầu trang, không
+             nổi theo khi cuộn — dưới từng thẻ đã có nút nhập riêng. Chỉ hiện khi có thẻ nhận
+             giao dịch — không có nút chết. `h-14` chỉ là mốc ≥ 44px cho ngón tay; chiều cao
+             thật do `.add-top`. --}}
+        @if ($transactionCards->isNotEmpty())
+            <button type="button"
+                    data-testid="add-transaction-button"
+                    @click="openForm()"
+                    class="btn btn-primary add-top h-14">
+                <x-credit-card.icon name="plus" :size="18" />Nhập giao dịch
+            </button>
+        @endif
 
         {{-- Thông báo LƯU THÀNH CÔNG nằm NGOÀI màn hình nổi: `submit()` đóng overlay
              rồi mới gán `notice`; để trong form thì thông báo bị giấu theo form. --}}
@@ -133,19 +146,6 @@
                 </div>
             @endif
         </section>
-
-        {{-- Nút nổi "Nhập giao dịch" (mobile < 900px; PC dùng nút ở sidebar). Chỉ hiện khi
-             có thẻ nhận giao dịch — không có nút chết. `h-14` chỉ là mốc ≥ 44px cho
-             ngón tay; chiều cao thật do `.fab` (52px). --}}
-        @if ($transactionCards->isNotEmpty())
-            <button type="button"
-                    data-testid="add-transaction-button"
-                    x-show="! formOpen"
-                    @click="openForm()"
-                    class="btn btn-primary fab h-14">
-                <x-credit-card.icon name="plus" :size="18" />Nhập giao dịch
-            </button>
-        @endif
 
         <x-credit-card.overview.transaction-form :card-options="$cardOptions" :category-options="$categoryOptions" />
     </div>

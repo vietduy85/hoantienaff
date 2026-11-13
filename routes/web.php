@@ -535,6 +535,9 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     Route::put('/shopee-fashion-alert-config', [ShopeeFashionAlertConfigController::class, 'update'])
         ->middleware('role:Admin')
         ->name('shopee-fashion-alert-config.update');
+    Route::post('/shopee-fashion-alert-config/display-url', [ShopeeFashionAlertConfigController::class, 'generateDisplayUrl'])
+        ->middleware(['role:Admin', 'throttle:20,1'])
+        ->name('shopee-fashion-alert-config.display-url');
 
     Route::post('/affiliate-config/rules', [AffiliateDetectRuleController::class, 'store'])
         ->middleware('role:Admin')
@@ -659,7 +662,16 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         Route::post('/social-reels/{reel}/test-comment', [App\Http\Controllers\Admin\SocialReelController::class, 'testComment'])
             ->middleware(['role:Admin', 'throttle:5,1'])
             ->name('social-reels.test-comment');
-        Route::post('/social-reels/bulk', [App\Http\Controllers\Admin\SocialReelController::class, 'bulkStore'])
+        Route::put('/social-reels/template', [App\Http\Controllers\Admin\SocialReelController::class, 'updateTemplate'])
+            ->middleware('role:Admin')
+            ->name('social-reels.template');
+        Route::put('/social-reels/{reel}/keywords',[App\Http\Controllers\Admin\SocialReelController::class, 'updateKeywords'])
+            ->middleware('role:Admin')
+            ->name('social-reels.keywords');
+        Route::post('/social-reels/api-test',[App\Http\Controllers\Admin\SocialReelController::class, 'apiTest'])
+            ->middleware(['role:Admin', 'throttle:5,1'])
+            ->name('social-reels.api-test');
+        Route::post('/social-reels/bulk',[App\Http\Controllers\Admin\SocialReelController::class, 'bulkStore'])
             ->middleware('throttle:10,1')
             ->name('social-reels.bulk');
         Route::post('/social-reels/{reel}/verify', [App\Http\Controllers\Admin\SocialReelController::class, 'verify'])

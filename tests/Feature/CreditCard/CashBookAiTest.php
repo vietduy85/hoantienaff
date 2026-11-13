@@ -34,7 +34,7 @@ class CashBookAiTest extends TestCase
 
         config(['services.gemini.api_key' => 'test-key', 'services.gemini.daily_limit' => 30]);
 
-        $this->user = User::factory()->create();
+        $this->user = User::factory()->create(['wallet_balance' => 10000]);
         app(CreditCardUserSettingService::class)->updateCashBookEnabled($this->user->id, true);
         $this->food = (int) CashCategory::query()->where('slug', 'an-uong')->value('id');
         $this->salary = (int) CashCategory::query()->where('slug', 'luong')->value('id');
@@ -63,6 +63,20 @@ class CashBookAiTest extends TestCase
     private function extractor(): GeminiTransactionExtractor
     {
         return app(GeminiTransactionExtractor::class);
+    }
+
+    #[Test]
+    public function several_images_are_read_together_in_one_call(): void
+    {
+        $this->fakeGemini("2026-11-05|50000|chi|Ăn uống|Quán A\n2026-11-01|15000000|thu|Lương|Công ty");
+
+        $this->actingAs($this->user)->postJson(route('credit-cards.api.cash-book.ai-extract'), [
+            'files' => [UploadedFile::fake()->image('1.jpg'), UploadedFile::fake()->image('2.jpg')],
+        ])->assertOk()->assertJsonCount(2, 'data');
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r): bool => count($r['contents'][0]['parts']) === 3
+            && str_contains($r['contents'][0]['parts'][0]['text'], 'Có 2 ảnh'));
     }
 
     #[Test]

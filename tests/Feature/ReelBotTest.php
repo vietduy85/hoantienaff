@@ -155,8 +155,11 @@ class ReelBotTest extends TestCase
         $admin = $this->admin();
         $put = fn (array $data) => $this->actingAs($admin)->put(route('admin.social-reels.bot'), $data + ['mode' => 'auto', 'interval' => 20, 'daily_cap' => 30]);
 
-        $put(['poll' => 4])->assertSessionHasErrors('poll');
+        $put(['poll' => 1])->assertSessionHasErrors('poll');
         $put(['poll' => 61])->assertSessionHasErrors('poll');
+        $put(['poll' => 2])->assertRedirect(route('admin.social-reels.queue'));
+        $this->assertSame(2, $bot->pollSeconds());
+        $this->assertSame(90, $bot->offlineAfter()); // nhịp 2 giây vẫn giữ ngưỡng mất kết nối tối thiểu
         $put(['poll' => 8])->assertRedirect(route('admin.social-reels.queue'));
 
         $this->assertSame(8, $bot->pollSeconds());
@@ -303,6 +306,26 @@ class ReelBotTest extends TestCase
         $this->bot('command', ['id' => $command['id'], 'status' => 'done'], 'sai-ma')->assertUnauthorized();
     }
 
+    public function test_restart_message_turns_into_finished_once_the_new_bot_connects(): void
+    {
+        $this->actingAs($this->admin())->post(route('admin.social-reels.bot-command'), ['type' => 'restart']);
+        $command = $this->bot('next')->json('command');
+
+        // Bot cũ báo rồi thoát: vẫn là "đang khởi động lại".
+        $this->bot('command', ['id' => $command['id'], 'status' => 'done', 'message' => 'Bot đang khởi động lại…'])->assertOk();
+        $this->assertSame('Bot đang khởi động lại…', app(ReelBotService::class)->command()['message']);
+
+        // Bot mới kết nối (ping khi khởi động) ⇒ báo đã chạy lại xong.
+        $this->bot('ping')->assertOk();
+        $message = app(ReelBotService::class)->command()['message'];
+        $this->assertStringStartsWith('Đã chạy lại xong lúc ', $message);
+
+        // Các lần hỏi việc sau không ghi đè thời điểm.
+        $this->travel(1)->minutes();
+        $this->bot('next')->assertOk();
+        $this->assertSame($message, app(ReelBotService::class)->command()['message']);
+    }
+
     public function test_test_comment_command_only_targets_vault_reels_and_reaches_bot_with_payload(): void
     {
         $admin = $this->admin();
@@ -406,12 +429,47 @@ class ReelBotTest extends TestCase
         $this->assertSame([], app(ReelBotService::class)->todayLog());
     }
 
+    public function test_bot_step_timings_are_logged_and_shown_on_queue_page(): void
+    {
+        $this->queue(1);
+        $this->auto(0);
+        $job = $this->bot('next')->json();
+        $this->bot('report', ['ids' => $job['ids'], 'result' => 'posted', 'timings' => [
+            'browser' => 2500, 'open' => 3100, 'composer' => 450, 'type' => 1200, 'confirm' => 2300, 'reused' => false, 'bogus' => 9,
+        ]])->assertOk();
+
+        $timings = app(ReelBotService::class)->todayLog()[0]['timings'];
+        $this->assertSame(['browser' => 2500, 'open' => 3100, 'composer' => 450, 'type' => 1200, 'confirm' => 2300, 'reused' => false], $timings);
+
+        $this->actingAs($this->admin())->get(route('admin.social-reels.queue'))->assertOk()
+            ->assertSee('data-testid="bot-log-timings"', false)
+            ->assertSee('mở trình duyệt 2,5s')
+            ->assertSee('mở Reels 3,1s (tải trang mới)')
+            ->assertSee('Facebook xác nhận 2,3s');
+    }
+
+    public function test_bot_gets_facebook_reels_to_pre_open_only_in_auto_mode(): void
+    {
+        SocialReel::create(['platform' => SocialReel::INSTAGRAM, 'media_id' => '9002', 'permalink' => 'https://www.instagram.com/reel/9002', 'is_active' => true, 'verified_at' => now()]);
+        SocialReel::create(['platform' => SocialReel::FACEBOOK, 'media_id' => '9003', 'permalink' => 'https://www.facebook.com/reel/9003', 'is_active' => false, 'verified_at' => now()]);
+
+        $this->bot('ping')->assertJsonPath('config.reel_urls', []);
+
+        $this->auto();
+        $this->bot('ping')->assertJsonPath('config.reel_urls', [$this->reel->permalink]);
+        $this->bot('next')->assertJsonPath('config.reel_urls', [$this->reel->permalink]);
+    }
+
     public function test_admin_switches_mode_operator_cannot_and_alert_hidden_in_auto(): void
     {
         $admin = $this->admin();
 
-        $this->actingAs($admin)->put(route('admin.social-reels.bot'), ['mode' => 'auto', 'interval' => 5, 'daily_cap' => 40])
+        $this->actingAs($admin)->put(route('admin.social-reels.bot'), ['mode' => 'auto', 'interval' => -1, 'daily_cap' => 40])
             ->assertSessionHasErrors('interval');
+        // Không còn mức tối thiểu: 0 giây = đăng liền nhau.
+        $this->actingAs($admin)->put(route('admin.social-reels.bot'), ['mode' => 'auto', 'interval' => 0, 'daily_cap' => 40])
+            ->assertRedirect(route('admin.social-reels.queue'));
+        $this->assertSame(0, app(ReelBotService::class)->interval());
 
         $this->actingAs($admin)->put(route('admin.social-reels.bot'), ['mode' => 'auto', 'interval' => 20, 'daily_cap' => 40])
             ->assertRedirect(route('admin.social-reels.queue'));

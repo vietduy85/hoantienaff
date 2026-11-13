@@ -52,7 +52,8 @@
             <div class="flex flex-wrap items-center gap-2">
                 <span class="font-semibold text-gray-800">🤖 Chế độ đăng:</span>
                 <span x-show="bot.mode === 'auto'" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">Bot tự đăng</span>
-                <span x-show="bot.mode !== 'auto'" class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold">Đăng tay</span>
+                <span x-show="bot.mode === 'api'" x-cloak class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 font-semibold">API Facebook</span>
+                <span x-show="bot.mode === 'manual'" class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold">Đăng tay</span>
                 <span class="px-2 py-0.5 rounded-full text-xs"
                       x-bind:class="bot.online ? 'bg-emerald-50 text-emerald-700' : (bot.mode === 'auto' ? 'bg-red-50 text-red-700' : 'bg-gray-50 text-gray-500')"
                       x-text="(bot.online ? '● Bot đang kết nối' : '○ Bot mất kết nối') + ' (' + ago(bot.last_seen_ago) + ')'"
@@ -61,6 +62,11 @@
             <p x-show="bot.mode === 'auto' && !bot.online" x-cloak class="text-red-700 bg-red-50 rounded-lg p-2">
                 ⚠️ Đang chọn <b>Bot tự đăng</b> nhưng máy chạy bot không kết nối: link sẽ nằm chờ, không ai đăng.
                 Hãy mở cửa sổ bot (<code>npm start</code> trong tools\reel-bot) hoặc chuyển về <b>Đăng tay</b>.
+            </p>
+            <p x-show="bot.mode === 'api'" x-cloak class="text-sky-800 bg-sky-50 rounded-lg p-2" data-testid="api-mode-note">
+                🔗 <b>API Facebook</b>: máy chủ tự đăng hàng chờ bằng token Page trong Kho Reels (không cần bot, không cần mở trình duyệt),
+                theo đúng nhịp "cách nhau" và "tối đa / ngày" bên dưới. Comment đứng tên Page <b>{{ $apiPage ?: '(chưa kết nối)' }}</b>;
+                chỉ đăng được lên Reels <b>của chính Page đó</b>. Token / quyền lỗi thì tự chuyển về đăng tay.
             </p>
             <p class="text-gray-600">
                 Hôm nay bot đã đăng <b x-text="bot.posts_today"></b>/<span x-text="bot.daily_cap"></span> comment,
@@ -76,7 +82,7 @@
             <details class="text-xs text-gray-500">
                 <summary class="cursor-pointer">Các trạng thái nghĩa là gì?</summary>
                 <ul class="mt-1 space-y-0.5 list-disc list-inside">
-                    <li><b>Chế độ đăng</b> là lựa chọn của admin: Đăng tay hay cho bot tự đăng.</li>
+                    <li><b>Chế độ đăng</b> là lựa chọn của admin: Đăng tay, Bot tự đăng (trình duyệt trên máy admin) hoặc API Facebook (máy chủ đăng qua Graph API, không cần bot).</li>
                     <li><b>Kết nối</b> cho biết máy chạy bot (cửa sổ <code>npm start</code>) có đang hỏi việc máy chủ không. Bot hỏi theo nhịp quét đã đặt; quá {{ $bot->offlineAfter() }} giây không thấy thì báo mất kết nối.</li>
                     <li>Muốn bot đăng thì cần <b>cả hai</b>: chọn Bot tự đăng <b>và</b> bot đang kết nối.</li>
                 </ul>
@@ -89,8 +95,9 @@
                     <label class="space-y-1">
                         <span class="block text-xs text-gray-500">Chế độ</span>
                         <select name="mode" class="rounded-lg border-gray-200 text-sm">
-                            <option value="manual" @selected(! $bot->auto())>Đăng tay</option>
+                            <option value="manual" @selected($bot->mode() === 'manual')>Đăng tay</option>
                             <option value="auto" @selected($bot->auto())>Bot tự đăng</option>
+                            <option value="api" @selected($bot->api())>API Facebook</option>
                         </select>
                     </label>
                     <label class="space-y-1">
@@ -222,6 +229,46 @@
             </div>
         @endif
 
+        {{-- Mẫu câu comment: bot, API và nút "Sao chép" khi đăng tay đều dùng chung. --}}
+        <details class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 text-sm" data-testid="comment-template">
+            <summary class="cursor-pointer font-semibold text-gray-800">✍️ Mẫu câu comment lên Reels</summary>
+            <div class="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                @if ($canEditBot)
+                    <form method="POST" action="{{ route('admin.social-reels.template') }}" class="space-y-3">
+                        @csrf
+                        @method('PUT')
+                        <p class="text-xs text-gray-500">
+                            Mỗi comment gộp tối đa {{ \App\Services\Social\ReelCommentService::QUEUE_BATCH_SIZE }} sản phẩm cùng Reels: <b>Tiêu đề</b>, rồi <b>Mẫu dòng</b> lặp cho từng sản phẩm, cuối cùng là <b>Chân</b>.
+                            Trong Mẫu dòng: <code>{stt}</code> = 1️⃣ 2️⃣…, <code>{ten_san_pham}</code> = tên sản phẩm, <code>{link}</code> = link hoàn tiền thật hệ thống tạo ra (bắt buộc).
+                        </p>
+                        <label class="block space-y-1">
+                            <span class="block text-xs font-medium text-gray-700">Tiêu đề (để trống = không có)</span>
+                            <textarea name="header" rows="2" maxlength="{{ \App\Services\Social\ReelCommentService::TEMPLATE_MAX['header'] }}" class="w-full rounded-lg border-gray-200 text-sm">{{ old('header', $template['header']) }}</textarea>
+                        </label>
+                        <label class="block space-y-1">
+                            <span class="block text-xs font-medium text-gray-700">Mẫu dòng mỗi sản phẩm <span class="text-red-500">*</span></span>
+                            <textarea name="item" rows="3" required maxlength="{{ \App\Services\Social\ReelCommentService::TEMPLATE_MAX['item'] }}" class="w-full rounded-lg border-gray-200 text-sm font-mono">{{ old('item', $template['item']) }}</textarea>
+                            @error('item')<span class="text-xs text-red-600">{{ $message }}</span>@enderror
+                        </label>
+                        <label class="block space-y-1">
+                            <span class="block text-xs font-medium text-gray-700">Chân (để trống = không có)</span>
+                            <textarea name="footer" rows="3" maxlength="{{ \App\Services\Social\ReelCommentService::TEMPLATE_MAX['footer'] }}" class="w-full rounded-lg border-gray-200 text-sm">{{ old('footer', $template['footer']) }}</textarea>
+                        </label>
+                        <p class="text-xs text-amber-700">ℹ️ Nên giữ câu ghi rõ đây là link tiếp thị liên kết (Facebook và luật quảng cáo yêu cầu công khai).</p>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="submit" class="px-3 py-2 rounded-xl bg-gray-800 text-white text-sm font-semibold hover:bg-gray-900">Lưu mẫu câu</button>
+                            <button type="submit" name="reset" value="1" formnovalidate class="px-3 py-2 rounded-xl bg-gray-100 text-gray-700 text-sm hover:bg-gray-200"
+                                    onclick="return confirm('Quay về mẫu câu mặc định?')">↺ Mẫu mặc định</button>
+                        </div>
+                    </form>
+                @endif
+                <div class="space-y-1">
+                    <p class="text-xs font-medium text-gray-700">Xem trước (2 sản phẩm ví dụ, theo mẫu đang lưu)</p>
+                    <pre class="whitespace-pre-wrap break-all bg-gray-50 border border-gray-100 rounded-lg p-3 text-sm text-gray-800" data-testid="template-preview">{{ $templatePreview }}</pre>
+                </div>
+            </div>
+        </details>
+
         {{-- Lịch sử bot hôm nay (mỗi lô = 1 comment): giờ, kết quả, Reels nào, link nào. --}}
         @php
             $resultLabels = [
@@ -254,6 +301,19 @@
                             </div>
                             @if ($entry['error'])
                                 <p class="text-xs text-red-700">{{ $entry['error'] }}</p>
+                            @endif
+                            @if ($entry['timings'])
+                                @php($t = $entry['timings'])
+                                @php($sec = fn ($ms) => number_format($ms / 1000, 1, ',', '').'s')
+                                <p class="text-xs text-gray-500" data-testid="bot-log-timings">⏱ Bot:
+                                    @isset($t['browser']) mở trình duyệt {{ $sec($t['browser']) }} · @endisset
+                                    @isset($t['open']) mở Reels {{ $sec($t['open']) }} ({{ $t['reused'] ? 'dùng lại tab' : 'tải trang mới' }}) · @endisset
+                                    @isset($t['composer']) ô bình luận {{ $sec($t['composer']) }} · @endisset
+                                    @isset($t['type']) gõ {{ $sec($t['type']) }} · @endisset
+                                    @isset($t['confirm']) Facebook xác nhận {{ $sec($t['confirm']) }} @endisset
+                                    @php($wait = $entry['items']->first()?->waitSeconds())
+                                    @if ($wait !== null) — user chờ tổng {{ $wait }} giây @endif
+                                </p>
                             @endif
                             <ul class="text-xs text-gray-600 space-y-0.5 pl-1">
                                 @foreach ($entry['items'] as $item)

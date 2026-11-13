@@ -56,7 +56,7 @@ class AffiliateConnectPartnerDetectRulesTest extends TestCase
         $this->page()
             ->assertOk()
             ->assertSee('shp.ee')
-            ->assertSee('s.shopee.vn, vn.shp.ee, s.shp.ee, shope.ee')
+            ->assertSee('s.shopee.vn, vn.shp.ee, s.shp.ee, shp.ee, shope.ee')
             ->assertSee('UrlResolverService::isShortLink()');
     }
 

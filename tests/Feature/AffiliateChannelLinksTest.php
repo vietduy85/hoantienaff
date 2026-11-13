@@ -277,6 +277,27 @@ class AffiliateChannelLinksTest extends TestCase
         $this->assertStringContainsString('an_redir', $link->channel_links['facebook']['url']);
         $this->assertStringContainsString('affiliate_id=33333', $link->channel_links['facebook']['url']);
     }
+
+    #[Test]
+    public function a_network_error_during_parallel_calls_falls_back_to_long_links_and_trips_the_breaker(): void
+    {
+        $this->account(['shopee'], '22222');
+        $this->account(['facebook'], '33333');
+        config([
+            'services.addlivetag.api_key' => 'test-key',
+            'services.addlivetag.shopee_link_url' => 'https://addlivetag.com/api/v1/shopee-link.php',
+        ]);
+        Setting::set('affiliate.shopee.link_source', 'addlivetag');
+        Http::fake([self::API => fn () => throw new \Illuminate\Http\Client\ConnectionException('timeout')]);
+
+        $link = $this->create();
+
+        // Các ID gọi song song đều lỗi mạng ⇒ link an_redir đúng ID, link vẫn tạo xong.
+        $this->assertStringContainsString('affiliate_id=22222', $link->affiliate_url);
+        $this->assertStringContainsString('an_redir', $link->channel_links['facebook']['url']);
+        $this->assertStringContainsString('affiliate_id=33333', $link->channel_links['facebook']['url']);
+        $this->assertTrue(Cache::has('addlivetag_shopee_link_breaker'));
+    }
     #[Test]
     public function reels_comment_posts_the_link_of_its_own_channel(): void
     {

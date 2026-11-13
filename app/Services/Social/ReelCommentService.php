@@ -54,7 +54,19 @@ class ReelCommentService
 
     public const QUEUE_FOOTER = "💬 Cần tư vấn thêm, mọi người inbox em nhé!\nℹ️ Link tiếp thị liên kết.";
 
-    private const NUMBER_ICONS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+    /** Mẫu dòng mỗi sản phẩm mặc định; {stt} = 1️⃣ 2️⃣…, {ten_san_pham}, {link} = link hoàn tiền thật của sản phẩm. */
+    public const QUEUE_ITEM = "{stt} {ten_san_pham}\n👉 {link}";
+
+    /** Mẫu câu admin sửa trong Hàng chờ Reels / Cấu hình Bot (trống = dùng mặc định ở trên). */
+    private const TEMPLATE_KEYS = [
+        'header' => 'social.reels.template_header',
+        'item' => 'social.reels.template_item',
+        'footer' => 'social.reels.template_footer',
+    ];
+
+    public const TEMPLATE_MAX = ['header' => 300, 'item' => 500, 'footer' => 500];
+
+    private const NUMBER_ICONS =['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 
     public function __construct(
         private readonly MetaGraphClient $meta,
@@ -95,6 +107,21 @@ class ReelCommentService
             $message = trim($productName)."\n".$message;
         }
 
+        return $this->sendTest($reel, $message, $adminId);
+    }
+
+    /** Comment thử qua Graph API với nội dung tuỳ ý (không cần link) để kiểm tra token / quyền Page. */
+    public function postApiTest(SocialReel $reel, string $text, int $adminId): array
+    {
+        if (! $reel->is_active || $reel->verified_at === null || blank($reel->media_id)) {
+            return ['ok' => false, 'comment_id' => null, 'message' => 'Reels chưa xác minh hoặc đang tạm dừng.'];
+        }
+
+        return $this->sendTest($reel, trim($text), $adminId);
+    }
+
+    private function sendTest(SocialReel $reel, string $message, ?int $adminId): array
+    {
         $sent = $this->meta->postComment($reel->platform, (string) $reel->media_id, $message);
 
         // Ghi lịch sử (có nhãn "thử") để admin thấy trong danh sách comment gần nhất.
@@ -260,6 +287,7 @@ class ReelCommentService
                 'status' => SocialReelComment::PENDING,
             ]);
             $this->recordPick($reel);
+            ReelBotService::kickApi();
         } catch (UniqueConstraintViolationException) {
             // Hai lần bấm cùng lúc: lần kia đã ghi vào hàng chờ.
         }
@@ -338,18 +366,67 @@ class ReelCommentService
     /** @param  Collection<int, SocialReelComment>  $items */
     public function batchMessage(Collection $items): string
     {
-        $lines = [self::QUEUE_HEADER, ''];
+        return $this->renderBatch($items->values()->map(fn (SocialReelComment $comment) => [
+            'name' => (string) $comment->linkRequest?->product_name,
+            'link' => (string) $comment->linkRequest?->urlForChannel($comment->platform),
+        ])->all());
+    }
 
-        foreach ($items->values() as $i => $comment) {
-            $name = trim((string) $comment->linkRequest?->product_name);
-            $lines[] = (self::NUMBER_ICONS[$i] ?? ($i + 1).'.').' '.Str::limit($name !== '' ? $name : 'Sản phẩm đang ưu đãi', 80);
-            $lines[] = '👉 '.$comment->linkRequest?->urlForChannel($comment->platform);
+    /**
+     * Ghép comment theo mẫu câu: tiêu đề, mỗi sản phẩm một khối (thay {stt}, {ten_san_pham}, {link}), chân.
+     *
+     * @param  list<array{name: string, link: string}>  $products
+     */
+    public function renderBatch(array $products): string
+    {
+        $template = $this->template();
+        $lines = $template['header'] !== '' ? [$template['header'], ''] : [];
+
+        foreach (array_values($products) as $i => $product) {
+            $name = trim($product['name']);
+            $lines[] = strtr($template['item'], [
+                '{stt}' => self::NUMBER_ICONS[$i] ?? ($i + 1).'.',
+                '{ten_san_pham}' => Str::limit($name !== '' ? $name : 'Sản phẩm đang ưu đãi', 80),
+                '{link}' => $product['link'],
+            ]);
             $lines[] = '';
         }
 
-        $lines[] = self::QUEUE_FOOTER;
+        if ($template['footer'] !== '') {
+            $lines[] = $template['footer'];
+        }
 
-        return implode("\n", $lines);
+        return rtrim(implode("\n", $lines));
+    }
+
+    /** @return array{header: string, item: string, footer: string} mẫu câu đang dùng (mặc định nếu chưa sửa). */
+    public function template(): array
+    {
+        $saved = fn (string $part) => Setting::get(self::TEMPLATE_KEYS[$part]);
+
+        return [
+            'header' => $saved('header') ?? self::QUEUE_HEADER,
+            'item' => filled($saved('item')) ? (string) $saved('item') : self::QUEUE_ITEM,
+            'footer' => $saved('footer') ?? self::QUEUE_FOOTER,
+        ];
+    }
+
+    /** Lưu mẫu câu. Mẫu dòng phải có {link}; tiêu đề / chân để trống = bỏ phần đó. */
+    public function configureTemplate(string $header, string $item, string $footer): void
+    {
+        $clean = fn (string $text) => trim(str_replace("\r\n", "\n", $text));
+
+        Setting::set(self::TEMPLATE_KEYS['header'], $clean($header));
+        Setting::set(self::TEMPLATE_KEYS['item'], $clean($item));
+        Setting::set(self::TEMPLATE_KEYS['footer'], $clean($footer));
+    }
+
+    /** Quay về mẫu câu mặc định. */
+    public function resetTemplate(): void
+    {
+        foreach (self::TEMPLATE_KEYS as $key) {
+            Setting::set($key, null);
+        }
     }
 
     /**
@@ -473,16 +550,25 @@ class ReelCommentService
         return $this->result(true, 'published', $reel->permalink, 'Đã comment link hoàn tiền lên Reels.');
     }
 
+    /** Chữ thường, bỏ dấu tiếng Việt, gộp khoảng trắng. */
+    private static function fold(string $text): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', mb_strtolower(\Illuminate\Support\Str::ascii($text))));
+    }
+
     private function pickReel(string $platform, ?string $productName): ?SocialReel
     {
-        $name = mb_strtolower((string) $productName);
+        // So khớp không phân biệt hoa thường và dấu: "Nồi chiên" khớp "noi chien".
+        $name = self::fold((string) $productName);
 
         /** @var Collection<int, SocialReel> $reels */
         $reels = SocialReel::query()->usable()->where('platform', $platform)->get();
 
         $matched = $reels->filter(function (SocialReel $reel) use ($name) {
             foreach ($reel->keywordList() as $keyword) {
-                if ($name !== '' && str_contains($name, $keyword)) {
+                $keyword = self::fold($keyword);
+
+                if ($name !== '' && $keyword !== '' && str_contains($name, $keyword)) {
                     return true;
                 }
             }

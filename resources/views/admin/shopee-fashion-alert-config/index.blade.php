@@ -73,7 +73,9 @@
                            class="block w-full h-11 px-3.5 text-sm border-2 border-gray-200 rounded-xl focus:border-emerald-400 focus:ring-emerald-400 transition placeholder:text-gray-400">
                     <p class="text-xs text-gray-500 mt-1">
                         Chuỗi người dùng thấy trong thông báo trên trang chủ. Giá trị này KHÁC với URL đích (href).
+                        Dán URL đích là tự tạo link qua API AddLiveTag (Affiliate ID hệ thống) và điền vào đây; bấm Lưu để áp dụng.
                     </p>
+                    <p class="text-xs mt-1 hidden" data-testid="display-url-status"></p>
                     @error('display_url')
                         <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                     @enderror
@@ -92,4 +94,48 @@
             </div>
         </form>
     </div>
+
+    <script>
+        (() => {
+            const dest = document.getElementById('destination_url');
+            const display = document.getElementById('display_url');
+            const status = document.querySelector('[data-testid="display-url-status"]');
+            const token = document.querySelector('input[name="_token"]')?.value;
+            let last = dest.value.trim();
+
+            const show = (text, ok) => {
+                status.textContent = text;
+                status.className = 'text-xs mt-1 ' + (ok ? 'text-emerald-600' : 'text-red-600');
+            };
+
+            const generate = async () => {
+                const url = dest.value.trim();
+                if (url === '' || url === last || !dest.checkValidity()) return;
+                last = url;
+                show('Đang tạo link qua API…', true);
+
+                try {
+                    const res = await fetch(@json(route('admin.shopee-fashion-alert-config.display-url')), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+                        body: JSON.stringify({ destination_url: url }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok && data.display_url) {
+                        display.value = data.display_url;
+                        show('Đã điền URL hiển thị: ' + data.display_url + ' — bấm Lưu cấu hình để áp dụng.', true);
+                    } else {
+                        last = '';
+                        show(data.error || data.message || 'Không tạo được link, hãy nhập tay.', false);
+                    }
+                } catch (e) {
+                    last = '';
+                    show('Không gọi được API, hãy nhập tay.', false);
+                }
+            };
+
+            dest.addEventListener('paste', () => setTimeout(generate, 0));
+            dest.addEventListener('change', generate);
+        })();
+    </script>
 </x-app-layout>

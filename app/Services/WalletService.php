@@ -349,6 +349,114 @@ class WalletService
         return $transaction;
     }
 
+    /**
+     * Trừ phí MỘT lượt gọi AI ngay sau lượt đó (thay cho quyết toán theo tuần).
+     *
+     * PHẢI gọi trong transaction với `$user` đã `lockForUpdate()` (xem
+     * `GeminiUsageRecorder::charge`). `reference_type = 'gemini_usage_log'`, `reference_id`
+     * = id lượt gọi; unique index (reference_type, reference_id, type) chặn trừ trùng một
+     * lượt. Không làm ví âm và không chen vào tiền đang chờ rút (so với số dư KHẢ DỤNG).
+     * Không đụng `total_earned`.
+     *
+     * @param  array<string, mixed>  $metadata
+     */
+    public function debitAiCall(User $user, float $amount, int $usageLogId, string $description, array $metadata = []): WalletTransaction
+    {
+        $balanceBefore = $this->getBalance($user);
+
+        if ($amount <= 0 || $this->getAvailableBalance($user) < $amount) {
+            throw new InsufficientBalanceException($balanceBefore, $amount);
+        }
+
+        $balanceAfter = round($balanceBefore - $amount, 2);
+
+        $transaction = WalletTransaction::create([
+            'running_no' => $this->generateRunningNo(),
+            'user_id' => $user->id,
+            'username' => $user->username,
+            'platform' => null,
+            'type' => WalletTransaction::TYPE_ADJUSTMENT,
+            'direction' => WalletTransaction::DIRECTION_DEBIT,
+            'amount' => $amount,
+            'balance_before' => $balanceBefore,
+            'balance_after' => $balanceAfter,
+            'reference_type' => 'gemini_usage_log',
+            'reference_id' => $usageLogId,
+            'description' => $description,
+            'status' => WalletTransaction::STATUS_COMPLETED,
+            'completed_at' => now(),
+            'processed_by' => null,
+            'metadata' => $metadata + ['source' => 'gemini_ai_call'],
+        ]);
+
+        $user->wallet_balance = $balanceAfter;
+        $user->save();
+
+        return $transaction;
+    }
+
+    /**
+     * Cộng tiền chào mừng cho tài khoản MỚI đăng ký (`services.wallet.welcome_bonus`, mặc
+     * định 1.000đ). Tiền thường: dùng trả phí AI và rút theo quy định rút tiền hiện có.
+     *
+     * Idempotent theo user: `reference_type = 'welcome_bonus'`, `reference_id = user id`
+     * (+ unique index của ví) — gọi lại không cộng thêm. Cần `username` (cột ví NOT NULL):
+     * tài khoản Google chỉ được cộng sau khi hoàn tất hồ sơ. Không đụng `total_earned`
+     * (không phải tiền hoàn mua sắm).
+     */
+    public function creditWelcomeBonus(User $user): ?WalletTransaction
+    {
+        $amount = (float) config('services.wallet.welcome_bonus', 1000);
+
+        if ($amount <= 0) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($user, $amount): ?WalletTransaction {
+            $user = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+
+            if ((string) $user->username === '') {
+                return null;
+            }
+
+            $exists = WalletTransaction::where('reference_type', 'welcome_bonus')
+                ->where('reference_id', $user->id)
+                ->where('type', WalletTransaction::TYPE_BONUS)
+                ->exists();
+
+            if ($exists) {
+                return null;
+            }
+
+            $balanceBefore = $this->getBalance($user);
+            $balanceAfter = round($balanceBefore + $amount, 2);
+
+            $transaction = WalletTransaction::create([
+                'running_no' => $this->generateRunningNo(),
+                'user_id' => $user->id,
+                'username' => $user->username,
+                'platform' => null,
+                'type' => WalletTransaction::TYPE_BONUS,
+                'direction' => WalletTransaction::DIRECTION_CREDIT,
+                'amount' => $amount,
+                'balance_before' => $balanceBefore,
+                'balance_after' => $balanceAfter,
+                'reference_type' => 'welcome_bonus',
+                'reference_id' => $user->id,
+                'description' => 'Chào mừng bạn đến hoantien.xyz',
+                'status' => WalletTransaction::STATUS_COMPLETED,
+                'completed_at' => now(),
+                'processed_by' => null,
+                'metadata' => ['source' => 'welcome_bonus'],
+            ]);
+
+            $user->wallet_balance = $balanceAfter;
+            $user->save();
+
+            return $transaction;
+        });
+    }
+
     public function getBalance(User $user): float
     {
         return (float) $user->wallet_balance;

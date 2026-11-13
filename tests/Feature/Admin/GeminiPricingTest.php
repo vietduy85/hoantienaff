@@ -87,7 +87,7 @@ class GeminiPricingTest extends TestCase
     public function an_ai_extraction_records_its_cost_snapshot(): void
     {
         config(['services.gemini.api_key' => 'k']);
-        $user = User::factory()->create();
+        $user = User::factory()->create(['wallet_balance' => 10000]);
         $this->makeUserCard($user->id, ['name' => 'VP Cake']);
         $this->makeSystemCategory(['name' => 'Ăn uống']);
 
@@ -117,7 +117,7 @@ class GeminiPricingTest extends TestCase
     public function failed_upstream_calls_are_not_billed(): void
     {
         config(['services.gemini.api_key' => 'k']);
-        $user = User::factory()->create();
+        $user = User::factory()->create(['wallet_balance' => 10000]);
         $this->makeUserCard($user->id);
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response([], 500)]);
 

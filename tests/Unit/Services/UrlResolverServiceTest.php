@@ -22,6 +22,7 @@ class UrlResolverServiceTest extends TestCase
             'https://vn.shp.ee/yvL5woPp',
             'https://s.shp.ee/abc',
             'https://shope.ee/abc',
+            'https://shp.ee/h35bcf46t6t',
             'https://s.shopee.vn/short/abc',
             'https://www.s.shp.ee/abc',
         ];

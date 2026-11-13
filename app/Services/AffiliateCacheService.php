@@ -25,7 +25,9 @@ class AffiliateCacheService
     {
         $cutoff = $this->now->copy()->startOfDay()->subDays(2);
         $query = AffiliateCache::where('item_id', $itemId)
-            ->whereDate('cache_date', '>=', $cutoff->toDateString());
+            ->whereDate('cache_date', '>=', $cutoff->toDateString())
+            // Dòng giá <= 0 (API trả bản dự phòng thiếu giá) không tính được tiền hoàn: coi như chưa có cache.
+            ->where(fn ($q) => $q->whereNull('product_price')->orWhere('product_price', '>', 0));
         if ($platform !== null && $platform !== '') {
             $query->where(function ($q) use ($platform) {
                 $q->where('platform', $platform)->orWhereNull('platform');

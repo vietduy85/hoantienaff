@@ -42,6 +42,7 @@ class PlatformResolverTest extends TestCase
             'https://s.shopee.vn/short/abc',
             'https://vn.shp.ee/abc',
             'https://s.shp.ee/abc',
+            'https://shp.ee/h35bcf46t6t',
             'https://shope.ee/abc',
         ] as $url) {
             $target = $this->resolver->resolve($url);

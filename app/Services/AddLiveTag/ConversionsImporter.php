@@ -2,6 +2,7 @@
 
 namespace App\Services\AddLiveTag;
 
+use App\Models\AffiliateAccount;
 use App\Models\AffiliateCache;
 use App\Models\AffiliateOrderItem;
 use App\Models\User;
@@ -93,6 +94,7 @@ class ConversionsImporter
 
         $existing = $this->loadExisting(array_keys($groups));
         $creditedIds = $this->loadCreditedIds($existing);
+        $accountsByUsername = AffiliateOrderItem::hasAccountColumn() ? AffiliateAccount::idsByShopeeUsername() : [];
 
         $plan = [];
         $counts = [
@@ -130,8 +132,11 @@ class ConversionsImporter
             $row['import_batch'] = $importBatch;
             $row['source_file'] = self::SOURCE_FILE;
             $row['line_index'] = $rowIndex;
-            // Nhãn Affiliate ID đã lấy đơn (chỉ để thống kê, không vào diff / không ảnh hưởng tiền).
-            $row['affiliate_account_id'] = $affiliateAccountId;
+            // Nhãn Affiliate ID (chỉ để thống kê, không vào diff / không ảnh hưởng tiền). Ưu tiên tên tài khoản
+            // Shopee API ghi trên dòng đơn (một key có thể lấy đơn của nhiều ID); không khớp thì theo nguồn đã lấy đơn.
+            $byUsername = $accountsByUsername[mb_strtolower((string) ($row['affiliate_username'] ?? ''))] ?? null;
+            $row['affiliate_account_id'] = $byUsername ?? $affiliateAccountId;
+            $row['affiliate_account_explicit'] = $byUsername !== null;
 
             $dbRow = $existing[$key] ?? null;
 
@@ -390,9 +395,11 @@ class ConversionsImporter
     }
 
     /**
-     * Gắn nhãn Affiliate ID cho dòng ĐÃ CÓ mà chưa có nhãn (đơn cũ trước khi chia ID). Chỉ là nhãn
-     * thống kê nên áp cho cả dòng protected / đã cộng ví, không đụng `updated_at`, và KHÔNG ghi đè
-     * nhãn đã có (đơn của ID khác không bị chuyển ID).
+     * Gắn nhãn Affiliate ID cho dòng ĐÃ CÓ. Chỉ là nhãn thống kê nên áp cho cả dòng protected / đã cộng
+     * ví và không đụng `updated_at`.
+     * - Nhãn theo nguồn lấy đơn: chỉ điền dòng chưa có nhãn (đơn cũ trước khi chia ID), không ghi đè.
+     * - Nhãn theo tên tài khoản Shopee API ghi trên dòng (explicit): sửa cả nhãn sai đã có
+     *   (VD: đơn của ID phụ lấy bằng key hệ thống trước đây bị gắn ID chính).
      */
     private function stampAffiliateAccount(array $plan): void
     {
@@ -403,10 +410,12 @@ class ConversionsImporter
         foreach ($plan as $entry) {
             $dbRow = $entry['db_row'] ?? null;
             $accountId = $entry['row']['affiliate_account_id'] ?? null;
+            $explicit = (bool) ($entry['row']['affiliate_account_explicit'] ?? false);
 
             if ($dbRow === null
                 || $accountId === null
-                || $dbRow->affiliate_account_id !== null
+                || (int) $dbRow->affiliate_account_id === (int) $accountId
+                || (! $explicit && $dbRow->affiliate_account_id !== null)
                 || $entry['action'] === self::ACTION_USER_CONFLICT
             ) {
                 continue;
@@ -414,7 +423,7 @@ class ConversionsImporter
 
             DB::table('affiliate_order_items')
                 ->where('id', $dbRow->id)
-                ->whereNull('affiliate_account_id')
+                ->when(! $explicit, fn ($q) => $q->whereNull('affiliate_account_id'))
                 ->update(['affiliate_account_id' => $accountId]);
         }
     }

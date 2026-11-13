@@ -40,7 +40,7 @@ final class PlatformResolver
     private const SHOPEE_HOSTS = ['shopee.vn'];
 
     /** Shopee short-link hosts (kept in sync with UrlResolverService). */
-    private const SHOPEE_SHORT_HOSTS = ['s.shopee.vn', 'vn.shp.ee', 's.shp.ee', 'shope.ee'];
+    private const SHOPEE_SHORT_HOSTS = ['s.shopee.vn', 'vn.shp.ee', 's.shp.ee', 'shp.ee', 'shope.ee'];
 
     private const TIKTOK_HOSTS = ['tiktok.com', 'tiktokshop.com'];
 

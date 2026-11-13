@@ -59,6 +59,10 @@ class GoogleController extends Controller
 
         Auth::login($user, true);
 
+        // Tài khoản Google MỚI: tiền chào mừng cộng khi hoàn tất hồ sơ (sổ ví cần username).
+        // Cờ session chỉ đặt ở đây ⇒ tài khoản tạo trước đây không được cộng.
+        session(['welcome_bonus_user_id' => $user->id]);
+
         return redirect()->route('complete-profile.create');
     }
 

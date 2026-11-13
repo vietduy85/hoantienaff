@@ -33,7 +33,7 @@ class CategoryKeywordTest extends TestCase
         $this->setUpCreditCardTestCase();
 
         $this->service = app(CategoryKeywordService::class);
-        $this->user = User::factory()->create();
+        $this->user = User::factory()->create(['wallet_balance' => 10000]);
         $this->food = $this->makeSystemCategory(['name' => 'Ẩm thực', 'slug' => 'am-thuc-an-uong']);
         $this->shopping = $this->makeSystemCategory(['name' => 'Siêu thị', 'slug' => 'sieu-thi-tien-loi']);
     }

@@ -7,10 +7,15 @@ use App\Models\CreditCard\Category;
 use App\Models\CreditCard\StatementPeriod;
 use App\Models\CreditCard\Transaction;
 use App\Services\CreditCard\CategoryService;
+use App\Services\CreditCard\CreditCardOverviewPageService;
+use App\Services\CreditCard\CreditCardOverviewService;
 use App\Services\CreditCard\CreditCardTransactionService;
+use App\Services\CreditCard\StatementPeriodService;
 use App\Services\CreditCard\UserCardService;
+use App\Support\CreditCard\Decimal;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use InvalidArgumentException;
@@ -38,10 +43,21 @@ class TransactionHistoryController extends Controller
     /** Số giao dịch mỗi trang. */
     private const PER_PAGE = 25;
 
+    /** Kiểu sắp xếp danh sách (khoá ở query `sort`) ⇒ nhãn hiển thị. */
+    private const SORTS = [
+        'newest' => 'Mới nhất',
+        'oldest' => 'Cũ nhất',
+        'amount_desc' => 'Số tiền lớn nhất',
+        'amount_asc' => 'Số tiền nhỏ nhất',
+    ];
+
     public function __construct(
         private readonly UserCardService $cards,
         private readonly CreditCardTransactionService $transactions,
         private readonly CategoryService $categories,
+        private readonly CreditCardOverviewService $overview,
+        private readonly StatementPeriodService $periodService,
+        private readonly CreditCardOverviewPageService $overviewPage,
     ) {}
 
     public function index(Request $request, string $userCard): View
@@ -86,13 +102,29 @@ class TransactionHistoryController extends Controller
             'period_id' => ['nullable', 'integer', Rule::in($periods->pluck('id')->all())],
             'category_id' => ['nullable', Rule::in(array_column($categories, 'id'))],
             'keyword' => ['nullable', 'string', 'max:100'],
+            'sort' => ['nullable', Rule::in(array_keys(self::SORTS))],
         ]);
+
+        $sort = $validated['sort'] ?? 'newest';
+        unset($validated['sort']);
+
+        // Mặc định xem KỲ HIỆN TẠI. Chỉ khi URL không có `period_id`: chọn "Tất cả kỳ" gửi
+        // `period_id=` (rỗng) ⇒ vẫn xem toàn bộ. Kỳ hiện tại chưa có bản ghi (chưa giao dịch
+        // nào) ⇒ không có gì để lọc, giữ "Tất cả kỳ".
+        if (! $request->has('period_id')) {
+            $currentStart = $this->periodService->currentBoundaries($card)[0]->toDateString();
+            $current = $periods->first(fn (StatementPeriod $period): bool => $period->period_start?->toDateString() === $currentStart);
+
+            if ($current !== null) {
+                $validated['period_id'] = (int) $current->id;
+            }
+        }
 
         // `validate()` trả về cả khoá rỗng; bỏ đi để `listFor()` không áp bộ
         // lọc rỗng (`isset()` trên `null` vẫn là true).
         $filters = array_filter($validated, fn ($value): bool => $value !== null && $value !== '');
 
-        $all = $this->transactions->listFor($card, $filters);
+        $all = $this->sorted($this->transactions->listFor($card, $filters), $sort);
 
         // `listFor()` trả Collection (dùng chung với API JSON nên không đổi kiểu
         // trả về), nên phân trang bằng `forPage()` thay vì `paginate()`. Phạm vi
@@ -101,18 +133,131 @@ class TransactionHistoryController extends Controller
         $total = $all->count();
         $pageTransactions = $all->forPage($page, self::PER_PAGE)->values();
 
+        // Hoàn tiền DỰ KIẾN của kỳ hiện tại — cùng số với Tổng quan: theo bậc của mức mong
+        // muốn chi tiêu và coi như đã đạt mọi điều kiện (chi tối thiểu, điều kiện đặc biệt).
+        // Chỉ để HIỂN THỊ, không ghi vào snapshot.
+        $estimates = $this->overview->expectedByTransaction($userId, (int) $card->id);
+
         return view('credit-card.transactions', [
             'card' => $card,
             // Dữ liệu đã present sẵn cho Alpine: form sửa mở tức thì không cần
             // gọi mạng (ưu tiên mạng yếu) — vẫn render server-side bên dưới.
-            'rows' => $pageTransactions->map(fn (Transaction $t): array => $this->present($t))->values()->all(),
+            'rows' => $pageTransactions->map(fn (Transaction $t): array => $this->present($t, $estimates[(int) $t->id] ?? null))->values()->all(),
+            'goals' => $this->goals($userId, (int) $card->id),
             'total' => $total,
             'page' => $page,
             'lastPage' => max(1, (int) ceil($total / self::PER_PAGE)),
             'periods' => $periods,
             'categories' => $categories,
             'filters' => $filters,
+            'sort' => $sort,
+            'sorts' => self::SORTS,
+            'summary' => $this->summary($all, $estimates),
         ]);
+    }
+
+    /**
+     * Khối tổng kết đầu trang, tính trên TOÀN BỘ giao dịch khớp bộ lọc (không chỉ trang
+     * đang xem). Hoàn tiền = số DỰ KIẾN của từng giao dịch ({@see displayedCashback()}):
+     * kỳ hiện tại theo mục tiêu, kỳ khác là snapshot engine đã ghi. Không ghi gì vào DB.
+     *
+     * @param  Collection<int, Transaction>  $transactions
+     * @param  array<int, string>  $estimates
+     * @return array{spend: string, cashback: string}
+     */
+    private function summary(Collection $transactions, array $estimates): array
+    {
+        $spend = '0.00';
+        $cashback = '0.00';
+
+        foreach ($transactions as $transaction) {
+            $spend = Decimal::add($spend, (string) $transaction->amount);
+            $cashback = Decimal::add($cashback, $this->displayedCashback($transaction, $estimates[(int) $transaction->id] ?? null) ?? '0');
+        }
+
+        return ['spend' => $spend, 'cashback' => $cashback];
+    }
+
+    /**
+     * Số dự kiến chỉ thay snapshot khi LỚN HƠN nó — tức là còn mục tiêu chưa đạt nên engine
+     * chưa ghi đủ (chưa đạt chi tối thiểu / điều kiện đặc biệt / bậc của mức mong muốn).
+     * Ngược lại giữ snapshot. `null` ⇒ không có số nào để hiện.
+     */
+    private function pendingEstimate(Transaction $transaction, ?string $estimate): ?string
+    {
+        if ($estimate === null) {
+            return null;
+        }
+
+        $recorded = Decimal::money($transaction->cashback_amount_snapshot ?? '0');
+
+        return Decimal::compare($estimate, $recorded) > 0 ? $estimate : null;
+    }
+
+    private function displayedCashback(Transaction $transaction, ?string $estimate): ?string
+    {
+        return $this->pendingEstimate($transaction, $estimate)
+            ?? ($transaction->cashback_amount_snapshot === null ? null : (string) $transaction->cashback_amount_snapshot);
+    }
+
+    /**
+     * "Đạt mục tiêu x/y" của KỲ HIỆN TẠI: mức mong muốn chi tiêu (người dùng đặt) + chi tiêu
+     * tối thiểu và điều kiện đặc biệt (chính sách thẻ). Lấy nguyên từ payload thẻ của Tổng
+     * quan để hai màn cùng một kết quả.
+     *
+     * @return array{items: list<array{label: string, spent: string, target: string, met: bool, short: string}>, met: int, total: int}
+     */
+    private function goals(int $userId, int $cardId): array
+    {
+        $payload = collect($this->overviewPage->forUser($userId)['data']['cards'] ?? [])
+            ->firstWhere('id', $cardId);
+
+        $items = [];
+
+        if ($payload !== null && $payload['target'] !== null) {
+            $spent = $payload['spend']['spent'];
+            $target = $payload['target'];
+            $items[] = [
+                'label' => 'Mong muốn chi tiêu',
+                'spent' => $spent,
+                'target' => $target,
+                'met' => Decimal::compare($spent, $target) >= 0,
+                'short' => Decimal::clampZero(Decimal::subtract($target, $spent)),
+            ];
+        }
+
+        foreach ($payload['policy_rows'] ?? [] as $row) {
+            $items[] = [
+                'label' => $row['label'],
+                'spent' => $row['spent'],
+                'target' => $row['target'],
+                'met' => (bool) $row['met'],
+                'short' => $row['short'],
+            ];
+        }
+
+        return [
+            'items' => $items,
+            'met' => count(array_filter($items, fn (array $item): bool => $item['met'])),
+            'total' => count($items),
+        ];
+    }
+
+    /**
+     * `listFor()` đã xếp mới nhất trước (ngày, rồi id); các kiểu khác xếp lại trên
+     * Collection trước khi phân trang. Tiền so bằng bcmath, không ép float.
+     *
+     * @param  Collection<int, Transaction>  $transactions
+     * @return Collection<int, Transaction>
+     */
+    private function sorted(Collection $transactions, string $sort): Collection
+    {
+        return match ($sort) {
+            'oldest' => $transactions->reverse()->values(),
+            'amount_desc' => $transactions->sort(fn (Transaction $a, Transaction $b): int => bccomp((string) $b->amount, (string) $a->amount, 2))->values(),
+            'amount_asc' => $transactions->sort(fn (Transaction $a, Transaction $b): int => bccomp((string) $a->amount, (string) $b->amount, 2))->values(),
+            default => $transactions,
+        };
     }
 
     /**
@@ -126,7 +271,7 @@ class TransactionHistoryController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function present(Transaction $transaction): array
+    private function present(Transaction $transaction, ?string $estimate = null): array
     {
         // Eager-load sẵn ở `listFor()`; `loadMissing()` chỉ là chốt an toàn để
         // không N+1 nếu đường gọi khác quên eager (không query lại khi đã nạp).
@@ -146,6 +291,10 @@ class TransactionHistoryController extends Controller
             'cashback_amount' => $transaction->cashback_amount_snapshot === null
                 ? null
                 : (string) $transaction->cashback_amount_snapshot,
+            // Có khi số DỰ KIẾN (theo mục tiêu, coi như đạt mọi điều kiện) lớn hơn tiền engine
+            // đã ghi — còn mục tiêu chưa đạt. Chỉ để hiển thị, không phải tiền đã ghi.
+            'estimated_cashback' => $this->pendingEstimate($transaction, $estimate),
+            'ineligible_reason' => $transaction->ineligible_reason,
             // Kỳ đã chốt ⇒ đã vào bảng kê đã trả, để nguyên.
             'editable' => ! ($period !== null && $period->isFinalized()),
         ];

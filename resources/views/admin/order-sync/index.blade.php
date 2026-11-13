@@ -416,15 +416,11 @@
                                         @if ($isFashion)<span class="ms-1 inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800">Thời trang</span>@endif
                                     </td>
                                     <td class="px-3 py-2 align-top text-xs whitespace-nowrap" data-testid="order-affiliate-account">
-                                        {{-- Chỉ Shopee / ShopeeFood có Affiliate ID riêng; "Chưa phân loại" = đồng bộ trước khi chia ID. --}}
-                                        @if (in_array($order->platform, ['Shopee', 'ShopeeFood'], true))
-                                            @if ($order->affiliateAccount)
-                                                {{ $order->affiliateAccount->name }}
-                                            @elseif ($order->affiliate_account_id)
-                                                <span class="text-gray-400">ID đã xoá</span>
-                                            @else
-                                                <span class="text-gray-400">Chưa phân loại</span>
-                                            @endif
+                                        {{-- Chỉ Shopee / ShopeeFood có Affiliate ID riêng; đơn chưa có nhãn hiện "—". --}}
+                                        @if (in_array($order->platform, ['Shopee', 'ShopeeFood'], true) && $order->affiliateAccount)
+                                            {{ $order->affiliateAccount->name }}
+                                        @elseif (in_array($order->platform, ['Shopee', 'ShopeeFood'], true) && $order->affiliate_account_id)
+                                            <span class="text-gray-400">ID đã xoá</span>
                                         @else
                                             <span class="text-gray-300">—</span>
                                         @endif

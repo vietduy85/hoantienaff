@@ -15,8 +15,7 @@ use Illuminate\Support\Facades\Schema;
  * chỉ tính một lần cho mỗi order_id (dòng đầu); "tổng dòng đơn" đếm DÒNG. Đây chỉ là số liệu hiển thị,
  * không đổi bất kỳ công thức hoa hồng / cashback nào.
  *
- * Đơn chưa có nhãn (đồng bộ trước khi chia ID) gom vào nhóm "Chưa phân loại" và chỉ hiện khi có dữ liệu.
- * Tổng của các nhóm bằng đúng số liệu của cả sàn (mỗi đơn thuộc đúng một nhóm).
+ * Đơn chưa có nhãn (đồng bộ trước khi chia ID) KHÔNG hiện thành nhóm riêng; chúng vẫn nằm trong số liệu cả sàn.
  */
 class OrderSyncAccountStats
 {
@@ -86,7 +85,7 @@ class OrderSyncAccountStats
     }
 
     /**
-     * Các nhóm hiển thị: mọi Affiliate ID Shopee (kể cả chưa có đơn) + "Chưa phân loại" nếu có đơn chưa nhãn.
+     * Các nhóm hiển thị: mọi Affiliate ID Shopee (kể cả chưa có đơn).
      *
      * @return list<array{key:int, id:?int, name:string}>
      */
@@ -113,10 +112,6 @@ class OrderSyncAccountStats
             if ($key !== self::UNLABELED && ! in_array($key, $known, true)) {
                 $groups[] = ['key' => $key, 'id' => $key, 'name' => 'ID đã xoá #'.$key];
             }
-        }
-
-        if (isset($statuses[self::UNLABELED]) || isset($counts[self::UNLABELED]) || isset($finance[self::UNLABELED])) {
-            $groups[] = ['key' => self::UNLABELED, 'id' => null, 'name' => 'Chưa phân loại'];
         }
 
         return $groups;

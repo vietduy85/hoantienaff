@@ -22,6 +22,14 @@ class ReelBotService
 
     public const AUTO = 'auto';
 
+    /** Máy chủ tự đăng hàng chờ bằng Graph API (token Page trong Kho Reels), không cần bot / trình duyệt. */
+    public const API = 'api';
+
+    public const MODES = [self::MANUAL, self::AUTO, self::API];
+
+    /** Lỗi Meta do token / quyền / app bị chặn: thử lại vô ích, dừng ngay. */
+    private const API_AUTH_ERROR = '/\(code (190|200|10|102|368)\)/';
+
     private const MODE_KEY = 'social.reels.post_mode';
 
     /** Tên Page bot đăng dưới (đối chiếu với ô bình luận) và hồ sơ trình duyệt lưu đăng nhập của Page đó. */
@@ -57,7 +65,8 @@ class ReelBotService
     /** Bot hỏi hàng chờ mỗi bao nhiêu giây (khác với "cách nhau" giữa 2 comment). */
     private const POLL_KEY = 'social.reels.bot_poll_seconds';
 
-    public const MIN_POLL = 5;
+    /** 2 giây ⇒ ~30 lần hỏi/phút, vẫn dưới throttle 60/phút của route bot. */
+    public const MIN_POLL = 2;
 
     public const MAX_POLL = 60;
 
@@ -70,7 +79,8 @@ class ReelBotService
     public const LOG_LIMIT = 200;
 
     /** Nhịp tối thiểu / mặc định giữa 2 comment (giây). */
-    public const MIN_INTERVAL = 10;
+    /** Admin tự quyết khoảng nghỉ giữa 2 comment (0 = đăng liền nhau). */
+    public const MIN_INTERVAL = 0;
 
     public const MAX_INTERVAL = 3600;
 
@@ -84,16 +94,29 @@ class ReelBotService
     /** Lỗi liên tiếp thì dừng bot, chuyển về đăng tay. */
     public const MAX_FAILURES = 3;
 
+    /** Số tab Reels bot giữ sẵn (khớp MAX_REEL_TABS trong tools/reel-bot/bot.mjs). */
+    public const WARM_REELS = 8;
+
+    /** Bước bot đo (mili giây) khi đăng 1 lô; xem postBatch trong bot.mjs. */
+    public const TIMING_STEPS = ['browser', 'open', 'composer', 'type', 'confirm'];
+
     public function __construct(private readonly ReelCommentService $comments) {}
 
     public function mode(): string
     {
-        return Setting::get(self::MODE_KEY, self::MANUAL) === self::AUTO ? self::AUTO : self::MANUAL;
+        $mode = (string) Setting::get(self::MODE_KEY, self::MANUAL);
+
+        return in_array($mode, self::MODES, true) ? $mode : self::MANUAL;
     }
 
     public function auto(): bool
     {
         return $this->mode() === self::AUTO;
+    }
+
+    public function api(): bool
+    {
+        return $this->mode() === self::API;
     }
 
     /** Số giây tối thiểu giữa 2 comment. */
@@ -130,7 +153,19 @@ class ReelBotService
     /** Cấu hình bot cần biết (gửi kèm mỗi lần bot hỏi). */
     public function botConfig(): array
     {
-        return ['page_name' => $this->pageName(), 'profile' => $this->profile(), 'poll_seconds' => $this->pollSeconds()];
+        return [
+            'page_name' => $this->pageName(), 'profile' => $this->profile(), 'poll_seconds' => $this->pollSeconds(),
+            // Bot mở sẵn tab các Reels này lúc rảnh để lần đăng đầu không phải tải trang.
+            'reel_urls' => $this->auto() ? $this->warmReelUrls() : [],
+        ];
+    }
+
+    /** @return list<string> */
+    private function warmReelUrls(): array
+    {
+        return SocialReel::query()->usable()->where('platform', SocialReel::FACEBOOK)
+            ->orderByDesc('last_comment_at')->orderBy('id')->limit(self::WARM_REELS)
+            ->pluck('permalink')->filter()->values()->all();
     }
 
     /** @return array{id: string, type: string, status: string, message: ?string, requested_at: string}|null */
@@ -176,7 +211,25 @@ class ReelBotService
         }
 
         Setting::set(self::COMMAND_KEY, json_encode(
-            ['status' => $status, 'message' => $message !== null ? mb_substr($message, 0, 300) : null] + $command,
+            ['status' => $status, 'message' => $message !== null ? mb_substr($message, 0, 300) : null, 'acked_at' => now()->toIso8601String()] + $command,
+            JSON_UNESCAPED_UNICODE,
+        ));
+    }
+
+    /**
+     * Lệnh "Chạy lại bot": bot báo "đang khởi động lại…" rồi thoát ngay, nên lần kết nối đầu tiên sau đó là bot MỚI.
+     * Khi đó đổi thông báo thành "đã chạy lại xong" (không thì trang admin giữ mãi câu "đang khởi động lại").
+     */
+    private function markRestartFinished(): void
+    {
+        $command = $this->command();
+        if ($command === null || $command['type'] !== 'restart' || $command['status'] !== 'done'
+            || empty($command['acked_at']) || ! empty($command['restarted_at'])) {
+            return;
+        }
+
+        Setting::set(self::COMMAND_KEY, json_encode(
+            ['restarted_at' => now()->toIso8601String(), 'message' => 'Đã chạy lại xong lúc '.now()->format('H:i:s d/m').', bot đã kết nối lại.'] + $command,
             JSON_UNESCAPED_UNICODE,
         ));
     }
@@ -201,16 +254,87 @@ class ReelBotService
     /** Admin đổi chế độ / nhịp đăng. Bật lại auto thì xoá lý do tạm dừng và bộ đếm lỗi. */
     public function configure(string $mode, int $interval, int $dailyCap, ?int $poll = null): void
     {
-        Setting::set(self::MODE_KEY, $mode === self::AUTO ? self::AUTO : self::MANUAL);
+        Setting::set(self::MODE_KEY, in_array($mode, self::MODES, true) ? $mode : self::MANUAL);
         if ($poll !== null) {
             Setting::set(self::POLL_KEY, (string) max(self::MIN_POLL, min(self::MAX_POLL, $poll)));
         }
         Setting::set(self::INTERVAL_KEY, (string) max(self::MIN_INTERVAL, min(self::MAX_INTERVAL, $interval)));
         Setting::set(self::DAILY_CAP_KEY, (string) max(1, min(200, $dailyCap)));
 
-        if ($mode === self::AUTO) {
+        if ($mode === self::AUTO || $mode === self::API) {
             $this->updateState(['paused_reason' => null, 'failures' => 0]);
         }
+
+        if ($mode === self::API) {
+            self::kickApi();
+        }
+    }
+
+    /**
+     * Đánh thức tiến trình đăng qua API (job nền, chỉ một job chờ tại một thời điểm). Gọi khi có link mới / đổi chế độ.
+     * Cần worker queue `link-enrich` (LINK_ENRICH_VIA_QUEUE=true); không có worker thì không làm gì.
+     */
+    public static function kickApi(): void
+    {
+        if (\App\Support\LinkEnrichment::viaQueue()
+            && Setting::get(self::MODE_KEY) === self::API
+            && SocialReelComment::query()->where('status', SocialReelComment::PENDING)->where('is_test', false)->exists()) {
+            \App\Jobs\PostReelQueueViaApi::dispatch()->onQueue(\App\Support\LinkEnrichment::QUEUE);
+        }
+    }
+
+    /**
+     * Chế độ API: đăng một lô hàng chờ qua Graph API nếu đã đủ nhịp và còn lượt trong ngày.
+     * Trả về như next(): idle | wait | post (đã xử lý xong lô, kèm ok/error).
+     *
+     * @return array<string, mixed>
+     */
+    public function postViaApi(MetaGraphClient $meta): array
+    {
+        if (! $this->api()) {
+            return ['action' => 'idle', 'reason' => 'Không ở chế độ API.'];
+        }
+
+        if (! $this->comments->enabled() || ! $this->comments->queueMode()) {
+            return ['action' => 'idle', 'reason' => 'Tính năng Reels đang tắt hoặc không ở chế độ hàng chờ.'];
+        }
+
+        if (($wait = $this->paceWait()) !== null) {
+            return $wait;
+        }
+
+        $batch = $this->claimBatch();
+        if ($batch['action'] !== 'post') {
+            return $batch;
+        }
+
+        $reel = SocialReel::query()->find($batch['reel_id']);
+        $configured = $reel !== null && $meta->configured($reel->platform);
+        $sent = $configured
+            ? $meta->postComment($reel->platform, (string) $reel->media_id, $batch['message'])
+            : ['ok' => false, 'comment_id' => null, 'error' => 'Chưa cấu hình API cho '.($reel?->platformLabel() ?? 'Reels').' trong Kho Reels.'];
+
+        if ($sent['ok']) {
+            $this->report($batch['ids'], 'posted', null);
+            // Page đăng là Page của token API (không phải Page cấu hình cho bot).
+            $page = app(MetaConfig::class)->tokenInfo()['page_name'] ?? null;
+            SocialReelComment::query()->whereKey($batch['ids'])->update(array_filter([
+                'platform_comment_id' => $sent['comment_id'],
+                'page_name' => filled($page) ? mb_substr((string) $page, 0, 255) : null,
+            ]));
+
+            return $batch + ['ok' => true, 'comment_id' => $sent['comment_id']];
+        }
+
+        // API trả lỗi = chưa đăng: trả lô về hàng chờ (lỗi mạng: thử lại, quá MAX_FAILURES lần thì dừng).
+        // Chưa cấu hình / lỗi token / quyền thì dừng ngay, thử lại vô ích.
+        $error = 'API: '.$sent['error'];
+        $this->report($batch['ids'], 'failed', $error);
+        if (! $configured || preg_match(self::API_AUTH_ERROR, (string) $sent['error'])) {
+            $this->pause('API Facebook lỗi token / quyền, đã chuyển về đăng tay: '.$sent['error']);
+        }
+
+        return $batch + ['ok' => false, 'error' => $error];
     }
 
     /** Tạo mã bot mới (chỉ hiện 1 lần); lưu dạng băm. */
@@ -302,6 +426,7 @@ class ReelBotService
         }
 
         $this->updateState($changes);
+        $this->markRestartFinished();
     }
 
     /**
@@ -321,9 +446,15 @@ class ReelBotService
         }
 
         if (! $this->auto()) {
-            return ['action' => 'idle', 'reason' => 'Đang ở chế độ đăng tay.', 'retry_after' => $this->pollSeconds()];
+            return ['action' => 'idle', 'reason' => $this->api() ? 'Đang ở chế độ API Facebook (máy chủ tự đăng).' : 'Đang ở chế độ đăng tay.', 'retry_after' => $this->pollSeconds()];
         }
 
+        return $this->paceWait() ?? $this->claimBatch();
+    }
+
+    /** Hết lượt trong ngày hoặc chưa đủ nhịp giữa 2 comment: trả lệnh chờ; null = được đăng. */
+    private function paceWait(): ?array
+    {
         $state = $this->state();
 
         if ($state['posts_today'] >= $this->dailyCap()) {
@@ -337,7 +468,7 @@ class ReelBotService
             }
         }
 
-        return $this->claimBatch();
+        return null;
     }
 
     /**
@@ -381,6 +512,7 @@ class ReelBotService
             return [
                 'action' => 'post',
                 'ids' => $items->pluck('id')->all(),
+                'reel_id' => $reel->id,
                 'reel_url' => $reel->permalink,
                 'message' => $this->comments->batchMessage($items),
                 // Bot kiểm tra comment đã hiện trên Reels: đúng link đã đăng, hoặc tên sản phẩm đầu tiên
@@ -397,8 +529,9 @@ class ReelBotService
      *        | blocked (checkpoint/bị chặn) | dry_run (chạy thử, trả lại hàng chờ).
      *
      * @param  list<int>  $ids
+     * @param  array<string, mixed>|null  $timings  thời gian từng bước bot đo (TIMING_STEPS, mili giây) + reused
      */
-    public function report(array $ids, string $result, ?string $error): void
+    public function report(array $ids, string $result, ?string $error, ?array $timings = null): void
     {
         $error = $error !== null ? mb_substr($error, 0, 500) : null;
         $claimed = SocialReelComment::query()->whereKey($ids)->where('status', SocialReelComment::PUBLISHING);
@@ -406,7 +539,7 @@ class ReelBotService
         if ($result === 'posted') {
             $count = $this->comments->markPosted($ids, [SocialReelComment::PUBLISHING]);
             if ($count > 0) {
-                $this->logBatch($result, $ids, null);
+                $this->logBatch($result, $ids, null, $this->cleanTimings($timings));
             }
             $state = $this->state();
             $this->updateState([
@@ -482,8 +615,26 @@ class ReelBotService
                 'error' => $entry['error'] ?? null,
                 'reel' => $items->first()?->reel,
                 'items' => $items,
+                'timings' => is_array($entry['timings'] ?? null) ? $entry['timings'] : null,
             ];
         }, $entries);
+    }
+
+    /** @return array<string, int|bool>|null */
+    private function cleanTimings(?array $timings): ?array
+    {
+        if ($timings === null) {
+            return null;
+        }
+
+        $clean = [];
+        foreach (self::TIMING_STEPS as $step) {
+            if (isset($timings[$step]) && is_numeric($timings[$step])) {
+                $clean[$step] = max(0, min(600000, (int) $timings[$step]));
+            }
+        }
+
+        return $clean === [] ? null : $clean + ['reused' => (bool) ($timings['reused'] ?? false)];
     }
 
     /** @return array{date: string, entries: list<array<string, mixed>>} */
@@ -498,15 +649,19 @@ class ReelBotService
     }
 
     /** @param  list<int>  $ids */
-    private function logBatch(string $result, array $ids, ?string $error): void
+    private function logBatch(string $result, array $ids, ?string $error, ?array $timings = null): void
     {
         $log = $this->readLog();
-        $log['entries'][] = [
+        $entry = [
             'at' => now()->toIso8601String(),
             'result' => $result,
             'ids' => array_values(array_map('intval', $ids)),
             'error' => $error !== null ? mb_substr($error, 0, 150) : null,
         ];
+        if ($timings !== null) {
+            $entry['timings'] = $timings;
+        }
+        $log['entries'][] = $entry;
         $log['entries'] = array_slice($log['entries'], -self::LOG_LIMIT);
 
         Setting::set(self::LOG_KEY, json_encode($log, JSON_UNESCAPED_UNICODE));

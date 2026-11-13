@@ -59,6 +59,11 @@ class TransactionAiController extends Controller
             return response()->json(['message' => 'Bạn chưa có thẻ nào để ghi giao dịch.'], 422);
         }
 
+        // Phí AI trừ ví ngay sau lượt gọi ⇒ ví không đủ thì chặn TRƯỚC khi gọi (không tốn lượt).
+        if (! $this->usage->canAfford($userId, count($request->uploads()))) {
+            return response()->json(['message' => $this->insufficientMessage(count($request->uploads()))], 402);
+        }
+
         if (! $this->daily->takeQuota($userId, $today)) {
             return response()->json([
                 'message' => 'Bạn đã dùng hết lượt nhập bằng AI hôm nay. Vui lòng nhập tay hoặc thử lại ngày mai.',
@@ -69,13 +74,10 @@ class TransactionAiController extends Controller
             ->mapWithKeys(fn (Category $c): array => [(int) $c->id => (string) $c->name])
             ->all();
 
-        $file = $request->file('file');
-
         try {
             $result = $this->extractor->extract(
                 $request->kind(),
-                (string) file_get_contents($file->getRealPath()),
-                (string) $file->getMimeType(),
+                $request->media(),
                 $cards,
                 $categories,
                 $today,
@@ -85,8 +87,8 @@ class TransactionAiController extends Controller
             return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 502);
         }
 
-        // Chốt chi phí lượt này (đã tốn tiền dù AI không ra dòng nào).
-        $this->usage->record($userId, $request->kind(), $result['usage'], count($result['rows']));
+        // Chốt chi phí lượt này và trừ ví ngay (đã tốn tiền dù AI không ra dòng nào).
+        $this->usage->record($userId, $request->kind(), $result['usage'], count($result['rows']), GeminiUsageRecorder::FEATURE_CARD);
 
         return response()->json([
             'data' => $result['rows'],
@@ -106,6 +108,13 @@ class TransactionAiController extends Controller
         $this->daily->acknowledge((int) $request->user()->id);
 
         return response()->json(['acknowledged' => true]);
+    }
+
+    private function insufficientMessage(int $files): string
+    {
+        return 'Số dư ví không đủ để dùng AI (cần tối thiểu '
+            .number_format($this->usage->requiredBalance($files), 0, ',', '.')
+            .'đ). Vui lòng nhập tay.';
     }
 
     /**

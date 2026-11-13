@@ -156,7 +156,8 @@ class DashboardCreateExtensionLinkController extends Controller
                         ]);
 
                         $resolvedItemId = $productData['item_id'] ?? $itemIdClone;
-                        if ($resolvedItemId) {
+                        // Giá <= 0 (API trả bản dự phòng thiếu giá): không ghi cache để lần sau gọi lại API.
+                        if ($resolvedItemId && $price > 0) {
                             $cacheService = app(AffiliateCacheService::class);
                             $cacheService->put($resolvedItemId, [
                                 'shop_id' => $productData['shop_id'],

@@ -49,4 +49,14 @@ class SocialReelComment extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    /** Số giây từ lúc user bấm "Mua ngay" (tạo comment) tới lúc comment hiện trên Reels; null nếu chưa đăng / comment thử. */
+    public function waitSeconds(): ?int
+    {
+        if ($this->is_test || $this->status !== self::PUBLISHED || $this->published_at === null || $this->created_at === null) {
+            return null;
+        }
+
+        return (int) $this->created_at->diffInSeconds($this->published_at, true);
+    }
 }

@@ -45,6 +45,15 @@ class CashBookAiController extends Controller
         }
 
         $today = CarbonImmutable::now(config('app.timezone'))->startOfDay();
+        $files = count($request->uploads());
+
+        // Phí AI trừ ví ngay sau lượt gọi ⇒ ví không đủ thì chặn TRƯỚC khi gọi (không tốn lượt).
+        if (! $this->usage->canAfford($userId, $files)) {
+            return response()->json([
+                'message' => 'Số dư ví không đủ để dùng AI (cần tối thiểu '
+                    .number_format($this->usage->requiredBalance($files), 0, ',', '.').'đ). Vui lòng nhập tay.',
+            ], 402);
+        }
 
         if (! $this->daily->takeQuota($userId, $today)) {
             return response()->json([
@@ -54,13 +63,10 @@ class CashBookAiController extends Controller
 
         $categories = $this->book->categories();
         $names = fn (array $list): array => array_column($list, 'name', 'id');
-        $file = $request->file('file');
-
         try {
             $result = $this->extractor->extractCash(
                 $request->kind(),
-                (string) file_get_contents($file->getRealPath()),
-                (string) $file->getMimeType(),
+                $request->media(),
                 $names($categories['expense']),
                 $names($categories['income']),
                 $today,
@@ -69,8 +75,8 @@ class CashBookAiController extends Controller
             return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 502);
         }
 
-        // Chốt chi phí lượt này (đã tốn tiền dù AI không ra dòng nào).
-        $this->usage->record($userId, $request->kind(), $result['usage'], count($result['rows']));
+        // Chốt chi phí lượt này và trừ ví ngay (đã tốn tiền dù AI không ra dòng nào).
+        $this->usage->record($userId, $request->kind(), $result['usage'], count($result['rows']), GeminiUsageRecorder::FEATURE_CASH_BOOK);
 
         return response()->json([
             'data' => $result['rows'],

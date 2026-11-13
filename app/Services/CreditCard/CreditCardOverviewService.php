@@ -115,6 +115,33 @@ class CreditCardOverviewService
     }
 
     /**
+     * "Cashback dự kiến" của TỪNG giao dịch trong kỳ hiện tại của MỘT thẻ, khoá theo
+     * id giao dịch. Cùng bậc đích, cùng rule/cap với số dự kiến ở Tổng quan nên hai
+     * màn không lệch nhau; chỉ để hiển thị, không ghi vào snapshot.
+     *
+     * @return array<int, string>
+     */
+    public function expectedByTransaction(int $userId, int $cardId): array
+    {
+        [$cards, $currentPeriods, $boundsByCard] = $this->scope($userId, $cardId);
+
+        if ($cards->isEmpty()) {
+            return [];
+        }
+
+        $quota = $this->quotas->forCards($cards, $currentPeriods, $boundsByCard)[$cardId] ?? null;
+        $lines = $this->transactionLinesByCard($boundsByCard)[$cardId] ?? [];
+
+        $out = [];
+
+        foreach ($this->expectedResultsFor($quota, $lines) as $result) {
+            $out[(int) $result->transactionId] = Decimal::money($result->cashbackAmount);
+        }
+
+        return $out;
+    }
+
+    /**
      * Số liệu TỪNG THẺ cho danh sách thẻ trên trang Tổng quan, khoá theo
      * `user_card_id`. Nhận sẵn phạm vi đã lấy ở {@see scope()}.
      *
@@ -299,7 +326,7 @@ class CreditCardOverviewService
      *
      * @return array{0: Collection<int, UserCard>, 1: Collection<int, StatementPeriod>, 2: array<int, array{0: CarbonImmutable, 1: CarbonImmutable}>}
      */
-    private function scope(int $userId): array
+    private function scope(int $userId, ?int $cardId = null): array
     {
         $today = CarbonImmutable::now();
 
@@ -308,6 +335,7 @@ class CreditCardOverviewService
         // từng thẻ (xem `minimumSpendOf()`) — eager sẵn để không N+1.
         $cards = UserCard::query()
             ->ownedBy($userId)
+            ->when($cardId !== null, fn ($query) => $query->whereKey($cardId))
             ->orderBy('id')
             ->with('currentPolicy')
             ->get(['id', 'desired_spend', 'current_policy_id', 'statement_day', 'statement_period_start']);
@@ -508,20 +536,34 @@ class CreditCardOverviewService
      */
     private function expectedCashbackFor(?array $quota, array $lines): string
     {
-        if ($lines === []) {
-            return '0.00';
+        $total = 0.0;
+
+        foreach ($this->expectedResultsFor($quota, $lines) as $result) {
+            $total += $result->cashbackAmountAsFloat();
         }
 
+        return Decimal::money($total);
+    }
+
+    /**
+     * Kết quả "dự kiến" TỪNG giao dịch của kỳ hiện tại (cùng phép tính với
+     * {@see expectedCashbackFor()}). Rỗng khi không có giao dịch hoặc thẻ không có bậc.
+     *
+     * @param  array<int, TransactionLine>  $lines
+     * @return array<int, CashbackResult>
+     */
+    private function expectedResultsFor(?array $quota, array $lines): array
+    {
         $tierId = $quota['tier_id'] ?? null;
 
-        if ($tierId === null) {
-            return '0.00';
+        if ($lines === [] || $tierId === null) {
+            return [];
         }
 
         $tier = PolicyTier::query()->find((int) $tierId);
 
         if ($tier === null) {
-            return '0.00';
+            return [];
         }
 
         // -------------------------------------------------------------------------
@@ -556,7 +598,7 @@ class CreditCardOverviewService
         // lời câu hỏi "với bậc mà tôi đã chọn, khoản chi đã làm thì được bao nhiêu";
         // việc có đủ điều kiện nhận cashback hay không là quyết định của engine lúc
         // chốt kỳ, và nó đã hiện riêng ở vạch Min-Spend trên thanh tiến độ.
-        $results = $this->calculator->calculate(
+        return $this->calculator->calculate(
             rules: $this->tiers->rulesForTier($tier),
             transactions: $lines,
             minTotalSpend: 0.0,
@@ -565,14 +607,6 @@ class CreditCardOverviewService
                 : (float) $tier->max_cashback_per_period,
             transactionCaps: $this->tiers->transactionCapsForTier($tier),
         );
-
-        $total = 0.0;
-
-        foreach ($results as $result) {
-            $total += $result->cashbackAmountAsFloat();
-        }
-
-        return Decimal::money($total);
     }
 
     /**

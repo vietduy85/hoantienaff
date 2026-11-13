@@ -91,6 +91,8 @@ class ConversionsNormalizer
             'sub_id4' => $this->clean($row['sub_id4'] ?? null),
             'sub_id5' => $this->clean($row['sub_id5'] ?? null),
             'utm' => $this->clean($row['utm'] ?? null),
+            // Tên tài khoản Shopee Affiliate sở hữu đơn (một API key có thể lấy đơn của nhiều ID).
+            'affiliate_username' => $this->clean($row['affiliate'] ?? null),
             'shopee_commission_rate' => $shopeeRate,
             'seller_commission_rate' => $sellerRate,
             'cashback_rate' => $cb['rate'],

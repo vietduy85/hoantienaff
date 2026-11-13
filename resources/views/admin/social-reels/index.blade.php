@@ -161,6 +161,34 @@
                     <p class="text-xs text-gray-400">Token được mã hoá khi lưu và không hiển thị lại. Không cấu hình Instagram thì chỉ dùng Facebook.</p>
                     <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl">Lưu cấu hình API</button>
                 </form>
+
+                {{-- Comment thử qua API Facebook --}}
+                @php $apiTestReels = $reels->where('platform', 'facebook')->filter(fn ($r) => $r->is_active && $r->verified_at && $r->media_id); @endphp
+                <form method="POST" action="{{ route('admin.social-reels.api-test') }}" class="space-y-3 mt-4 p-3 rounded-xl bg-amber-50 border border-amber-100" data-testid="api-test"
+                      onsubmit="return confirm('Đăng comment THẬT, công khai lên Reels đã chọn bằng API Facebook?')">
+                    @csrf
+                    <p class="text-sm font-semibold text-amber-900">🧪 Comment thử API Facebook</p>
+                    <p class="text-xs text-amber-800/80">Đăng một câu ngắn lên Reels đã chọn bằng Page Access Token đang lưu, để biết token và quyền có hoạt động không. Comment này công khai, bạn có thể xoá trên Facebook sau khi thử.</p>
+                    @if ($apiTestReels->isEmpty())
+                        <p class="text-xs text-red-600">Chưa có Reels Facebook nào dùng được trong kho.</p>
+                    @else
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div class="md:col-span-2">
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Reels</label>
+                                <select name="reel_id" required class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white">
+                                    @foreach ($apiTestReels as $r)
+                                        <option value="{{ $r->id }}">{{ $r->title ?: 'Reels #'.$r->id }} — {{ $r->permalink }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Nội dung</label>
+                                <input type="text" name="text" maxlength="300" value="inbox em nhé" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white">
+                            </div>
+                        </div>
+                        <button type="submit" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium rounded-xl" data-testid="api-test-submit">🧪 Đăng comment thử qua API</button>
+                    @endif
+                </form>
             @else
                 <p class="mt-3 text-sm text-gray-500">Chỉ tài khoản Admin được sửa cấu hình API.</p>
             @endif
@@ -398,6 +426,19 @@
                         <span>Media ID: {{ $reel->media_id }}</span>
                     @endif
                 </div>
+                @if ($canEditApi)
+                    <details class="text-xs" data-testid="reel-keywords-edit">
+                        <summary class="cursor-pointer text-sky-700 font-medium">🏷 Sửa từ khoá ngành hàng</summary>
+                        <form method="POST" action="{{ route('admin.social-reels.keywords', $reel) }}" class="mt-2 space-y-2">
+                            @csrf
+                            @method('PUT')
+                            <textarea name="keywords" rows="3" maxlength="500" placeholder="VD: nồi chiên, air fryer, lò nướng. Ngăn cách bằng dấu phẩy, trống = Reels chung"
+                                      class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">{{ $reel->keywords }}</textarea>
+                            <p class="text-gray-400">Khớp không phân biệt hoa thường và dấu (nồi chiên = noi chien). Tối đa 500 ký tự.</p>
+                            <button type="submit" class="px-3 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-medium rounded-lg">Lưu từ khoá</button>
+                        </form>
+                    </details>
+                @endif
                 @if ($reel->verify_error)
                     <p class="text-xs text-red-600">⚠ {{ $reel->verify_error }}</p>
                 @endif
@@ -434,7 +475,14 @@
 
         {{-- Lịch sử comment --}}
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
-            <h3 class="font-semibold text-gray-800 mb-3">50 comment gần nhất</h3>
+            <h3 class="font-semibold text-gray-800 mb-3">100 comment gần nhất</h3>
+            @if ($waitStats)
+                <p class="text-xs text-gray-600 bg-gray-50 rounded-lg p-2 mb-3" data-testid="comment-wait-stats">
+                    ⏱️ Thời gian user chờ (bấm <b>Mua ngay</b> → comment hiện trên Reels), {{ $waitStats['count'] }} comment đã đăng:
+                    gần nhất <b>{{ $waitStats['latest'] }} giây</b> · trung vị <b>{{ $waitStats['median'] }} giây</b>
+                    · 90% dưới <b>{{ $waitStats['p90'] }} giây</b> · chậm nhất <b>{{ $waitStats['max'] }} giây</b>.
+                </p>
+            @endif
             @if ($comments->isEmpty())
                 <p class="text-sm text-gray-400">Chưa có comment nào.</p>
             @else
@@ -481,6 +529,9 @@
                                             };
                                         @endphp
                                         <span class="px-2 py-0.5 rounded-full {{ $badge }}">{{ $comment->status }}</span>
+                                        @if ($comment->waitSeconds() !== null)
+                                            <span class="block mt-0.5 text-gray-500 whitespace-nowrap" title="Từ lúc user bấm Mua ngay tới lúc comment hiện trên Reels">⏱ {{ $comment->waitSeconds() }} giây</span>
+                                        @endif
                                     </td>
                                     <td class="py-1.5 text-red-600 break-all">{{ $comment->error }}</td>
                                 </tr>

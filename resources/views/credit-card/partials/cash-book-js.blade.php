@@ -8,7 +8,8 @@
              * Đối tượng gốc của trình duyệt (MediaRecorder/stream) để NGOÀI state Alpine, vì bị bọc
              * Proxy thì gọi phương thức sẽ lỗi "Illegal invocation".
              */
-            const cbAiMaxRecordSeconds = 30;
+            const cbAiMaxRecordSeconds = 90;
+            const cbAiMaxImages = {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }};
             const cbAiSilenceSeconds = 5;
             const cbAiVoiceLevel = 0.015; // RMS tối thiểu coi là "đang nói"
 
@@ -507,7 +508,7 @@
                     /**
                      * Im lặng liên tục `cbAiSilenceSeconds` giây thì tự dừng. Chưa ai nói câu nào thì HỦY
                      * (không gửi tệp im lặng lên AI vì vẫn tốn tiền). Không đo được thì bỏ qua: vẫn bấm
-                     * "Dừng và gửi" và trần 30 giây vẫn có hiệu lực.
+                     * "Dừng và gửi" và trần 90 giây vẫn có hiệu lực.
                      */
                     aiWatchSilence() {
                         if (! cbAiCtx || ! cbAiStream) return;
@@ -571,20 +572,33 @@
                         this.aiStopRecording();
                     },
 
+                    /** Một hoặc nhiều ảnh ⇒ nén từng ảnh rồi gửi CHUNG một lượt AI. */
                     async aiPickImage(event) {
-                        const file = event.target.files?.[0];
+                        const files = Array.from(event.target.files ?? []);
 
                         event.target.value = '';
 
-                        if (! file) return;
+                        if (files.length === 0) return;
 
                         this.aiError = '';
+
+                        if (files.length > cbAiMaxImages) {
+                            this.aiError = 'Tối đa ' + cbAiMaxImages + ' ảnh mỗi lần. Hãy chọn bớt ảnh.';
+                            return;
+                        }
+
                         this.aiBusy = true;
 
                         try {
-                            await this.aiSend(await cbShrinkImage(file), 'anh.jpg');
+                            const blobs = [];
+
+                            for (const file of files) blobs.push(await cbShrinkImage(file));
+
+                            await this.aiSend(blobs, 'anh.jpg');
                         } catch (e) {
-                            this.aiError = 'Không đọc được ảnh này. Hãy chọn ảnh JPG/PNG khác.';
+                            this.aiError = files.length > 1
+                                ? 'Không đọc được một trong các ảnh. Hãy chọn ảnh JPG/PNG khác.'
+                                : 'Không đọc được ảnh này. Hãy chọn ảnh JPG/PNG khác.';
                         } finally {
                             this.aiBusy = false;
                         }
@@ -594,11 +608,15 @@
                         return 'ai-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
                     },
 
-                    /** Gửi tệp lên server (server gọi AI) và mở màn hình xác nhận. */
+                    /** Gửi tệp (hoặc mảng ảnh) lên server (server gọi AI) và mở màn hình xác nhận. */
                     async aiSend(blob, name) {
                         const body = new FormData();
 
-                        body.append('file', blob, name);
+                        if (Array.isArray(blob)) {
+                            blob.forEach((b, i) => body.append('files[]', b, (i + 1) + '-' + name));
+                        } else {
+                            body.append('file', blob, name);
+                        }
 
                         let response;
                         let payload = {};

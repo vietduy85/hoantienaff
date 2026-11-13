@@ -117,6 +117,9 @@
                                 @endunless
                             </div>
                             <div class="font-mono text-xs text-gray-600 break-all">{{ $account->maskedId() }}</div>
+                            <div class="text-xs {{ $account->shopee_username ? 'text-gray-600' : 'text-amber-600' }}" data-testid="affiliate-account-{{ $account->id }}-username">
+                                Tên TK Shopee: {!! $account->shopee_username ? '<b class="font-mono">'.e($account->shopee_username).'</b>' : 'chưa nhập (đơn chưa gắn nhãn đúng ID được)' !!}
+                            </div>
 
                             <div class="flex flex-wrap items-center gap-1.5" data-testid="affiliate-account-{{ $account->id }}-used-by">
                                 @forelse ($usedBy as $link)
@@ -170,6 +173,11 @@
                         <div>
                             <label class="block text-xs font-semibold text-gray-500 mb-1">Affiliate ID</label>
                             <input type="text" name="external_id" value="{{ $account->external_id }}" maxlength="500" autocomplete="off"
+                                   class="block w-full h-10 px-3 text-sm font-mono border-2 border-gray-200 rounded-xl focus:border-emerald-400 focus:ring-emerald-400">
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-semibold text-gray-500 mb-1">Tên tài khoản Shopee Affiliate <span class="font-normal text-gray-400">(VD: duyvinaaff, gắn nhãn đơn đồng bộ đúng ID)</span></label>
+                            <input type="text" name="shopee_username" value="{{ $account->shopee_username }}" maxlength="64" autocomplete="off"
                                    class="block w-full h-10 px-3 text-sm font-mono border-2 border-gray-200 rounded-xl focus:border-emerald-400 focus:ring-emerald-400">
                         </div>
                         <div>
@@ -238,6 +246,12 @@
                            value="{{ $isStoreForm ? old('external_id') : '' }}" placeholder="VD: 17342330566"
                            class="block w-full h-11 px-3.5 text-sm font-mono border-2 border-gray-200 rounded-xl focus:border-emerald-400 focus:ring-emerald-400 placeholder:font-sans placeholder:text-gray-400">
                 </div>
+                <div class="sm:col-span-2">
+                    <label for="aff-shopee-username" class="block text-sm font-semibold text-gray-700 mb-1">Tên tài khoản Shopee Affiliate <span class="font-normal text-gray-400">(VD: duyvinaaff, để gắn nhãn đơn đồng bộ đúng ID)</span></label>
+                    <input type="text" id="aff-shopee-username" name="shopee_username" maxlength="64" autocomplete="off"
+                           value="{{ $isStoreForm ? old('shopee_username') : '' }}"
+                           class="block w-full h-11 px-3.5 text-sm font-mono border-2 border-gray-200 rounded-xl focus:border-emerald-400 focus:ring-emerald-400">
+                </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -252,7 +266,7 @@
                               class="block w-full px-3.5 py-2.5 text-xs font-mono border-2 border-gray-200 rounded-xl focus:border-emerald-400 focus:ring-emerald-400 placeholder:font-sans placeholder:text-gray-400"></textarea>
                 </div>
             </div>
-            <p class="text-xs text-gray-400">Mỗi ID lấy đơn bằng API key / cookie riêng; đơn lấy được sẽ được gắn nhãn ID đó để thống kê, còn cashback vẫn tính về người dùng như cũ. ID chưa có thông tin riêng thì không đồng bộ riêng.</p>
+            <p class="text-xs text-gray-400">Một API key AddLiveTag có thể lấy đơn của nhiều ID: mỗi dòng đơn ghi tên tài khoản Shopee Affiliate sở hữu đơn, hệ thống gắn nhãn đơn theo "Tên tài khoản Shopee Affiliate" của ID (để thống kê; cashback vẫn tính về người dùng như cũ). Đơn không khớp tên nào thì gắn theo ID của API key đã lấy đơn.</p>
             <p class="text-xs text-gray-400">Thêm xong, chọn ID này cho các kênh ở mục "Kênh đang dùng Affiliate ID nào" phía trên. Facebook / Instagram là link mua qua Reels, tạo cùng lúc với link thường; kênh không chọn ID thì dùng chung link thường. TikTok, Lazada, AccessTrade dùng API với tài khoản mặc định riêng nên không cấu hình ở đây. Đồng bộ đơn hàng vẫn dùng key cấu hình hệ thống.</p>
 
             <button type="submit"

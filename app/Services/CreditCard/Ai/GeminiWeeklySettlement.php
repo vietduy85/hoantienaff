@@ -45,6 +45,9 @@ class GeminiWeeklySettlement
 
         $userIds = GeminiUsageLog::query()
             ->whereNull('settlement_id')
+            // Lượt đã trừ ví ngay sau khi gọi, hoặc đã được miễn phí ⇒ không thu lại.
+            ->whereNull('wallet_transaction_id')
+            ->whereNull('waived_at')
             ->where('created_at', '<', $cutoff)
             ->when($onlyUserId !== null, fn ($q) => $q->where('user_id', $onlyUserId))
             ->distinct()
@@ -82,6 +85,8 @@ class GeminiWeeklySettlement
             $logs = GeminiUsageLog::query()
                 ->where('user_id', $userId)
                 ->whereNull('settlement_id')
+                ->whereNull('wallet_transaction_id')
+                ->whereNull('waived_at')
                 ->where('created_at', '<', $cutoff)
                 ->lockForUpdate()
                 ->get(['id', 'charge_vnd', 'created_at']);

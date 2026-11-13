@@ -197,6 +197,30 @@ class SocialReelAdminTest extends TestCase
         $this->assertSame(0, SocialReel::count());
     }
 
+    public function test_index_shows_user_wait_time_from_buy_click_to_comment_visible(): void
+    {
+        $reel = SocialReel::create(['platform' => 'facebook', 'permalink' => 'https://www.facebook.com/reel/5', 'is_active' => true]);
+        $comment = function (int $wait, array $extra = []) use ($reel) {
+            $c = \App\Models\SocialReelComment::create($extra + [
+                'social_reel_id' => $reel->id, 'user_id' => $this->admin->id, 'platform' => 'facebook', 'message' => 'link',
+                'status' => 'published', 'published_at' => now()->subMinutes(5)->addSeconds($wait),
+            ]);
+            $c->forceFill(['created_at' => now()->subMinutes(5)])->saveQuietly();
+        };
+        $comment(30);
+        $comment(20);
+        $comment(3, ['is_test' => true]);            // comment thử: không tính
+        $comment(0, ['status' => 'pending', 'published_at' => null]); // chưa đăng: không tính
+
+        $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertOk()
+            ->assertSee('100 comment gần nhất')
+            ->assertSee('data-testid="comment-wait-stats"', false)
+            // 2 comment đã đăng; gần nhất là comment tạo sau (20 giây), trung vị 30, chậm nhất 30.
+            ->assertSeeInOrder(['2 comment đã đăng', 'gần nhất', '20 giây', 'trung vị', '30 giây', 'chậm nhất', '30 giây'], false)
+            ->assertSee('⏱ 20 giây')
+            ->assertDontSee('⏱ 3 giây');
+    }
+
     public function test_admin_saves_api_settings_encrypted_and_blank_token_keeps_old(): void
     {
         config(['services.meta.page_token' => null, 'services.meta.page_id' => null, 'services.meta.ig_user_id' => null]);
@@ -398,6 +422,25 @@ class SocialReelAdminTest extends TestCase
         $this->assertSame('9001_777', $log->platform_comment_id);
         $this->assertSame(1, \App\Models\SocialReelComment::count(), 'Reels chưa xác minh không tạo bản ghi');
         $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertSee('thử')->assertSee('published');
+    }
+
+    public function test_api_test_button_posts_short_text_and_reports_api_error(): void
+    {
+        $reel = SocialReel::create(['platform' => 'facebook', 'permalink' => 'https://www.facebook.com/reel/9001', 'media_id' => '9001', 'is_active' => true, 'verified_at' => now()]);
+        $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertSee('data-testid="api-test"', false);
+
+        Http::fake(['graph.test/*' => Http::sequence()
+            ->push(['id' => '9001_5'])
+            ->push(['error' => ['message' => 'Invalid OAuth access token.', 'code' => 190]], 400)]);
+        $this->actingAs($this->admin)->post(route('admin.social-reels.api-test'), ['reel_id' => $reel->id])
+            ->assertSessionHas('success');
+        Http::assertSent(fn ($r) => $r->url() === 'https://graph.test/v23.0/9001/comments' && $r['message'] === 'inbox em nhé');
+        $this->assertTrue(\App\Models\SocialReelComment::firstOrFail()->is_test);
+
+        $this->actingAs($this->admin)->post(route('admin.social-reels.api-test'), ['reel_id' => $reel->id, 'text' => 'thử'])
+            ->assertSessionHas('error');
+
+        $this->actingAs($this->admin)->post(route('admin.social-reels.api-test'), ['reel_id' => 999])->assertSessionHasErrors('reel_id');
     }
 
     public function test_regular_user_cannot_access(): void

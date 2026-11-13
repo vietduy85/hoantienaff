@@ -36,7 +36,7 @@ class TransactionAiExtractTest extends TestCase
             'services.gemini.daily_limit' => 30,
         ]);
 
-        $this->user = User::factory()->create();
+        $this->user = User::factory()->create(['wallet_balance' => 10000]);
         $card = $this->makeUserCard($this->user->id, ['name' => 'VP Cake']);
         $this->cardId = $card->id;
         $this->categoryId = $this->makeSystemCategory(['name' => 'Ăn uống'])->id;
@@ -215,6 +215,102 @@ class TransactionAiExtractTest extends TestCase
         $this->assertStringContainsString('VP Cake | Không rõ', $prompt);
         $this->assertStringContainsString('Ăn uống | Không rõ', $prompt);
         $this->assertStringContainsString('ngày|số tiền|thẻ|danh mục', $prompt);
+    }
+
+    #[Test]
+    public function several_images_are_read_in_one_ai_call_and_count_as_one_quota(): void
+    {
+        $this->fakeGemini("2026-11-06|300000|VP Cake|Ăn uống|KFC\n2026-11-07|45000|VP Cake|Ăn uống|Highlands");
+
+        $this->actingAs($this->user)->postJson(route('credit-cards.api.transactions.ai-extract'), [
+            'files' => [
+                UploadedFile::fake()->image('1.jpg'),
+                UploadedFile::fake()->image('2.jpg'),
+                UploadedFile::fake()->image('3.png'),
+            ],
+        ])->assertOk()->assertJsonCount(2, 'data');
+
+        // MỘT request tới Gemini, chứa đủ 3 ảnh + lời dặn bỏ giao dịch lặp giữa các ảnh.
+        Http::assertSentCount(1);
+        Http::assertSent(function ($r): bool {
+            $parts = $r['contents'][0]['parts'];
+
+            return count(array_filter($parts, fn ($p): bool => isset($p['inline_data']))) === 3
+                && str_contains($parts[0]['text'], 'Có 3 ảnh')
+                && str_contains($parts[0]['text'], 'chỉ ghi MỘT lần');
+        });
+
+        // Một lượt = một dòng chi phí.
+        $this->assertSame(1, \App\Models\GeminiUsageLog::query()->where('user_id', $this->user->id)->count());
+    }
+
+    #[Test]
+    public function too_many_images_or_several_audio_files_are_rejected_without_calling_ai(): void
+    {
+        Http::fake();
+        $max = \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES;
+
+        $images = array_map(fn (int $i) => UploadedFile::fake()->image($i.'.jpg'), range(1, $max + 1));
+        $this->actingAs($this->user)->postJson(route('credit-cards.api.transactions.ai-extract'), ['files' => $images])
+            ->assertStatus(422)->assertJsonValidationErrors('files');
+
+        // Nhiều tệp chỉ nhận ảnh: ghi âm luôn gửi một tệp.
+        $this->actingAs($this->user)->postJson(route('credit-cards.api.transactions.ai-extract'), [
+            'files' => [UploadedFile::fake()->create('a.wav', 40, 'audio/wav'), UploadedFile::fake()->create('b.wav', 40, 'audio/wav')],
+        ])->assertStatus(422);
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function one_recording_can_hold_transactions_on_several_cards(): void
+    {
+        $this->makeUserCard($this->user->id, ['name' => 'Shinhan']);
+        $shinhan = (int) \App\Models\CreditCard\UserCard::query()->where('name', 'Shinhan')->value('id');
+
+        $this->fakeGemini("2026-11-06|300000|VP Cake|Ăn uống\n2026-11-06|1200000|Shinhan|Ăn uống");
+
+        $this->send(UploadedFile::fake()->create('a.wav', 40, 'audio/wav'))
+            ->assertOk()
+            ->assertJsonPath('data.0.card_id', $this->cardId)
+            ->assertJsonPath('data.1.card_id', $shinhan);
+
+        // Thẻ nói trước hay sau số tiền đều phải được hiểu đúng.
+        Http::assertSent(fn ($r): bool => str_contains($r['contents'][0]['parts'][0]['text'], 'NHIỀU THẺ')
+            && str_contains($r['contents'][0]['parts'][0]['text'], 'TRƯỚC hoặc SAU số tiền'));
+    }
+
+    #[Test]
+    public function a_short_or_vietnamese_spelled_card_name_matches_only_when_it_is_unique(): void
+    {
+        $cards = [
+            1 => 'MB Ultimate JCB Viet Duy',
+            2 => 'MSB Mdigi Nam Phương',
+            3 => 'VPCake Visa Viet Duy',
+            4 => 'VPCake Visa Kim Phương',
+        ];
+        $text = implode("\n", array_map(fn (string $card): string => "2026-11-12|100000|{$card}|Không rõ", [
+            'mờ bê',            // đánh vần tiếng Việt → MB
+            'MB',               // tên ngắn, chỉ một thẻ MB (MSB không phải MB)
+            'VP Cake',          // hai thẻ VPCake ⇒ không đoán
+            'VP Cake Kim Phương', // đủ để phân biệt
+            'Không rõ',
+            'vê pê Cake Viet Duy', // đánh vần lẫn tên người
+        ]));
+
+        $rows = app(GeminiTransactionExtractor::class)
+            ->parse($text, CarbonImmutable::parse('2026-11-12'), $cards, [])['rows'];
+
+        $this->assertSame([1, 1, null, 4, null, 3], array_column($rows, 'card_id'));
+    }
+
+    #[Test]
+    public function the_voice_prompt_explains_vietnamese_spelled_bank_names(): void
+    {
+        $prompt = app(GeminiTransactionExtractor::class)
+            ->buildPrompt('audio', CarbonImmutable::parse('2026-11-12'), ['MB Ultimate'], ['Ăn uống']);
+
+        $this->assertStringContainsString('"mờ bê" = MB', $prompt);
     }
 
     #[Test]

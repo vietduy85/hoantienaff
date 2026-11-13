@@ -502,11 +502,11 @@ class AffiliateOrderSyncPerAccountTest extends TestCase
         // Thống kê riêng theo ID ở bảng đếm đơn và bảng hoa hồng tháng.
         $this->assertStringContainsString('daily-orders-shopee-account-'.$a->id, $html);
         $this->assertStringContainsString('daily-orders-shopee-account-'.$b->id, $html);
-        $this->assertStringContainsString('daily-orders-shopee-account-none', $html);
+        $this->assertStringNotContainsString('daily-orders-shopee-account-none', $html);
+        $this->assertStringNotContainsString('Chưa phân loại', $html);
         $this->assertStringContainsString('commission-Shopee-account-'.$a->id, $html);
         $this->assertStringContainsString('ID Alpha', $html);
         $this->assertStringContainsString('ID Beta', $html);
-        $this->assertStringContainsString('Chưa phân loại', $html);
         $this->assertStringContainsString('daily-orders-shopeefood-account-'.$a->id, $html);
 
         // Cột Affiliate ID ở đơn gần đây, và nguồn lấy đơn ở thẻ trạng thái.

@@ -169,11 +169,12 @@
                     </div>
                     <div class="text-right shrink-0">
                         <p x-show="result.platform === 'ShopeeFood'" x-cloak class="text-sm font-bold text-[#079b5b]">Lên đến 4% tổng bill</p>
-                        <p x-show="result.platform !== 'ShopeeFood' && result.user_estimated_cashback != null && result.user_estimated_cashback > 0"
+                        {{-- Đã có số liệu thì hiện luôn, kể cả 0đ (API thiếu giá); chỉ khi chưa có số mới báo đang tính / chưa có dữ liệu. --}}
+                        <p x-show="result.platform !== 'ShopeeFood' && result.user_estimated_cashback != null && result.user_estimated_cashback !== ''"
                            class="text-xl font-extrabold text-[#079b5b] leading-tight"
-                           x-text="'≈ ' + Number(result.user_estimated_cashback).toLocaleString('vi-VN') + 'đ'"></p>
-                        <p x-show="enriching && result.platform !== 'ShopeeFood' && !(result.user_estimated_cashback != null && result.user_estimated_cashback > 0)" class="text-xs font-medium text-gray-400">Đang tính...</p>
-                        <p x-show="!enriching && result.platform !== 'ShopeeFood' && !(result.user_estimated_cashback != null && result.user_estimated_cashback > 0)" class="text-xs font-medium text-gray-400">Chưa có dữ liệu ước tính</p>
+                           x-text="(Number(result.user_estimated_cashback) ? '≈ ' : '') + Number(result.user_estimated_cashback).toLocaleString('vi-VN') + 'đ'"></p>
+                        <p x-show="enriching && result.platform !== 'ShopeeFood' && (result.user_estimated_cashback == null || result.user_estimated_cashback === '')" class="text-xs font-medium text-gray-400">Đang tính...</p>
+                        <p x-show="!enriching && result.platform !== 'ShopeeFood' && (result.user_estimated_cashback == null || result.user_estimated_cashback === '')" class="text-xs font-medium text-gray-400">Chưa có dữ liệu ước tính</p>
                     </div>
                 </div>
                 <div class="flex gap-2">

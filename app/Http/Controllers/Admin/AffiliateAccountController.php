@@ -55,12 +55,14 @@ class AffiliateAccountController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'external_id' => ['required', 'string', 'max:500'],
+            'shopee_username' => self::USERNAME_RULES,
             'sync_api_key' => ['nullable', 'string', 'max:500'],
             'sync_cookie' => ['nullable', 'string', 'max:20000'],
-        ], [], $this->attributeNames());
+        ], ['shopee_username.regex' => self::USERNAME_MESSAGE], $this->attributeNames());
 
         $externalId = trim($validated['external_id']);
         $this->assertUniqueId($externalId);
+        $username = $this->uniqueUsername($validated['shopee_username'] ?? null);
 
         $syncApiKey = trim((string) ($validated['sync_api_key'] ?? ''));
         $syncCookie = ShopeeFoodCookie::normalize((string) ($validated['sync_cookie'] ?? ''));
@@ -75,6 +77,9 @@ class AffiliateAccountController extends Controller
             'external_id' => $externalId,
             'is_active' => true,
         ]);
+        if ($this->hasUsernameColumn()) {
+            $account->forceFill(['shopee_username' => $username])->save();
+        }
         $account->syncPlatforms(AffiliateAccount::MANAGED);
         $this->saveSyncCredentials($account, $syncApiKey, $syncCookie, false, false);
 
@@ -88,14 +93,17 @@ class AffiliateAccountController extends Controller
             // Bỏ trống = giữ ID hiện tại.
             'external_id' => ['nullable', 'string', 'max:500'],
             'is_active' => ['required', 'boolean'],
+            // Bỏ trống = xoá tên (đơn quay về gắn nhãn theo API key đã lấy đơn).
+            'shopee_username' => self::USERNAME_RULES,
             // Bỏ trống = giữ nguyên; thông tin này không bao giờ được đổ lại vào form.
             'sync_api_key' => ['nullable', 'string', 'max:500'],
             'sync_cookie' => ['nullable', 'string', 'max:20000'],
             'clear_sync_api_key' => ['nullable', 'boolean'],
             'clear_sync_cookie' => ['nullable', 'boolean'],
-        ], [], $this->attributeNames());
+        ], ['shopee_username.regex' => self::USERNAME_MESSAGE], $this->attributeNames());
 
         $externalId = trim((string) ($validated['external_id'] ?? ''));
+        $username = $this->uniqueUsername($validated['shopee_username'] ?? null, $account->id);
 
         if ($externalId !== '' && $externalId !== $account->external_id) {
             $this->assertUniqueId($externalId, $account->id);
@@ -107,9 +115,12 @@ class AffiliateAccountController extends Controller
         $this->assertUniqueSecret('sync_api_key', $syncApiKey, $account->id);
         $this->assertUniqueSecret('sync_cookie', $syncCookie, $account->id);
 
-        DB::transaction(function () use ($account, $validated, $syncApiKey, $syncCookie) {
+        DB::transaction(function () use ($account, $validated, $syncApiKey, $syncCookie, $username) {
             $account->name = trim($validated['name']);
             $account->is_active = (bool) $validated['is_active'];
+            if ($this->hasUsernameColumn()) {
+                $account->forceFill(['shopee_username' => $username]);
+            }
             $account->save();
 
             $this->saveSyncCredentials(
@@ -280,6 +291,39 @@ class AffiliateAccountController extends Controller
         }
     }
 
+    /** Chưa chạy migration thêm cột thì bỏ qua tên tài khoản Shopee, form vẫn lưu như cũ. */
+    private function hasUsernameColumn(): bool
+    {
+        return \Illuminate\Support\Facades\Schema::hasColumn('affiliate_accounts', 'shopee_username');
+    }
+
+    /** Tên tài khoản Shopee Affiliate: chữ, số, dấu chấm, gạch dưới, gạch ngang. */
+    private const USERNAME_RULES = ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9._-]+$/'];
+
+    private const USERNAME_MESSAGE = 'Tên tài khoản Shopee chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới, gạch ngang.';
+
+    /** Một tên tài khoản Shopee chỉ thuộc MỘT ID, nếu không đơn sẽ bị gắn nhãn sai. Trống = null. */
+    private function uniqueUsername(?string $value, ?int $ignoreId = null): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '' || ! $this->hasUsernameColumn()) {
+            return null;
+        }
+
+        $duplicate = AffiliateAccount::query()
+            ->when($ignoreId !== null, fn ($q) => $q->whereKeyNot($ignoreId))
+            ->whereRaw('LOWER(shopee_username) = ?', [mb_strtolower($value)])
+            ->first();
+
+        if ($duplicate !== null) {
+            throw ValidationException::withMessages([
+                'shopee_username' => 'Tên tài khoản Shopee này đã được dùng cho "'.$duplicate->name.'".',
+            ]);
+        }
+
+        return $value;
+    }
+
     /**
      * ID lưu mã hoá nên không dùng unique index được — so sánh sau khi giải mã.
      * Một ID chỉ nhập MỘT lần; kênh nào dùng ID nào chọn ở ô "Kênh đang dùng".
@@ -328,6 +372,7 @@ class AffiliateAccountController extends Controller
         return [
             'name' => 'tên gợi nhớ',
             'external_id' => 'Affiliate ID',
+            'shopee_username' => 'tên tài khoản Shopee',
             'sync_api_key' => 'API key AddLiveTag',
             'sync_cookie' => 'cookie ShopeeFood',
             'is_active' => 'trạng thái',

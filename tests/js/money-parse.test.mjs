@@ -90,3 +90,86 @@ test('THOUSAND_VND: đổi nghìn → đồng (giữ hành vi cũ)', () => {
     assert.equal(parse('0,1005'), 100.5);
     assert.equal(parse('4237000.5'), 4237000500);
 });
+
+// Sửa số tiền trong ô đã có sẵn ("8.000.000" → "10.000.000"): trạng thái dở dang khi
+// đang sửa không được làm mất cả cụm nghìn.
+test('VND: nhiều dấu chấm luôn là phân cách nghìn, kể cả lệch nhóm khi đang sửa', () => {
+    const parse = loadParser('VND');
+
+    assert.equal(parse('10.000.000'), 10000000);
+    assert.equal(parse('8.000.00'), 800000);
+    assert.equal(parse('10.0000.000'), 100000000);
+    assert.equal(parse('10000.000'), 10000000);
+    assert.equal(parse('.000.000'), 0);
+    // Một dấu chấm KHÔNG theo sau bởi đúng 3 chữ số vẫn là thập phân.
+    assert.equal(parse('4237000.5'), 4237000.5);
+});
+
+/** Tách một hàm top-level bất kỳ của partial (khớp ngoặc nhọn) — cùng cách với loadParser. */
+function loadFunction(name) {
+    const src = fs.readFileSync(partial, 'utf8');
+    const start = src.indexOf(`function ${name}(`);
+    assert.notEqual(start, -1, `Không tìm thấy ${name}`);
+    let i = src.indexOf('{', start);
+    let depth = 0;
+    for (; i < src.length; i++) {
+        if (src[i] === '{') depth++;
+        else if (src[i] === '}' && --depth === 0) break;
+    }
+
+    return new Function(`${src.slice(start, i + 1)}; return ${name};`)();
+}
+
+/** Ô nhập giả: chỉ cần value + vị trí con trỏ. */
+function fakeInput(value, caret = value.length) {
+    return {
+        value,
+        selectionStart: caret,
+        setSelectionRange(a) { this.selectionStart = a; },
+    };
+}
+
+test('ccMoneyLiveFormat: nhóm lại dấu chấm khi gõ và giữ con trỏ sau đúng chữ số', () => {
+    const live = loadFunction('ccMoneyLiveFormat');
+
+    // Xoá số 8 của "8.000.000" ⇒ giữ các số 0 để gõ tiếp, con trỏ ở đầu.
+    let el = fakeInput('.000.000', 0);
+    live(el);
+    assert.equal(el.value, '000.000');
+    assert.equal(el.selectionStart, 0);
+
+    // Gõ "1" rồi "0" ở đầu ⇒ "10.000.000", con trỏ sau "10".
+    el = fakeInput('1000.000', 1);
+    live(el);
+    assert.equal(el.value, '1.000.000');
+    assert.equal(el.selectionStart, 1);
+
+    el = fakeInput('10.000.000', 2);
+    live(el);
+    assert.equal(el.value, '10.000.000');
+    assert.equal(el.selectionStart, 2);
+
+    // Lỡ xoá một số 0 ở cuối ⇒ hiện ngay con số thật sẽ lưu.
+    el = fakeInput('8.000.00');
+    live(el);
+    assert.equal(el.value, '800.000');
+    assert.equal(el.selectionStart, 7);
+
+    // Gõ liền không dấu ⇒ tự nhóm; phần thập phân sau dấu phẩy giữ nguyên.
+    el = fakeInput('10000000');
+    live(el);
+    assert.equal(el.value, '10.000.000');
+    el = fakeInput('1234,5');
+    live(el);
+    assert.equal(el.value, '1.234,5');
+});
+
+test('ccMoneyLiveFormat: chuỗi kiểu khác (dán từ nơi khác) để nguyên', () => {
+    const live = loadFunction('ccMoneyLiveFormat');
+
+    for (const raw of ['28,005,700', '1,234.56', '1.234,5,6', '12a']) {
+        const el = fakeInput(raw);
+        assert.equal(live(el), raw);
+        assert.equal(el.value, raw);
+    }
+});

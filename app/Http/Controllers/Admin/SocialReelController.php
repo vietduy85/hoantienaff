@@ -32,9 +32,12 @@ class SocialReelController extends Controller
 
     public function index(MetaGraphClient $meta, MetaConfig $config): View
     {
+        $comments = SocialReelComment::query()->with(['reel', 'user', 'linkRequest'])->latest('id')->limit(100)->get();
+
         return view('admin.social-reels.index', [
             'reels' => SocialReel::query()->orderByDesc('id')->get(),
-            'comments' => SocialReelComment::query()->with(['reel', 'user', 'linkRequest'])->latest('id')->limit(50)->get(),
+            'comments' => $comments,
+            'waitStats' => $this->waitStats($comments),
             'botPage' => app(ReelBotService::class)->pageName(),
             'pickMode' => app(ReelCommentService::class)->pickMode(),
             'pickMax' => app(ReelCommentService::class)->pickMax(),
@@ -54,6 +57,35 @@ class SocialReelController extends Controller
         ]);
     }
 
+    /**
+     * Thời gian user chờ: từ lúc bấm "Mua ngay" (tạo comment) tới lúc comment hiện trên Reels (published_at,
+     * bot báo ngay khi thấy comment). Chỉ tính comment thật đã đăng.
+     *
+     * @return array{count: int, latest: int, median: int, p90: int, max: int}|null
+     */
+    private function waitStats(\Illuminate\Support\Collection $comments): ?array
+    {
+        $waits = $comments
+            ->filter(fn (SocialReelComment $c) => $c->waitSeconds() !== null)
+            ->map(fn (SocialReelComment $c) => $c->waitSeconds())
+            ->values();
+
+        if ($waits->isEmpty()) {
+            return null;
+        }
+
+        $sorted = $waits->sort()->values();
+        $n = $sorted->count();
+
+        return [
+            'count' => $n,
+            'latest' => $waits->first(),
+            'median' => $sorted[intdiv($n, 2)],
+            'p90' => $sorted[min($n - 1, (int) floor($n * 0.9))],
+            'max' => $sorted->last(),
+        ];
+    }
+
     /** Hàng chờ comment: link user bấm "Mua ngay" qua Reels, gộp theo Reels để admin dán 1 lần bằng Page. */
     public function queue(ReelCommentService $service, ReelBotService $bot): View
     {
@@ -64,22 +96,31 @@ class SocialReelController extends Controller
             'bot' => $bot,
             'botState' => $bot->state(),
             'botLog' => $bot->todayLog(),
+            'apiPage' => app(MetaConfig::class)->tokenInfo()['page_name'] ?? null,
             'testReels' => SocialReel::query()->usable()->where('platform', SocialReel::FACEBOOK)->orderByDesc('id')->get(['id', 'title', 'permalink']),
             'canEditBot' => (bool) auth()->user()?->hasRole('Admin'),
+            'template' => $service->template(),
+            'templatePreview' => $service->renderBatch([
+                ['name' => 'Nồi chiên không dầu 5L', 'link' => 'https://s.shopee.vn/vidu1'],
+                ['name' => 'Áo thun cotton nam', 'link' => 'https://s.shopee.vn/vidu2'],
+            ]),
         ]);
     }
 
     /** Số link đang chờ, cho cảnh báo trên màn hình admin (gọi định kỳ). Bot đang tự đăng thì không cần báo. */
     public function queueStatus(ReelCommentService $service, ReelBotService $bot): JsonResponse
     {
+        // Trang hàng chờ đang mở: đánh thức lại tiến trình API nếu bị ngắt (worker khởi động lại...). Job unique nên không trùng.
+        ReelBotService::kickApi();
+
         return response()->json($service->queueStats() + ['auto' => $bot->auto(), 'bot' => $bot->status()]);
     }
 
     /** Chuyển chế độ đăng tay / bot tự đăng và nhịp đăng. Chỉ Admin. */
-    public function updateBot(Request $request, ReelBotService $bot): RedirectResponse
+    public function updateBot(Request $request, ReelBotService $bot, MetaGraphClient $meta): RedirectResponse
     {
         $validated = $request->validate([
-            'mode' => ['required', Rule::in([ReelBotService::MANUAL, ReelBotService::AUTO])],
+            'mode' => ['required', Rule::in(ReelBotService::MODES)],
             'interval' => ['required', 'integer', 'min:'.ReelBotService::MIN_INTERVAL, 'max:'.ReelBotService::MAX_INTERVAL],
             'daily_cap' => ['required', 'integer', 'min:1', 'max:200'],
             'poll' => ['nullable', 'integer', 'min:'.ReelBotService::MIN_POLL, 'max:'.ReelBotService::MAX_POLL],
@@ -93,6 +134,15 @@ class SocialReelController extends Controller
             return back()->with('error', 'Chưa có mã bot: bấm "Tạo mã bot" và cài vào tools/reel-bot trước.');
         }
 
+        if ($validated['mode'] === ReelBotService::API) {
+            if (! $meta->configured(\App\Models\SocialReel::FACEBOOK)) {
+                return back()->with('error', 'Chưa kết nối API Facebook: vào Kho Reels > API Facebook / Instagram để lấy token Page trước.');
+            }
+            if (! \App\Support\LinkEnrichment::viaQueue()) {
+                return back()->with('error', 'Chế độ API cần worker queue chạy nền (LINK_ENRICH_VIA_QUEUE=true) nhưng hiện đang tắt.');
+            }
+        }
+
         $bot->configure(
             $validated['mode'],
             (int) $validated['interval'],
@@ -100,9 +150,34 @@ class SocialReelController extends Controller
             isset($validated['poll']) ? (int) $validated['poll'] : null,
         );
 
-        return redirect()->route('admin.social-reels.queue')->with('success', $validated['mode'] === ReelBotService::AUTO
-            ? 'Đã bật bot tự đăng.'
-            : 'Đã chuyển về đăng tay.');
+        return redirect()->route('admin.social-reels.queue')->with('success', match ($validated['mode']) {
+            ReelBotService::AUTO => 'Đã bật bot tự đăng.',
+            ReelBotService::API => 'Đã bật đăng qua API Facebook: máy chủ tự đăng hàng chờ theo nhịp đã đặt.',
+            default => 'Đã chuyển về đăng tay.',
+        });
+    }
+
+    /** Mẫu câu comment Reels (bot và API dùng chung): tiêu đề, dòng mỗi sản phẩm (bắt buộc có {link}), chân. Chỉ Admin. */
+    public function updateTemplate(Request $request, ReelCommentService $service): RedirectResponse
+    {
+        if ($request->boolean('reset')) {
+            $service->resetTemplate();
+
+            return redirect()->route('admin.social-reels.queue')->with('success', 'Đã quay về mẫu câu mặc định.');
+        }
+
+        $max = ReelCommentService::TEMPLATE_MAX;
+        $validated = $request->validate([
+            'header' => ['nullable', 'string', 'max:'.$max['header']],
+            'item' => ['required', 'string', 'max:'.$max['item'], 'regex:/\{link\}/'],
+            'footer' => ['nullable', 'string', 'max:'.$max['footer']],
+        ], [
+            'item.regex' => 'Mẫu dòng sản phẩm phải có {link} để chèn link hoàn tiền.',
+        ], ['header' => 'tiêu đề', 'item' => 'mẫu dòng sản phẩm', 'footer' => 'chân comment']);
+
+        $service->configureTemplate($validated['header'] ?? '', $validated['item'], $validated['footer'] ?? '');
+
+        return redirect()->route('admin.social-reels.queue')->with('success', 'Đã lưu mẫu câu comment. Bot và API dùng mẫu mới từ lô kế tiếp.');
     }
 
     /** Cách chọn Reels cho mỗi link (cân bằng / ngẫu nhiên / lần lượt) và hạn mức link mỗi Reels. Chỉ Admin. */
@@ -403,6 +478,47 @@ class SocialReelController extends Controller
             $result['ok']
                 ? $result['message'].' Mã comment: '.$result['comment_id']
                 : 'Comment thử thất bại: '.$result['message'],
+        );
+    }
+
+    /** Sửa từ khoá của một Reels đã có trong kho (trống = Reels chung). Chỉ Admin. */
+    public function updateKeywords(Request $request, SocialReel $reel): RedirectResponse
+    {
+        $validated = $request->validate(['keywords' => ['nullable', 'string', 'max:500']], [], ['keywords' => 'từ khoá']);
+
+        // Chuẩn hoá: bỏ khoảng trắng thừa, bỏ từ khoá rỗng/trùng, giữ nguyên dấu để dễ đọc.
+        $list = collect(explode(',', (string) ($validated['keywords'] ?? '')))
+            ->map(fn ($k) => trim((string) preg_replace('/\s+/u', ' ', $k)))
+            ->filter()
+            ->unique(fn ($k) => mb_strtolower($k))
+            ->values();
+
+        $reel->update(['keywords' => $list->isEmpty() ? null : mb_substr($list->implode(', '), 0, 500)]);
+
+        return redirect()->route('admin.social-reels.index')->with('success', $list->isEmpty()
+            ? 'Đã chuyển Reels thành Reels chung (không có từ khoá).'
+            : 'Đã lưu '.$list->count().' từ khoá cho Reels.');
+    }
+
+    /** Nút "Comment thử API Facebook": đăng một câu ngắn lên Reels đã chọn để kiểm tra token / quyền. Chỉ Admin. */
+    public function apiTest(Request $request, ReelCommentService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'reel_id' => ['required', 'integer', Rule::exists('social_reels', 'id')->where('platform', SocialReel::FACEBOOK)],
+            'text' => ['nullable', 'string', 'max:300'],
+        ], [], ['reel_id' => 'Reels']);
+
+        $result = $service->postApiTest(
+            SocialReel::findOrFail($validated['reel_id']),
+            filled($validated['text'] ?? null) ? $validated['text'] : 'inbox em nhé',
+            $request->user()->id,
+        );
+
+        return redirect()->route('admin.social-reels.index')->with(
+            $result['ok'] ? 'success' : 'error',
+            $result['ok']
+                ? '✅ API Facebook hoạt động: '.$result['message'].' Mã comment: '.$result['comment_id']
+                : '❌ API Facebook chưa đăng được: '.$result['message'],
         );
     }
 

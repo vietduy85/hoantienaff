@@ -211,8 +211,11 @@
                 decimal = parts[1];
             }
         } else if (hasDot) {
-            // Chấm đơn, khớp nhóm 3 ⇒ phân cách nghìn; không khớp ⇒ thập phân.
-            if (/^\d{1,3}(\.\d{3})+$/.test(text)) {
+            // Chỉ có dấu chấm (kiểu vi-VN): NHIỀU dấu chấm ⇒ luôn là phân cách nghìn, kể cả khi
+            // lệch nhóm 3 lúc đang sửa dở ("8.000.00", "10.0000.000") — số thập phân chỉ có
+            // MỘT dấu. Một dấu chấm + đúng 3 chữ số sau ⇒ phân cách nghìn ("4.237",
+            // "10000.000"); còn lại ⇒ thập phân ("4237000.5").
+            if ((text.match(/\./g) || []).length > 1 || /^\d+\.\d{3}$/.test(text)) {
                 integer = text.replace(/\./g, '');
             } else {
                 const dot = text.lastIndexOf('.');
@@ -230,6 +233,45 @@
         const exponent = window.ccMoneyUnit === 'THOUSAND_VND' ? 100000 : 100;
 
         return sign * ((whole * exponent) + fraction) / 100;
+    }
+
+    /**
+     * Nhóm lại dấu chấm nghìn NGAY KHI GÕ và giữ con trỏ đúng chỗ (tính theo số chữ số đứng
+     * trước con trỏ). Người dùng luôn thấy đúng con số sẽ được lưu: sửa "8.000.000" thành
+     * "10.000.000" hay lỡ xoá mất một số 0 ("8.000.00" ⇒ hiện "800.000") đều thấy ngay.
+     *
+     * Chỉ áp cho kiểu gõ vi-VN: chữ số + dấu chấm nghìn, tối đa MỘT dấu phẩy thập phân.
+     * Chuỗi khác (dán "28,005,700", "1,234.56"…) để nguyên cho `ccMoneyParseInput()` đọc.
+     * Số 0 đứng đầu GIỮ NGUYÊN khi đang gõ (xoá số 8 của "8.000.000" còn "000.000" để gõ
+     * tiếp "10"); blur thì ô về dạng chuẩn. Trả chuỗi cuối cùng trong ô.
+     */
+    // eslint-disable-next-line no-unused-vars
+    function ccMoneyLiveFormat(el) {
+        const raw = String(el.value ?? '');
+
+        if (!/^-?[\d.]*(,\d*)?$/.test(raw)) return raw;
+
+        const significant = (s) => s.replace(/[^\d,-]/g, '').length;
+        const caret = el.selectionStart ?? raw.length;
+        const before = significant(raw.slice(0, caret));
+
+        const negative = raw.startsWith('-');
+        const [integer, decimal] = raw.replace(/[^\d,]/g, '').split(',');
+        const text = (negative ? '-' : '')
+            + integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+            + (decimal !== undefined ? ',' + decimal : '');
+
+        if (text === raw) return raw;
+
+        let pos = 0;
+        for (let seen = 0; pos < text.length && seen < before; pos++) {
+            if (/[\d,-]/.test(text[pos])) seen++;
+        }
+
+        el.value = text;
+        try { el.setSelectionRange(pos, pos); } catch (e) { /* ô không hỗ trợ chọn vùng */ }
+
+        return text;
     }
 </script>
 @endonce

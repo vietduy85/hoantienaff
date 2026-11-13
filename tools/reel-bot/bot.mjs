@@ -125,13 +125,13 @@ const countText = (page, needle) => page.evaluate((n) => document.body.innerText
 
 async function typeMessage(page, box, message) {
     await box.click();
-    await sleep(rand(500, 1200));
+    await sleep(rand(300, 600));
     const lines = message.split('\n');
     for (let i = 0; i < lines.length; i++) {
         if (lines[i]) await page.keyboard.insertText(lines[i]);
         // Shift+Enter xuống dòng; Enter sẽ gửi comment.
         if (i < lines.length - 1) await page.keyboard.press('Shift+Enter');
-        await sleep(rand(150, 450));
+        await sleep(rand(80, 200));
     }
 }
 
@@ -142,16 +142,105 @@ async function shot(page, name) {
     return file;
 }
 
-/** Đăng 1 lô. Trả { result, error } theo API report: posted | failed | uncertain | blocked | dry_run. */
-async function postBatch(context, job) {
-    const page = await context.newPage();
-    let submitted = false;
-    try {
-        if (!/^https:\/\/(www\.|m\.|web\.)?facebook\.com\//i.test(job.reel_url) && !/^https:\/\/fb\.watch\//i.test(job.reel_url)) {
-            return { result: 'failed', error: 'Link Reels không phải Facebook, bot không xử lý.' };
+// Giữ sẵn MỖI Reels một tab: lần sau đăng vào đúng Reels đó thì khỏi tải lại trang. Tab quá cũ thì tải lại cho mới,
+// quá số tab tối đa thì đóng tab lâu nhất; đăng lỗi thì đóng tab để lần sau mở mới.
+const MAX_REEL_TABS = 8;
+const REEL_TAB_MAX_AGE = 60 * 60 * 1000;
+const reelTabs = new Map(); // reel_url -> { page, openedAt } (thứ tự Map = dùng lâu nhất trước)
+const COMPOSER_READY = ['div[role="textbox"][contenteditable="true"]', ...COMMENT_OPENERS.map((l) => `[aria-label="${l}"]`)].join(', ');
+
+const composerReady = (page, timeout) => page.locator(COMPOSER_READY).first()
+    .waitFor({ state: 'visible', timeout }).then(() => true, () => false);
+
+function forgetReelTab(url, page) {
+    if (reelTabs.get(url)?.page === page) reelTabs.delete(url);
+}
+
+const freshTab = (kept) => kept && !kept.page.isClosed() && Date.now() - kept.openedAt < REEL_TAB_MAX_AGE;
+
+/** Tab của Reels: dùng lại tab đang giữ nếu ô bình luận còn sẵn, không thì (tải lại / mở mới) như trước. */
+async function openReel(context, url, timings = {}) {
+    const kept = reelTabs.get(url);
+    reelTabs.delete(url);
+    timings.reused = false;
+
+    if (freshTab(kept)) {
+        await kept.page.bringToFront().catch(() => {});
+        if (await composerReady(kept.page, 3000)) {
+            reelTabs.set(url, kept);
+            await sleep(rand(300, 800));
+            timings.reused = true;
+            return kept.page;
         }
-        await page.goto(job.reel_url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-        await sleep(rand(4000, 8000));
+    }
+
+    const reuse = kept && !kept.page.isClosed();
+    const page = reuse ? kept.page : await context.newPage();
+    try {
+        await page.bringToFront().catch(() => {});
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        // Chờ tới khi ô/nút bình luận hiện, rồi nghỉ ngắn như người xem. Không thấy trong 15 giây thì vẫn
+        // đi tiếp để detectBlock/findComposer báo lỗi cụ thể.
+        await composerReady(page, 15000);
+        await sleep(rand(1000, 2000));
+    } catch (e) {
+        await page.close().catch(() => {});
+        throw e;
+    }
+
+    while (reelTabs.size >= MAX_REEL_TABS) {
+        const [oldUrl, old] = reelTabs.entries().next().value;
+        reelTabs.delete(oldUrl);
+        old.page.close().catch(() => {});
+    }
+    reelTabs.set(url, { page, openedAt: Date.now() });
+    if (!reuse) page.once('close', () => forgetReelTab(url, page));
+
+    return page;
+}
+
+const isFacebookUrl = (url) => /^https:\/\/(www\.|m\.|web\.)?facebook\.com\//i.test(url) || /^https:\/\/fb\.watch\//i.test(url);
+
+// Reels máy chủ gửi (config.reel_urls, chỉ khi đang chạy tự động). Lúc rảnh bot mở sẵn từng tab, mở luôn ô bình luận,
+// để comment đầu tiên của mỗi Reels (kể cả ngay sau khi chạy lại bot) khỏi phải tải trang.
+let warmUrls = [];
+const warmFailed = new Set(); // mở sẵn lỗi thì bỏ qua đến lần chạy lại bot, tránh mở đi mở lại
+
+/** Mở sẵn 1 Reels chưa có tab (hoặc tab đã cũ). Mỗi lần rảnh chỉ mở 1 tab để không giữ chân việc mới quá lâu. */
+async function warmOneReel() {
+    const url = warmUrls.find((u) => isFacebookUrl(u) && !warmFailed.has(u) && !freshTab(reelTabs.get(u)));
+    if (!url) return;
+    let page = null;
+    try {
+        page = await openReel(await getContext(), url);
+        if (await detectBlock(page)) throw new Error('Facebook chặn / yêu cầu đăng nhập');
+        await findComposer(page);
+        log(`Đã mở sẵn tab Reels ${url}`);
+    } catch (e) {
+        log('Không mở sẵn được tab Reels:', String(e.message || e).slice(0, 150));
+        warmFailed.add(url);
+        if (page) { forgetReelTab(url, page); page.close().catch(() => {}); }
+    }
+}
+
+/**
+ * Đăng 1 lô. Trả { result, error, timings } theo API report: posted | failed | uncertain | blocked | dry_run.
+ * timings: mili giây từng bước (open, composer, type, confirm) để admin xem chậm ở đâu.
+ * Đăng xong trả thêm shotLater: chụp ảnh sau khi đã báo máy chủ (không làm user chờ thêm).
+ */
+async function postBatch(context, job, timings = {}) {
+    if (!isFacebookUrl(job.reel_url)) {
+        return { result: 'failed', error: 'Link Reels không phải Facebook, bot không xử lý.' };
+    }
+
+    let page = null;
+    let submitted = false;
+    let keepTab = false;
+    let t = Date.now();
+    const lap = (step) => { const now = Date.now(); timings[step] = now - t; t = now; };
+    try {
+        page = await openReel(context, job.reel_url, timings);
+        lap('open');
 
         let block = await detectBlock(page);
         if (block) return { result: 'blocked', error: block };
@@ -173,40 +262,49 @@ async function postBatch(context, job) {
             for (const n of needles) if (await countText(page, n) > before.get(n)) return true;
             return false;
         };
+        lap('composer');
 
         await typeMessage(page, box, job.message);
-        await sleep(rand(1000, 2500));
+        await sleep(rand(500, 1000));
+        lap('type');
 
         if (DRY) {
             const file = await shot(page, 'dry-run');
             await page.keyboard.press('Control+A');
             await page.keyboard.press('Backspace');
             log('Chạy thử: đã gõ nhưng KHÔNG gửi. Ảnh:', file);
+            keepTab = true;
             return { result: 'dry_run', error: null };
         }
 
         await page.keyboard.press('Enter');
         submitted = true;
 
-        // Xác nhận: link đầu tiên phải xuất hiện thêm trên trang trong ~25 giây.
-        for (let i = 0; i < 25; i++) {
-            await sleep(1000);
+        // Xác nhận: link đầu tiên phải xuất hiện thêm trên trang trong ~25 giây (kiểm tra mỗi 0,5 giây).
+        for (let i = 0; i < 50; i++) {
+            await sleep(500);
             block = await detectBlock(page);
             if (block) return { result: 'uncertain', error: block };
             // Comment phải hiện ra VÀ hết trạng thái "Posting..." (Facebook đã nhận) mới tính là đã đăng.
             if (needles.length && await appeared() && !(await stillPosting(page))) {
-                await shot(page, 'posted');
-                return { result: 'posted', error: null };
+                lap('confirm');
+                keepTab = true;
+                const posted = page;
+                return { result: 'posted', error: null, timings, shotLater: () => shot(posted, 'posted') };
             }
         }
         const file = await shot(page, 'uncertain');
         return { result: 'uncertain', error: `Đã bấm gửi nhưng không thấy comment hiện ra (ảnh ${file}).` };
     } catch (e) {
-        await shot(page, 'error');
+        if (page) await shot(page, 'error');
         return { result: submitted ? 'uncertain' : 'failed', error: String(e.message || e).slice(0, 400) };
     } finally {
-        await sleep(rand(2000, 4000));
-        await page.close().catch(() => {});
+        // Đăng xong: giữ tab cho lần sau. Lỗi / không chắc / bị chặn: bỏ tab, đóng sau vài giây nhưng KHÔNG chờ
+        // (kết quả được báo về máy chủ ngay, giờ "đã đăng" khớp lúc user thấy comment).
+        if (page && !keepTab) {
+            forgetReelTab(job.reel_url, page);
+            setTimeout(() => { page.close().catch(() => {}); }, rand(2000, 4000));
+        }
     }
 }
 
@@ -225,7 +323,7 @@ let ctx = null;
 async function getContext() {
     if (!ctx) {
         const created = await launch();
-        created.on('close', () => { if (ctx === created) ctx = null; });
+        created.on('close', () => { if (ctx === created) { ctx = null; reelTabs.clear(); } });
         ctx = created;
     }
     return ctx;
@@ -234,6 +332,7 @@ async function getContext() {
 async function closeContext() {
     const current = ctx;
     ctx = null;
+    reelTabs.clear();
     if (current) await current.close().catch(() => {});
 }
 
@@ -252,7 +351,9 @@ async function applyConfig(config) {
     active.page = page;
     active.profile = profile;
 
-    const poll = Math.max(5, Math.min(60, Number(config.poll_seconds) || 15));
+    warmUrls = Array.isArray(config.reel_urls) ? config.reel_urls.slice(0, MAX_REEL_TABS) : [];
+
+    const poll = Math.max(2, Math.min(60, Number(config.poll_seconds) || 15));
     if (poll !== active.poll) log(`Đổi nhịp quét hàng chờ: ${active.poll} → ${poll} giây`);
     active.poll = poll;
 }
@@ -301,7 +402,8 @@ async function handleCommand(cmd) {
         const { reel_url: reelUrl, text } = cmd.payload || {};
         if (!reelUrl || !text) { await ack(cmd.id, 'failed', 'Lệnh thiếu Reels hoặc nội dung.'); return; }
         await ack(cmd.id, 'running', `Đang đăng comment thử "${String(text).slice(0, 40)}"…`);
-        const outcome = await postBatch(await getContext(), { reel_url: reelUrl, message: String(text), verify_text: '', verify_name: String(text).slice(0, 25) });
+        const { shotLater, ...outcome } = await postBatch(await getContext(), { reel_url: reelUrl, message: String(text), verify_text: '', verify_name: String(text).slice(0, 25) });
+        if (shotLater) await shotLater();
         log(`Comment thử: ${outcome.result}${outcome.error ? ' - ' + outcome.error : ''}`);
         await ack(cmd.id, outcome.result === 'posted' ? 'done' : 'failed',
             outcome.result === 'posted' ? `Đã đăng comment thử lên Reels dưới tên Page "${active.page}".` : `${outcome.result}: ${outcome.error || 'không đăng được'}`);
@@ -335,9 +437,15 @@ async function run() {
             await applyConfig(job.config);
             if (job.action === 'post') {
                 log(`Đăng ${job.ids.length} sản phẩm lên ${job.reel_url}`);
-                const outcome = await postBatch(await getContext(), job);
+                const started = Date.now();
+                const hadBrowser = ctx !== null;
+                const context = await getContext();
+                const timings = hadBrowser ? {} : { browser: Date.now() - started };
+                const { shotLater, ...outcome } = await postBatch(context, job, timings);
                 const reply = await api('report', { ids: job.ids, ...outcome });
                 log(`Kết quả: ${outcome.result}${outcome.error ? ' - ' + outcome.error : ''}`);
+                if (outcome.timings) log('Thời gian (ms):', JSON.stringify(outcome.timings));
+                if (shotLater) await shotLater();
                 if (!DRY && (['blocked', 'uncertain'].includes(outcome.result) || reply.mode !== 'auto')) {
                     // Bot vẫn chạy và hỏi việc (máy chủ trả "đang đăng tay"), admin kiểm tra rồi bật lại trên web.
                     log('Máy chủ đã chuyển về đăng tay. Hãy kiểm tra trên trang Hàng chờ Reels / Cấu hình Bot.');
@@ -353,6 +461,7 @@ async function run() {
                     if (job.reason !== lastReason) log(job.reason || job.action);
                     lastReason = job.reason;
                     wait = Number(job.retry_after) || 15;
+                    if (!DRY) await warmOneReel();
                 }
                 if (ONCE) break;
             }

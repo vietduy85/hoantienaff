@@ -22,9 +22,19 @@
     UI khoá để lý do rõ ràng chứ không phải để chặn.
 --}}
 <x-credit-card.layout
-    :title="$card->name ?: 'Lịch sử giao dịch'"
+    title="Sao kê giao dịch"
     :subtitle="'Lịch sử giao dịch của thẻ này'"
+    :context="$card->name ?: 'Thẻ tín dụng'"
+    :appbar="true"
     active="index">
+
+    {{-- Mobile: nút lọc trên thanh tiêu đề (PC có nút "Bộ lọc" ở page-head). --}}
+    <x-slot name="appbarAction">
+        <button type="button" class="icon-btn" aria-label="Bộ lọc" data-testid="tx-filter-toggle-mobile"
+                onclick="window.dispatchEvent(new CustomEvent('cc-tx-filter'))">
+            <x-credit-card.icon name="filter" :size="20" />
+        </button>
+    </x-slot>
 
     @php
         // URL gọi API lấy từ `route()` ở controller, KHÔNG gõ tay trong JS.
@@ -55,151 +65,233 @@
         $queryFor = fn (int $target): string => request()->fullUrlWithQuery(['page' => $target]);
     @endphp
 
-    <div class="space-y-4">
-        {{-- Đường dẫn quay lại: luôn có nút "quay lại" trên điện thoại, nơi
-             trình duyệt không hiện nút back hệ thống một cách đáng tin cậy. --}}
-        <a href="{{ route('credit-cards.index') }}"
-           class="inline-flex items-center gap-1.5 h-10 px-3 -ml-3 rounded-xl text-sm font-medium text-gray-600 hover:bg-white hover:text-gray-800 transition-colors">
-            <span aria-hidden="true">&larr;</span> Về Tổng quan
-        </a>
+    @php
+        $periodLabel = fn ($period): string => $period->period_start?->format('d/m').'–'.$period->period_end?->format('d/m/y');
+        $hasExtraFilter = isset($filters['category_id']) || isset($filters['keyword']);
+    @endphp
 
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 space-y-3">
-            <div class="flex items-start justify-between gap-3 min-w-0">
-                <div class="min-w-0">
-                    {{-- Tên thẻ do user đặt; chỉ thêm 4 số cuối để phân biệt,
-                         không hiện tên ngân hàng (đã xem ở Quản lý thẻ) và tuyệt
-                         đối không hiện số thẻ đầy đủ. --}}
-                    <h3 class="font-bold text-gray-800 break-words">
-                        {{ $card->name ?: 'Thẻ tín dụng' }}
-                        @if ($card->card_number_last4)
-                            <span class="font-normal text-gray-400">· •••• {{ $card->card_number_last4 }}</span>
-                        @endif
-                    </h3>
-                    <p class="text-xs text-gray-500 mt-0.5">
-                        {{-- Đếm gộp trong MỘT span: server render "{{ $total }} giao dịch"
-                     (text liền mạch cho test/SEO), Alpine ghi đè khi xoá dòng. --}}
-                        <span x-text="total + ' giao dịch'">{{ $total }} giao dịch</span> · Ngày chốt bảng kê: hàng {{ $card->statement_day }}
-                    </p>
-                </div>
-                <a href="{{ route('credit-cards.manage') }}"
-                   class="shrink-0 inline-flex items-center h-10 px-3 bg-gray-50 hover:bg-gray-100 text-gray-600 text-sm font-semibold rounded-xl transition-colors">
-                    Sửa thẻ
-                </a>
+    {{-- Toàn bộ điều khiển (kỳ · danh mục · từ khoá · sắp xếp) nằm trong MỘT form GET:
+         chạy không cần JS, URL chia sẻ/bookmark được; đổi kỳ hoặc sắp xếp thì gửi luôn. --}}
+    {{-- MỘT scope Alpine cho cả trang: bộ đếm ở khối tổng kết trừ ngay khi xoá một dòng. --}}
+    @php
+        // Nhập giao dịch cho thẻ này = form nhập của Tổng quan, chọn sẵn thẻ, xong quay lại đây.
+        $addUrl = $card->isUsable()
+            ? route('credit-cards.index', ['nhap' => 1, 'the' => $card->id, 've' => request()->getRequestUri()])
+            : route('credit-cards.index', ['nhap' => 1]);
+    @endphp
+    {{-- Nút "Nhập giao dịch" ở sidebar PC phát `cc-open-transaction` (layout coi trang này là Tổng
+         quan) — trang không có form nên chuyển sang form nhập của Tổng quan. --}}
+    <div x-data="creditCardHistory(@js($historyState))" class="tx-page"
+         @cc-open-transaction.window="window.location.href = @js($addUrl)">
+    <form method="GET" action="{{ route('credit-cards.transactions', ['userCard' => $card->id]) }}"
+          class="tx-form" data-testid="tx-filter-form"
+          x-data="{ filterOpen: @js($hasExtraFilter) }" @cc-tx-filter.window="filterOpen = ! filterOpen">
+
+        <div class="page-head">
+            <div>
+                <h1>Sao kê giao dịch</h1>
+                {{-- Tên thẻ do user đặt + 4 số cuối để phân biệt; tuyệt đối không hiện số thẻ đầy đủ. --}}
+                <p>
+                    {{ $card->name ?: 'Thẻ tín dụng' }}@if ($card->card_number_last4) · •••• {{ $card->card_number_last4 }}@endif
+                    · <span x-text="total + ' giao dịch'">{{ $total }} giao dịch</span>
+                    · Ngày chốt bảng kê: hàng {{ $card->statement_day }}
+                </p>
             </div>
-
-            {{-- Bộ lọc. GET thường ⇒ nút "Lọc" chạy mà không cần JS, và URL có thể
-                 chia sẻ/bookmark lại. --}}
-            <form method="GET" action="{{ route('credit-cards.transactions', ['userCard' => $card->id]) }}"
-                  class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 pt-1">
-                <select name="period_id" aria-label="Lọc theo kỳ sao kê"
-                        class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                    <option value="">Tất cả kỳ</option>
-                    @foreach ($periods as $period)
-                        <option value="{{ $period->id }}" @selected((int) ($filters['period_id'] ?? 0) === (int) $period->id)>
-                            {{ $period->period_start?->format('d/m') }}–{{ $period->period_end?->format('d/m/Y') }}
-                            @if ($period->isFinalized()) (đã chốt) @endif
-                        </option>
-                    @endforeach
-                </select>
-
-                <select name="category_id" aria-label="Lọc theo danh mục"
-                        class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                    <option value="">Tất cả danh mục</option>
-                    @foreach ($categories as $category)
-                        <option value="{{ $category['id'] }}" @selected((int) ($filters['category_id'] ?? 0) === $category['id'])>
-                            {{ $category['name'] }}
-                        </option>
-                    @endforeach
-                </select>
-
-                <div class="flex gap-2">
-                    <input type="search" name="keyword" value="{{ $filters['keyword'] ?? '' }}"
-                           placeholder="Tìm ghi chú…" aria-label="Tìm theo ghi chú"
-                           class="w-full sm:w-40 h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                    <button type="submit"
-                            class="shrink-0 inline-flex items-center justify-center h-12 px-4 rounded-2xl bg-gray-800 hover:bg-gray-900 text-white text-sm font-bold transition-colors">
-                        Lọc
-                    </button>
-                </div>
-            </form>
+            <div class="actions">
+                <a href="{{ route('credit-cards.manage') }}" class="btn">Sửa thẻ</a>
+                <button type="button" class="btn" @click="filterOpen = ! filterOpen" :aria-expanded="filterOpen ? 'true' : 'false'" data-testid="tx-filter-toggle">
+                    <x-credit-card.icon name="filter" :size="16" />Bộ lọc
+                </button>
+            </div>
         </div>
 
-        {{-- ═══ Danh sách giao dịch ═══
-             Mỗi dòng là một khối dọc: trên là ngày + danh mục + ghi chú + số tiền,
-             dưới là thanh thao tác. Xếp dọc thay vì bảng nhiều cột vì trên điện
-             thoại bảng 5 cột sẽ bóp chữ đến mức không đọc nổi. --}}
-        <div x-data="creditCardHistory(@js($historyState))" class="space-y-3">
+        {{-- ═══ Tổng kết: kỳ đang xem · tổng chi · số giao dịch · hoàn tiền · chờ đạt mục tiêu ═══ --}}
+        <section class="tx-sum" data-testid="tx-summary">
+            <div class="tx-sum-top">
+                <label class="tx-period">
+                    <x-credit-card.icon name="cal" :size="20" />
+                    <select name="period_id" aria-label="Lọc theo kỳ sao kê" onchange="this.form.submit()">
+                        <option value="">Tất cả kỳ</option>
+                        @foreach ($periods as $period)
+                            <option value="{{ $period->id }}" @selected((int) ($filters['period_id'] ?? 0) === (int) $period->id)>
+                                {{ $periodLabel($period) }}@if ($period->isFinalized()) (đã chốt)@endif
+                            </option>
+                        @endforeach
+                    </select>
+                    <x-credit-card.icon name="chev" :size="16" />
+                </label>
+                <div class="tx-total">
+                    <small>Tổng chi tiêu</small>
+                    <b class="num"><x-credit-card.money :value="$summary['spend']" /></b>
+                </div>
+            </div>
+            <div class="tx-stats">
+                <div>
+                    <span class="cat-ic tone-green"><x-credit-card.icon name="cart" :size="20" /></span>
+                    {{-- Đếm gộp trong MỘT phần tử: server render "N giao dịch" liền mạch,
+                         Alpine (bên dưới) ghi đè khi xoá dòng. --}}
+                    <span class="tx"><small>Giao dịch</small><b class="num" x-text="total">{{ $total }}</b></span>
+                </div>
+                <div>
+                    <span class="cat-ic tone-amber"><x-credit-card.icon name="coins" :size="20" /></span>
+                    {{-- Kỳ hiện tại: theo mục tiêu và coi như đạt đủ điều kiện (cùng số Tổng quan). --}}
+                    <span class="tx"><small>Hoàn tiền dự kiến</small><b class="num money"><x-credit-card.money :value="$summary['cashback']" /></b></span>
+                </div>
+                <div>
+                    <span class="cat-ic tone-violet"><x-credit-card.icon name="target" :size="20" /></span>
+                    <span class="tx"><small>Đạt mục tiêu</small>
+                        <b @class(['num', 'money' => $goals['total'] > 0 && $goals['met'] === $goals['total'], 'warn' => $goals['met'] < $goals['total']]) data-testid="tx-goals-count">{{ $goals['total'] > 0 ? $goals['met'].'/'.$goals['total'] : '—' }}</b></span>
+                </div>
+            </div>
+
+            {{-- Từng mục tiêu của KỲ HIỆN TẠI: mong muốn chi tiêu (người dùng đặt) · chi tiêu tối
+                 thiểu · điều kiện đặc biệt (chính sách thẻ). Đã đạt ✓ xanh, còn thiếu ghi số thiếu. --}}
+            <ul class="tx-goals" data-testid="tx-goals">
+                @forelse ($goals['items'] as $goal)
+                    <li @class(['ok' => $goal['met']])>
+                        <span class="mk" aria-hidden="true"><x-credit-card.icon :name="$goal['met'] ? 'check' : 'x'" :size="14" /></span>
+                        <span class="lb">{{ $goal['label'] }}</span>
+                        <span class="vl num"><x-credit-card.money :value="$goal['spent']" /> / <x-credit-card.money :value="$goal['target']" /></span>
+                        <span @class(['pill', 'pill-good' => $goal['met'], 'pill-red' => ! $goal['met']])>
+                            @if ($goal['met']) Đã đạt @else Thiếu <x-credit-card.money :value="$goal['short']" /> @endif
+                        </span>
+                    </li>
+                @empty
+                    <li class="none">Thẻ chưa có mục tiêu nào — đặt mức mong muốn chi tiêu ở <a class="link" href="{{ route('credit-cards.manage') }}">Quản lý thẻ</a>.</li>
+                @endforelse
+                <li class="note">Mục tiêu của kỳ hiện tại. Hoàn tiền dự kiến tính theo mức mong muốn chi tiêu và coi như đạt đủ các điều kiện.</li>
+            </ul>
+        </section>
+
+        {{-- Bộ lọc phụ: danh mục + từ khoá. Thu gọn mặc định, mở bằng nút lọc; đang lọc thì mở sẵn. --}}
+        <section class="panel tx-filter" x-show="filterOpen" @if (! $hasExtraFilter) x-cloak @endif data-testid="tx-filter-panel">
+            <select name="category_id" aria-label="Lọc theo danh mục">
+                <option value="">Tất cả danh mục</option>
+                @foreach ($categories as $category)
+                    <option value="{{ $category['id'] }}" @selected((int) ($filters['category_id'] ?? 0) === $category['id'])>
+                        {{ $category['name'] }}
+                    </option>
+                @endforeach
+            </select>
+            <input type="search" name="keyword" value="{{ $filters['keyword'] ?? '' }}"
+                   placeholder="Tìm ghi chú, cửa hàng…" aria-label="Tìm theo ghi chú">
+            <div class="tx-filter-acts">
+                <button type="submit" class="btn btn-primary">Lọc</button>
+                @if ($hasExtraFilter)
+                    <a class="btn" href="{{ route('credit-cards.transactions', array_filter(['userCard' => $card->id, 'period_id' => $filters['period_id'] ?? null, 'sort' => $sort === 'newest' ? null : $sort])) }}">Bỏ lọc</a>
+                @endif
+            </div>
+        </section>
+
+        <div class="tx-list-head">
+            <h2>Danh sách giao dịch</h2>
+            <label class="tx-sort">
+                <x-credit-card.icon name="sort" :size="18" />
+                <select name="sort" aria-label="Sắp xếp" onchange="this.form.submit()" data-testid="tx-sort">
+                    @foreach ($sorts as $key => $label)
+                        <option value="{{ $key }}" @selected($sort === $key)>{{ $label }}</option>
+                    @endforeach
+                </select>
+                <x-credit-card.icon name="chev" :size="16" />
+            </label>
+        </div>
+    </form>
+
+    {{-- Tìm nhanh theo danh mục/ghi chú (lọc NGAY trên các dòng đang hiện, không tải lại trang;
+         nằm ngoài form GET nên Enter không gửi form) + nhập giao dịch cho chính thẻ này: mở form
+         nhập của Tổng quan với thẻ chọn sẵn, lưu/đóng xong quay lại đúng trang này (`ve`). --}}
+    <div class="tx-tools">
+        <label class="tx-search">
+            <x-credit-card.icon name="search" :size="18" />
+            <input type="search" placeholder="Tìm danh mục, ghi chú…" aria-label="Tìm theo danh mục"
+                   autocomplete="off" data-testid="tx-search"
+                   x-model="q" @keyup="q = $event.target.value" @compositionend="q = $event.target.value">
+        </label>
+        @if ($card->isUsable())
+            <a href="{{ $addUrl }}"
+               class="btn btn-primary tx-add" data-testid="tx-add-transaction">
+                <x-credit-card.icon name="plus" :size="18" />Giao dịch
+            </a>
+        @endif
+    </div>
+
+    {{-- ═══ Danh sách giao dịch ═══
+         Mỗi giao dịch là MỘT hàng: icon danh mục · tên danh mục (+ ghi chú, hoàn tiền) ·
+         ngày · số tiền · sửa/xoá. Mobile: ngày xuống dưới tên danh mục để không bóp chữ. --}}
+    <div class="tx-list">
             <div x-show="error" x-cloak class="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
                 <p class="text-sm text-red-700 break-words" x-text="error"></p>
             </div>
 
             @forelse ($rows as $row)
-                <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3 min-w-0"
+                @php $isEstimate = ($row['estimated_cashback'] ?? null) !== null; @endphp
+                <div @class(['tx-row', 'is-pending' => $isEstimate, 'is-locked' => ! $row['editable']])
                      data-testid="transaction-row"
-                     data-transaction-id="{{ $row['id'] }}">
-                    <div class="flex items-start justify-between gap-3 min-w-0">
-                        <div class="min-w-0 space-y-0.5">
-                            <p class="font-semibold text-gray-800" data-field="date">
-                                {{ \Illuminate\Support\Carbon::parse($row['transaction_date'])->format('d/m/Y') }}
-                            </p>
-                            {{-- Danh mục: in tên thật của giao dịch ngay trên dòng — trước đây row
-                                 present() chỉ có `category_id` nên view không hiện nổi tên. --}}
-                            <p class="text-xs font-medium text-gray-600 break-words" data-field="category"
+                     data-transaction-id="{{ $row['id'] }}"
+                     x-show="rowMatches({{ $row['id'] }})">
+                    <div class="tx-line">
+                        <x-credit-card.category-icon :name="$row['category_name'] ?? null" class="tx-ic" />
+                        {{-- Cột trái: danh mục (1 dòng, cắt "…") · ngày · ghi chú (nếu có). --}}
+                        <div class="tx-main">
+                            <p class="tx-cat" data-field="category" title="{{ $row['category_name'] ?? '' }}"
                                @if (($row['category_name'] ?? null) === null) hidden @endif>{{ $row['category_name'] ?? '' }}</p>
-                            {{-- Ghi chú: CHỈ hiện khi có nội dung. Hết in placeholder "Không có
-                                 ghi chú" — `renderRow()` cập nhật phần tử này sau khi lưu. --}}
+                            <p class="tx-date">
+                                <x-credit-card.icon name="cal" :size="15" />
+                                <span data-field="date">{{ \Illuminate\Support\Carbon::parse($row['transaction_date'])->format('d/m/Y') }}</span>
+                            </p>
+                            {{-- Ghi chú: CHỈ hiện khi có nội dung — `renderRow()` cập nhật sau khi lưu. --}}
                             @if ($row['note'] !== null && trim($row['note']) !== '')
-                                <p class="text-xs text-gray-500 break-words" data-field="note">{{ $row['note'] }}</p>
+                                <p class="tx-note" data-field="note">{{ $row['note'] }}</p>
                             @else
-                                <p class="text-xs text-gray-500 break-words" data-field="note" hidden></p>
+                                <p class="tx-note" data-field="note" hidden></p>
                             @endif
-                            {{-- Hoàn tiền: KHÔNG nối " đ" sau `x-credit-card.money` — hậu tố nằm sẵn
-                                 trong component. Nối thêm ra "365.500 đ đ".
-                                 Rỗng + hidden khi chưa có cashback: giữ sẵn phần tử để `renderRow()`
-                                 hiện/ngắt sau khi lưu mà không tải lại trang. --}}
-                            <p class="text-xs font-medium text-emerald-600" data-field="cashback"
-                               @if ($row['cashback_amount'] === null) hidden @endif>
-                                @if ($row['cashback_amount'] !== null)
-                                    Hoàn tiền <x-credit-card.money :value="$row['cashback_amount']" />
+                        </div>
+                        {{-- Cột tiền: số tiền giao dịch, dưới là tiền hoàn ("+…" xanh; "≈ …" cam khi mới là
+                             ước tính vì chưa đạt chi tối thiểu). Nhãn chữ đầy đủ nằm trong `.sr-only` cho
+                             trình đọc màn hình. KHÔNG nối " đ" sau `x-credit-card.money` (hậu tố có sẵn).
+                             Rỗng + hidden khi chưa có cashback: giữ phần tử để `renderRow()` hiện/ẩn sau khi lưu. --}}
+                        <div class="tx-money">
+                            <p class="tx-amt num" data-field="amount" data-testid="transaction-amount">
+                                <x-credit-card.money :value="$row['amount']" />
+                            </p>
+                            <p class="tx-cb num" data-field="cashback"
+                               @if ($isEstimate) title="Dự kiến khi đạt đủ mục tiêu" @endif
+                               @if ($isEstimate ? ($row['estimated_cashback'] ?? null) === null : $row['cashback_amount'] === null) hidden @endif>
+                                @if ($isEstimate && ($row['estimated_cashback'] ?? null) !== null)
+                                    <span class="sr-only">Ước tính nếu đạt mục tiêu </span><x-credit-card.money :value="$row['estimated_cashback']" />
+                                @elseif (! $isEstimate && $row['cashback_amount'] !== null)
+                                    <span class="sr-only">Hoàn tiền </span><x-credit-card.money :value="$row['cashback_amount']" />
                                 @endif
                             </p>
                         </div>
-                        <p class="shrink-0 font-bold text-gray-800 whitespace-nowrap"
-                           data-field="amount"
-                           data-testid="transaction-amount">
-                            <x-credit-card.money :value="$row['amount']" />
-                        </p>
+                        @if (! $row['editable'])
+                            <div class="tx-acts" title="Kỳ đã chốt bảng kê — không sửa được.">
+                                <span class="tx-btn locked"><x-credit-card.icon name="lock" :size="18" /></span>
+                                <span class="sr-only">Kỳ đã chốt bảng kê — không sửa được.</span>
+                            </div>
+                        @else
+                            {{-- Sửa mở form ngay trong hàng; xoá hỏi lại trước khi gọi vì là tiền thật. --}}
+                            <div class="tx-acts">
+                                <button type="button" class="tx-btn" aria-label="Sửa giao dịch"
+                                        data-testid="edit-transaction"
+                                        @click="openEdit({{ $row['id'] }})">
+                                    <x-credit-card.icon name="pencil" :size="20" />
+                                </button>
+                                <button type="button" class="tx-btn danger" aria-label="Xoá giao dịch"
+                                        data-testid="delete-transaction"
+                                        @click="destroy({{ $row['id'] }})"
+                                        :disabled="busyId === {{ $row['id'] }}">
+                                    <x-credit-card.icon name="trash" :size="20" />
+                                </button>
+                            </div>
+                        @endif
                     </div>
-
-                    @if (! $row['editable'])
-                        <p class="text-xs text-gray-400 border-t border-gray-100 pt-3">
-                            Kỳ đã chốt bảng kê — giao dịch đã được tính tiền, không sửa được.
-                        </p>
-                    @else
-                        {{-- Thanh thao tác. Nút sửa mở form ngay trong dòng; nút
-                             xoá hỏi lại trước khi gọi vì tiền thật. --}}
-                        <div class="flex items-center gap-2 border-t border-gray-100 pt-3">
-                            <button type="button"
-                                    data-testid="edit-transaction"
-                                    @click="openEdit({{ $row['id'] }})"
-                                    class="inline-flex items-center justify-center h-11 px-4 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-700 text-sm font-semibold transition-colors">
-                                Sửa
-                            </button>
-                            <button type="button"
-                                    data-testid="delete-transaction"
-                                    @click="destroy({{ $row['id'] }})"
-                                    :disabled="busyId === {{ $row['id'] }}"
-                                    class="inline-flex items-center justify-center h-11 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-sm font-semibold transition-colors disabled:opacity-50">
-                                Xoá
-                            </button>
-                        </div>
-                    @endif
 
                     {{-- Form sửa 4 ô, mở tại chỗ trong dòng. Không dùng <form> + POST
                          thật vì Alpine đã giữ state; gửi PATCH JSON cho khớp với
                          API và để gắn lỗi 422 đúng ô. --}}
                     <form x-show="editingId === {{ $row['id'] }}" x-cloak @submit.prevent="save({{ $row['id'] }})"
-                          class="space-y-3 rounded-xl bg-gray-50 p-4 border border-gray-100" novalidate>
+                          class="tx-edit space-y-3 rounded-xl bg-gray-50 p-4 border border-gray-100" novalidate>
                         <p class="text-sm font-bold text-gray-800">Sửa giao dịch</p>
 
                         <div class="space-y-1.5">
@@ -247,11 +339,18 @@
                         </div>
                     </form>
                 </div>
+            @if ($loop->last)
+                <div class="panel empty" style="border-style:dashed" x-show="q.trim() !== '' && matchCount === 0" x-cloak data-testid="tx-search-empty">
+                    Không có giao dịch nào khớp “<span x-text="q.trim()"></span>” trong trang này.
+                </div>
+            @endif
             @empty
                 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 text-center space-y-3">
                     <p class="text-sm text-gray-500">
                         @if ($total === 0 && empty($filters))
                             Thẻ này chưa có giao dịch nào.
+                        @elseif (array_keys($filters) === ['period_id'])
+                            Chưa có giao dịch nào trong kỳ đang xem.
                         @else
                             Không có giao dịch nào khớp bộ lọc.
                         @endif
@@ -319,6 +418,29 @@
                     delete_urls: state.delete_urls ?? {},
                     categories: state.categories ?? [],
 
+                    // Ô tìm nhanh: lọc HIỂN THỊ các dòng của trang đang xem theo danh mục/ghi chú.
+                    q: '',
+
+                    /** Bỏ dấu + chữ thường để gõ "sieu thi" vẫn khớp "Siêu thị". */
+                    normalize(value) {
+                        return String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+                            .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+                    },
+
+                    rowMatches(id) {
+                        const needle = this.normalize(this.q);
+                        if (needle === '') return true;
+
+                        const row = this.row(id);
+                        if (!row) return false;
+
+                        return this.normalize(`${row.category_name ?? ''} ${row.note ?? ''}`).includes(needle);
+                    },
+
+                    get matchCount() {
+                        return this.rows.filter((row) => this.rowMatches(row.id)).length;
+                    },
+
                     editingId: null,
                     busyId: null,
                     error: '',
@@ -372,12 +494,21 @@
                         toggle('note', note.trim() !== '');
                         setText('note', note);
 
-                        const hasCashback = row.cashback_amount !== null && row.cashback_amount !== undefined;
+                        // Chưa đạt chi tối thiểu: snapshot = 0 nên hiện số DỰ BÁO (nếu có), không in "Hoàn tiền 0".
+                        const isEstimate = row.estimated_cashback !== null && row.estimated_cashback !== undefined;
+                        const cashback = isEstimate ? row.estimated_cashback : row.cashback_amount;
+                        const hasCashback = cashback !== null && cashback !== undefined;
                         toggle('cashback', hasCashback);
-                        // Nhãn + số nằm cùng một phần tử: khi server đã render sẵn
-                        // "Hoàn tiền <span>…</span>" thì ghi đè cả cụm vẫn ra đúng
-                        // chữ người dùng thấy (cùng quy tắc với `x-credit-card.money`).
-                        setText('cashback', hasCashback ? `Hoàn tiền ${ccMoneyVnd(row.cashback_amount)}` : '');
+                        // Cùng cấu trúc với Blade: nhãn chữ trong `.sr-only` (chỉ trình đọc
+                        // màn hình) + số tiền; "+" / "≈" do CSS thêm theo trạng thái dòng.
+                        const cashbackEl = node.querySelector('[data-field="cashback"]');
+                        if (cashbackEl) {
+                            const label = document.createElement('span');
+                            label.className = 'sr-only';
+                            label.textContent = isEstimate ? 'Ước tính nếu đạt mục tiêu ' : 'Hoàn tiền ';
+                            cashbackEl.replaceChildren(...(hasCashback ? [label, ccMoneyVnd(cashback)] : []));
+                        }
+                        node.classList.toggle('is-pending', isEstimate);
 
                         setText('amount', ccMoneyVnd(row.amount));
                     },
@@ -458,6 +589,8 @@
                                     ...this.rows[index],
                                     ...data,
                                     amount: String(data.amount ?? this.rows[index].amount),
+                                    // Dự báo cũ tính theo số tiền cũ: bỏ đến khi tải lại trang.
+                                    estimated_cashback: null,
                                     cashback_amount: data.cashback_amount === null || data.cashback_amount === undefined
                                         ? null
                                         : String(data.cashback_amount),

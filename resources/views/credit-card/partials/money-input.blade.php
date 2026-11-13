@@ -2,7 +2,8 @@
     Ô nhập số tiền theo đơn vị của user — xem `App\View\Components\CreditCard\MoneyInput`.
 
     Quy trình: `:value` hiện `ccMoneyToDisplay(expr)` (VND → chuỗi hiển thị) trừ
-    khi user đang gõ (`ccRaw`); `@input` vừa giữ chuỗi đang gõ vừa ghi
+    khi user đang gõ (`ccRaw`); `@input` nhóm lại dấu chấm nghìn ngay khi gõ
+    (`ccMoneyLiveFormat`, giữ vị trí con trỏ), vừa giữ chuỗi đang gõ vừa ghi
     `expr = ccMoneyParseInput(...)` (chuỗi hiển thị → VND); `@blur` thả `ccRaw`
     để ô chuyển về hiển thị chuẩn. STATE VÀ PAYLOAD LUÔN LÀ VND.
 --}}
@@ -24,7 +25,7 @@
 <div x-data="{ ccRaw: null }" class="relative">
     <input type="text" inputmode="decimal" autocomplete="off" min="0"
            :value="ccRaw !== null ? ccRaw : ccMoneyToDisplay({{ $expr }})"
-           @input="ccRaw = $event.target.value; {{ $expr }} = ccMoneyParseInput(ccRaw)"
+           @input="ccRaw = ccMoneyLiveFormat($event.target); {{ $expr }} = ccMoneyParseInput(ccRaw)"
            @blur="ccRaw = null"
            @if ($idExpr !== null) x-bind:id="{{ $idExpr }}" @endif
            @if ($disabledExpr !== null) x-bind:disabled="{{ $disabledExpr }}" @endif

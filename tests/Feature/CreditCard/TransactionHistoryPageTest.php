@@ -66,6 +66,73 @@ class TransactionHistoryPageTest extends TestCase
     }
 
     #[Test]
+    public function below_the_minimum_spend_the_row_shows_the_target_estimate_instead_of_zero(): void
+    {
+        $category = $this->makeSystemCategory();
+        $card = $this->makeUserCard($this->owner->id, ['desired_spend' => 5000000]);
+
+        $this->makePolicyForCard(
+            $card,
+            [['name' => 'Bậc 1', 'min' => 0, 'max' => null]],
+            [['category_id' => $category->id, 'percent' => '10.000']],
+            ['min_total_spend' => 5000000],
+        );
+
+        // 1.000.000 < mức tối thiểu 5.000.000 ⇒ engine ghi snapshot = 0 (below_minimum_spend).
+        $tx = $this->createTransaction($card, $category, '1000000', 'Chưa đạt tối thiểu');
+        $this->assertSame('0.00', (string) $tx->refresh()->cashback_amount_snapshot);
+        $this->assertSame(Transaction::REASON_BELOW_MINIMUM_SPEND, $tx->ineligible_reason);
+
+        $html = $this->actingAs($this->owner)
+            ->get(route('credit-cards.transactions', ['userCard' => $card->id]))
+            ->assertOk()
+            ->getContent();
+
+        // Dòng hiện số dự báo 10% × 1.000.000 = 100.000, không phải "Hoàn tiền 0".
+        $line = $this->cashbackLineOf($html);
+        $this->assertStringContainsString('Ước tính nếu đạt mục tiêu', $line);
+        $this->assertStringContainsString('100.000', $line);
+        $this->assertStringNotContainsString('Hoàn tiền', $line);
+
+        // Chỉ hiển thị: snapshot trong DB vẫn là 0.
+        $this->assertSame('0.00', (string) $tx->refresh()->cashback_amount_snapshot);
+    }
+
+    #[Test]
+    public function once_the_minimum_spend_is_met_the_row_shows_the_real_cashback(): void
+    {
+        $category = $this->makeSystemCategory();
+        $card = $this->makeUserCard($this->owner->id, ['desired_spend' => 1000000]);
+
+        $this->makePolicyForCard(
+            $card,
+            [['name' => 'Bậc 1', 'min' => 0, 'max' => null]],
+            [['category_id' => $category->id, 'percent' => '10.000']],
+            ['min_total_spend' => 500000],
+        );
+
+        $this->createTransaction($card, $category, '1000000', 'Đã đạt tối thiểu');
+
+        $line = $this->cashbackLineOf(
+            $this->actingAs($this->owner)
+                ->get(route('credit-cards.transactions', ['userCard' => $card->id]))
+                ->assertOk()
+                ->getContent()
+        );
+
+        $this->assertStringContainsString('Hoàn tiền', $line);
+        $this->assertStringNotContainsString('Ước tính', $line);
+    }
+
+    /** Chữ trong phần tử dòng hoàn tiền của dòng giao dịch đầu tiên (không lẫn JS của trang). */
+    private function cashbackLineOf(string $html): string
+    {
+        $this->assertSame(1, preg_match('#<p[^>]*data-field="cashback"[^>]*>(.*?)</p>#s', $html, $m));
+
+        return trim(preg_replace('/\s+/', ' ', strip_tags($m[1])));
+    }
+
+    #[Test]
     public function it_never_shows_transactions_of_another_card(): void
     {
         $first = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ A']);
@@ -646,6 +713,172 @@ class TransactionHistoryPageTest extends TestCase
         }
 
         return $date;
+    }
+
+    // =====================================================================
+    // Bố cục "Sao kê giao dịch": tổng kết · sắp xếp · thanh tiêu đề mobile
+    // =====================================================================
+
+    #[Test]
+    public function the_summary_adds_up_spend_and_recorded_cashback_of_the_filtered_transactions(): void
+    {
+        $category = $this->makeSystemCategory();
+        $card = $this->cardWithTransactions($category);
+
+        // 5% × (200.000 + 100.000) = 15.000 — snapshot engine đã ghi, trang chỉ cộng lại.
+        $this->createTransaction($card, $category, '200000', 'A');
+        $this->createTransaction($card, $category, '100000', 'B');
+
+        $html = $this->actingAs($this->owner)
+            ->get(route('credit-cards.transactions', ['userCard' => $card->id]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertSame(1, preg_match('#data-testid="tx-summary">(.*?)</section>#s', $html, $m));
+        $summary = trim(preg_replace('/[\s\x{00A0}]+/u', ' ', html_entity_decode(strip_tags($m[1]))));
+
+        $this->assertStringContainsString('Tổng chi tiêu 300.000 đ', $summary);
+        // Thứ tự hiển thị: tên chỉ số trước, số bên dưới.
+        $this->assertMatchesRegularExpression('/Hoàn tiền dự kiến ?15\.000 đ/u', $summary);
+        $this->assertMatchesRegularExpression('/Giao dịch ?2\b/u', $summary);
+        // Mục tiêu duy nhất: mong muốn chi 5.000.000, mới chi 300.000 ⇒ 0/1, thiếu 4.700.000.
+        $this->assertMatchesRegularExpression('/Đạt mục tiêu ?0\/1/u', $summary);
+        $this->assertMatchesRegularExpression('/Mong muốn chi tiêu ?300\.000 đ \/ 5\.000\.000 đ ?Thiếu 4\.700\.000 đ/u', $summary);
+    }
+
+    #[Test]
+    public function below_the_minimum_spend_the_goals_list_the_minimum_and_the_summary_uses_the_estimate(): void
+    {
+        $category = $this->makeSystemCategory();
+        $card = $this->makeUserCard($this->owner->id, ['desired_spend' => 1000000]);
+        $this->makePolicyForCard(
+            $card,
+            [['name' => 'Bậc 1', 'min' => 0, 'max' => null]],
+            [['category_id' => $category->id, 'percent' => '10.000']],
+            ['min_total_spend' => 5000000],
+        );
+
+        // Engine ghi 0 (chưa đạt 5tr tối thiểu); dự kiến theo mục tiêu = 10% × 1tr = 100.000.
+        $this->createTransaction($card, $category, '1000000', 'A');
+
+        $html = $this->actingAs($this->owner)
+            ->get(route('credit-cards.transactions', ['userCard' => $card->id]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertSame(1, preg_match('#data-testid="tx-summary">(.*?)</section>#s', $html, $m));
+        $summary = trim(preg_replace('/[\s\x{00A0}]+/u', ' ', html_entity_decode(strip_tags($m[1]))));
+
+        $this->assertMatchesRegularExpression('/Hoàn tiền dự kiến ?100\.000 đ/u', $summary);
+        // Mong muốn 1tr: đã đạt. Chi tiêu tối thiểu 5tr: thiếu 4tr ⇒ 1/2.
+        $this->assertMatchesRegularExpression('/Đạt mục tiêu ?1\/2/u', $summary);
+        $this->assertMatchesRegularExpression('/Mong muốn chi tiêu ?1\.000\.000 đ \/ 1\.000\.000 đ ?Đã đạt/u', $summary);
+        $this->assertMatchesRegularExpression('/Chi tiêu tối thiểu ?1\.000\.000 đ \/ 5\.000\.000 đ ?Thiếu 4\.000\.000 đ/u', $summary);
+    }
+
+    #[Test]
+    public function the_list_can_be_sorted_by_amount_and_rejects_unknown_sorts(): void
+    {
+        $category = $this->makeSystemCategory();
+        $card = $this->cardWithTransactions($category);
+
+        $small = $this->createTransaction($card, $category, '10000', 'Nhỏ');
+        $big = $this->createTransaction($card, $category, '900000', 'Lớn');
+        $mid = $this->createTransaction($card, $category, '50000', 'Vừa');
+
+        $order = function (string $sort) use ($card): array {
+            $html = $this->actingAs($this->owner)
+                ->get(route('credit-cards.transactions', ['userCard' => $card->id, 'sort' => $sort]))
+                ->assertOk()
+                ->getContent();
+            preg_match_all('/data-testid="transaction-row"\s+data-transaction-id="(\d+)"/', $html, $m);
+
+            return array_map('intval', $m[1]);
+        };
+
+        $this->assertSame([$big->id, $mid->id, $small->id], $order('amount_desc'));
+        $this->assertSame([$small->id, $mid->id, $big->id], $order('amount_asc'));
+
+        $this->actingAs($this->owner)
+            ->get(route('credit-cards.transactions', ['userCard' => $card->id, 'sort' => 'drop table']))
+            ->assertSessionHasErrors('sort');
+    }
+
+    #[Test]
+    public function the_page_has_a_mobile_title_bar_and_a_white_status_bar(): void
+    {
+        $card = $this->makeUserCard($this->owner->id, ['name' => 'VP Cake']);
+
+        $html = $this->actingAs($this->owner)
+            ->get(route('credit-cards.transactions', ['userCard' => $card->id]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('data-testid="cc-appbar"', $html);
+        $this->assertStringContainsString('Sao kê giao dịch', $html);
+        $this->assertStringContainsString('data-testid="tx-filter-toggle-mobile"', $html);
+        // Hết dải xanh trên thanh trạng thái: module thẻ dùng nền trắng như phần còn lại.
+        if (config('pwa.enabled')) {
+            $this->assertStringContainsString('<meta name="theme-color" content="#FFFFFF">', $html);
+        }
+        $this->assertStringNotContainsString('#0D9EF3', $html);
+    }
+
+    #[Test]
+    public function it_opens_on_the_current_period_and_all_periods_stays_selectable(): void
+    {
+        $card = $this->cardWithTransactions();
+        $category = $this->makeSystemCategory();
+
+        $old = CarbonImmutable::now()->subMonths(2)->startOfMonth()->addDays(2);
+        $this->createTransaction($card, $category, '45000', 'Kỳ cũ', $old);
+        $this->createTransaction($card, $category, '99000', 'Kỳ hiện tại');
+        $current = $this->currentPeriodOf($card);
+
+        // Không có `period_id` ⇒ kỳ hiện tại được chọn sẵn.
+        $html = $this->actingAs($this->owner)
+            ->get(route('credit-cards.transactions', ['userCard' => $card->id]))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('Kỳ hiện tại', $html);
+        $this->assertStringNotContainsString('Kỳ cũ', $html);
+        $this->assertMatchesRegularExpression('/<option value="'.$current->id.'" selected/', $html);
+
+        // "Tất cả kỳ" gửi `period_id=` rỗng ⇒ xem toàn bộ.
+        $this->actingAs($this->owner)
+            ->get(route('credit-cards.transactions', ['userCard' => $card->id]).'?period_id=')
+            ->assertOk()
+            ->assertSee('Kỳ cũ')
+            ->assertSee('Kỳ hiện tại');
+    }
+
+    #[Test]
+    public function the_list_has_a_category_search_and_an_add_button_that_returns_here(): void
+    {
+        $category = $this->makeSystemCategory();
+        $card = $this->cardWithTransactions($category);
+        $tx = $this->createTransaction($card, $category, '45000', 'Cà phê');
+
+        $html = $this->actingAs($this->owner)
+            ->get(route('credit-cards.transactions', ['userCard' => $card->id]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('data-testid="tx-search"', $html);
+        $this->assertStringContainsString('x-show="rowMatches('.$tx->id.')"', $html);
+
+        // Nút mở form nhập của Tổng quan, chọn sẵn thẻ này và quay lại đúng trang.
+        $this->assertSame(1, preg_match('/data-testid="tx-add-transaction"/', $html));
+        $this->assertSame(1, preg_match('/href="([^"]+)"\s+class="btn btn-primary tx-add"/', $html, $m));
+        parse_str((string) parse_url(html_entity_decode($m[1]), PHP_URL_QUERY), $query);
+        $this->assertSame('1', $query['nhap']);
+        $this->assertSame((string) $card->id, $query['the']);
+        $this->assertStringStartsWith('/thetindung/', $query['ve']);
+
+        // Tổng quan đọc các tham số này (chỉ nhận đường dẫn nội bộ của module).
+        $overview = $this->actingAs($this->owner)->get(route('credit-cards.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('x-init="openFormFromUrl()"', $overview);
+        $this->assertStringContainsString("/^\/thetindung\/[^\/\\\\]/.test(back) ? back : ''", $overview);
     }
 
     /** Id giao dịch đầu tiên mà trang render ra. */

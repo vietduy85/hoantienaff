@@ -6,9 +6,11 @@
       bỏ dấu) — không gọi mạng, không đổi thứ tự.
     - Sắp xếp: CHUNG partial với Quản lý thẻ và Sao kê (server sắp, nhớ bằng cookie).
     - Hiển thị: 7 tuỳ chọn ĐỘC LẬP, chỉ ẩn/hiện phần tương ứng trên mọi thẻ; nhớ
-      trong localStorage key `cc-display-v3`. PC luôn hiện hàng chip; mobile mở/đóng
-      bằng nút "Hiển thị".
-    - Tab: Tất cả · Đang trong kỳ · Sắp đến hạn TT · Hết kỳ chưa đạt.
+      trong localStorage key `cc-display-v3`. PC luôn hiện hàng chip; mobile THU GỌN
+      sẵn, bấm nút "Hiển thị" mới xổ ra.
+    - Mobile: ô tìm kiếm luôn hiện (không thu gọn), Sắp xếp hiện như PC.
+    - Tab: Tất cả · Cần chi thêm · Đã đạt · Cần thanh toán (cờ + thứ tự do server tính,
+      xem CreditCardOverviewPageService::cardPayload).
 --}}
 @props(['total', 'tabCounts', 'hasQualification', 'sortModes', 'sortMode', 'sortAction', 'sortStorageKey'])
 @php
@@ -24,22 +26,28 @@
     ];
     $ccTabs = [
         ['id' => 'all', 'label' => 'Tất cả'],
-        ['id' => 'active', 'label' => 'Đang trong kỳ'],
-        ['id' => 'due', 'label' => 'Sắp đến hạn TT'],
-        ['id' => 'expired', 'label' => 'Hết kỳ chưa đạt'],
+        ['id' => 'need', 'label' => 'Cần chi thêm'],
+        ['id' => 'achieved', 'label' => 'Đã đạt'],
+        ['id' => 'pay', 'label' => 'Cần thanh toán'],
     ];
 @endphp
 
 <div class="cards-head">
     <h2 id="cards-h">Tiến độ chi tiêu theo thẻ <span>{{ $total }}</span></h2>
-    <div class="tools" :class="searchOpen ? 'searching' : ''">
+    <div class="tools">
         @if ($total > 0)
             <label class="search">
                 <x-credit-card.icon name="search" :size="16" />
                 <span class="sr-only">Tìm thẻ tín dụng</span>
+                {{-- Lọc NGAY từng chữ như PC: bàn phím tiếng Việt trên điện thoại gõ ở chế độ
+                     "soạn chữ" nên ngoài `input` còn đọc lại giá trị ở keyup/compositionend. --}}
                 <input type="search"
                        inputmode="search"
+                       autocomplete="off"
                        x-model="cardQuery"
+                       @keyup="cardQuery = $event.target.value"
+                       @compositionupdate="$nextTick(() => cardQuery = $event.target.value)"
+                       @compositionend="cardQuery = $event.target.value"
                        data-testid="card-search-input"
                        placeholder="Tìm tên thẻ hoặc ngân hàng...">
             </label>
@@ -54,12 +62,6 @@
                 'sortBare' => true,
             ])
         </div>
-        @if ($total > 0)
-            <button type="button" class="btn display-toggle" @click="searchOpen = ! searchOpen"
-                    :aria-expanded="searchOpen ? 'true' : 'false'" aria-label="Tìm thẻ">
-                <x-credit-card.icon name="search" :size="16" />
-            </button>
-        @endif
         <button type="button" class="btn display-toggle" data-testid="display-toggle"
                 @click="displayOpen = ! displayOpen"
                 :aria-expanded="displayOpen ? 'true' : 'false'" aria-controls="display-opts">

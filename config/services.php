@@ -80,8 +80,18 @@ return [
         'model' => env('GEMINI_MODEL', 'gemini-3.1-flash-lite'),
         'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
         'daily_limit' => (int) env('GEMINI_DAILY_LIMIT', 30),
-        // Bật lịch tự trừ phí AI vào ví mỗi Thứ Hai (xem routes/console.php).
+        // Bật lịch tự trừ phí AI vào ví mỗi Thứ Hai (xem routes/console.php). Từ 13/11/2026
+        // phí được trừ NGAY sau mỗi lượt (GeminiUsageRecorder) nên lịch tuần không còn lượt nào để thu.
         'weekly_settlement' => (bool) env('GEMINI_WEEKLY_SETTLEMENT', false),
+        // Số dư khả dụng tối thiểu cho MỖI tệp (ghi âm / ảnh) trước khi gọi AI. Phí thực tế
+        // ~7đ (giọng nói), ~16đ (ảnh); ngưỡng để dư để lượt gọi không bao giờ thiếu tiền trừ.
+        'min_balance_per_file' => (int) env('GEMINI_MIN_BALANCE_PER_FILE', 30),
+    ],
+
+    // Ví người dùng.
+    'wallet' => [
+        // Tiền chào mừng cộng vào ví khi đăng ký tài khoản mới (0 = tắt).
+        'welcome_bonus' => (int) env('WALLET_WELCOME_BONUS', 1000),
     ],
 
     /*

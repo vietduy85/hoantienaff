@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Log;
 
 class UrlResolverService
 {
-    private const SHORT_DOMAINS = ['s.shopee.vn', 'vn.shp.ee', 's.shp.ee', 'shope.ee'];
+    private const SHORT_DOMAINS = ['s.shopee.vn', 'vn.shp.ee', 's.shp.ee', 'shp.ee', 'shope.ee'];
 
     private const LANDING_HOST = 'shopee.vn';
 

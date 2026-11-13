@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\WalletService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -84,6 +86,16 @@ class CompleteProfileController extends Controller
             'username' => $request->username,
             'name' => trim($request->name),
         ]);
+
+        // Tiền chào mừng cho tài khoản Google vừa tạo (cờ do GoogleController đặt). Lỗi ghi ví
+        // KHÔNG được chặn việc hoàn tất hồ sơ.
+        if ((int) session()->pull('welcome_bonus_user_id') === (int) $user->id) {
+            try {
+                app(WalletService::class)->creditWelcomeBonus($user);
+            } catch (\Throwable $e) {
+                Log::error('Welcome bonus failed', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+            }
+        }
 
         return redirect()->intended(route('dashboard', absolute: false));
     }

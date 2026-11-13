@@ -24,6 +24,34 @@
             }
 
             /**
+             * Tham số "mở form nhập ngay" trên URL Tổng quan, rồi XOÁ chúng khỏi thanh địa chỉ
+             * (replaceState — không tải lại trang):
+             *   `nhap=1` mở form · `the=<id>` chọn sẵn thẻ · `ve=<đường dẫn>` trang quay về khi
+             *   form đóng. `ve` chỉ nhận đường dẫn nội bộ module (/thetindung/...), không nhận
+             *   URL ngoài hay `//host` (chống open redirect).
+             * Để ngoài `creditCardOverview` để component không tự đụng tới `location` lúc tải.
+             */
+            function ccOpenFormParams() {
+                const u = new URL(window.location.href);
+                if (!u.searchParams.has('nhap')) return null;
+
+                const cardId = u.searchParams.get('the');
+                const back = u.searchParams.get('ve') || '';
+                ['nhap', 'the', 've'].forEach((key) => u.searchParams.delete(key));
+                history.replaceState(null, '', u.pathname + u.search);
+
+                return {
+                    cardId: cardId ? Number(cardId) : null,
+                    back: /^\/thetindung\/[^\/\\]/.test(back) ? back : '',
+                };
+            }
+
+            /** Quay về trang đã mở form (chỉ gọi khi người dùng lưu xong hoặc đóng form). */
+            function ccReturnTo(url) {
+                window.location.assign(url);
+            }
+
+            /**
              * Khoá lưu lựa chọn hiển thị của Tổng quan.
              *
              * Chỉ là TÙY CHỌN HIỂN THỊ: bỏ tick chỉ ẩn phần tương ứng trên mọi thẻ,
@@ -36,10 +64,12 @@
              * Nhập bằng giọng nói / ảnh — các hàm thuần (không đụng state Alpine).
              *
              * Ghi âm của trình duyệt ra webm/mp4 tuỳ máy, còn Gemini chắc chắn đọc
-             * được WAV ⇒ đổi mọi bản ghi sang WAV 16kHz mono (≈ 32KB/giây, 30 giây
-             * ≈ 1MB). Ảnh thu nhỏ cạnh dài ≤ 2000px + JPEG để tải nhanh trên 4G.
+             * được WAV ⇒ đổi mọi bản ghi sang WAV 16kHz mono (≈ 32KB/giây, 90 giây
+             * ≈ 2,9MB). Ảnh thu nhỏ cạnh dài ≤ 2000px + JPEG để tải nhanh trên 4G.
              */
-            const ccAiMaxRecordSeconds = 30;
+            // Đủ để đọc nhiều giao dịch ở nhiều thẻ trong một lần (WAV 16kHz ≈ 2,9MB < giới hạn 4MB).
+            const ccAiMaxRecordSeconds = 90;
+            const ccAiMaxImages = {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }};
 
             // Im lặng liên tục chừng này giây thì tự kết thúc và gửi (nếu chưa ai nói
             // câu nào thì HỦY, không gửi tệp im lặng lên AI vì vẫn tốn tiền).
@@ -212,10 +242,9 @@
                     // Tab lọc + "Xem thêm": chỉ ẩn/hiện thẻ đã render, không gọi mạng.
                     cardTab: 'all',
                     cardLimit: ccCardPageSize,
-                    // Mobile: hàng "Hiển thị" mở sẵn như bản thiết kế; ô tìm kiếm mở
-                    // bằng nút kính lúp. PC luôn hiện cả hai (CSS).
-                    displayOpen: true,
-                    searchOpen: false,
+                    // Mobile: hàng "Hiển thị" THU GỌN sẵn, bấm nút mới xổ ra; ô tìm kiếm
+                    // luôn hiện. PC luôn hiện cả hai (CSS).
+                    displayOpen: false,
 
                     // "Đánh dấu đã trả" ở khối Sắp đến hạn thanh toán.
                     dueBusy: null,
@@ -257,32 +286,43 @@
                      * Từ khoá rỗng ⇒ luôn khớp (hiện tất cả như trước).
                      */
                     cardMatches(el) {
-                        const data = el?.dataset ?? {};
-
-                        if (!this.passesCardFilters(data.cardSearch, data.status, data.dueSoon === '1', data.short === '1')) {
-                            return false;
-                        }
+                        const index = this.filteredCardIds.indexOf(Number(el?.dataset?.cardId));
 
                         // "Xem thêm": chỉ hiện `cardLimit` thẻ đầu tiên đang khớp.
-                        return this.filteredCardIds.indexOf(Number(data.cardId)) < this.cardLimit;
+                        return index !== -1 && index < this.cardLimit;
                     },
 
-                    /** Bộ lọc chung cho từ khoá + tab (dùng cho cả DOM lẫn `ov.cards`). */
-                    passesCardFilters(search, status, dueSoon, short) {
-                        if (this.cardTab === 'active' && status !== 'active') return false;
-                        if (this.cardTab === 'due' && !dueSoon) return false;
-                        if (this.cardTab === 'expired' && !short) return false;
+                    /**
+                     * Vị trí hiển thị của thẻ (CSS `order` trong lưới): tab "Cần chi thêm" và
+                     * "Cần thanh toán" có thứ tự riêng do server tính (`tab_rank`); các tab khác
+                     * giữ thứ tự sắp xếp của người dùng.
+                     */
+                    cardOrder(id) {
+                        const index = this.filteredCardIds.indexOf(Number(id));
+
+                        return index === -1 ? 0 : index;
+                    },
+
+                    /** Bộ lọc chung cho từ khoá + tab, đọc cờ server đã tính trên `ov.cards`. */
+                    passesCardFilters(card) {
+                        if (this.cardTab !== 'all' && ! card?.tabs?.[this.cardTab]) return false;
 
                         const keyword = ccNormalizeSearch(this.cardQuery);
 
-                        return keyword === '' || ccNormalizeSearch(search).includes(keyword);
+                        return keyword === '' || ccNormalizeSearch(card?.search).includes(keyword);
                     },
 
-                    /** Id các thẻ khớp bộ lọc, đúng thứ tự server đã sắp. */
+                    /** Id các thẻ khớp bộ lọc, theo thứ tự hiển thị của tab đang chọn. */
                     get filteredCardIds() {
-                        return (this.ov.cards ?? [])
-                            .filter((card) => this.passesCardFilters(card.search, card.status, card.due_soon, card.short))
-                            .map((card) => card.id);
+                        const rankOf = (card) => card?.tab_rank?.[this.cardTab];
+                        const cards = (this.ov.cards ?? []).filter((card) => this.passesCardFilters(card));
+
+                        // Sắp ỔN ĐỊNH: bằng hạng thì giữ thứ tự server (thứ tự người dùng chọn).
+                        if (cards.some((card) => rankOf(card) !== undefined && rankOf(card) !== null)) {
+                            cards.sort((a, b) => (rankOf(a) ?? 0) - (rankOf(b) ?? 0));
+                        }
+
+                        return cards.map((card) => card.id);
                     },
 
                     /** Số thẻ khớp nhưng đang bị ẩn sau "Xem thêm". */
@@ -406,6 +446,8 @@
                     },
 
                     formOpen: false,
+                    // Trang cần quay về sau khi form đóng (xem `openFormFromUrl`).
+                    returnUrl: '',
                     busy: false,
                     error: '',
                     notice: '',
@@ -590,7 +632,7 @@
                      * Theo dõi âm lượng: im lặng liên tục `ccAiSilenceSeconds` giây thì tự
                      * dừng. Không đo được (trình duyệt cũ, AudioContext bị treo ⇒ mẫu toàn
                      * 0) thì BỎ QUA — người dùng vẫn bấm "Dừng và gửi" như thường, và trần
-                     * 30 giây vẫn có hiệu lực.
+                     * 90 giây vẫn có hiệu lực.
                      */
                     aiWatchSilence() {
                         if (! ccAiCtx || ! ccAiStream) return;
@@ -654,30 +696,47 @@
                         this.aiStopRecording();
                     },
 
+                    /** Một hoặc nhiều ảnh ⇒ nén từng ảnh rồi gửi CHUNG một lượt AI. */
                     async aiPickImage(event) {
-                        const file = event.target.files?.[0];
+                        const files = Array.from(event.target.files ?? []);
 
                         event.target.value = '';
 
-                        if (! file) return;
+                        if (files.length === 0) return;
 
                         this.aiError = '';
+
+                        if (files.length > ccAiMaxImages) {
+                            this.aiError = 'Tối đa ' + ccAiMaxImages + ' ảnh mỗi lần. Hãy chọn bớt ảnh.';
+                            return;
+                        }
+
                         this.aiBusy = true;
 
                         try {
-                            await this.aiSend(await ccShrinkImage(file), 'anh.jpg');
+                            const blobs = [];
+
+                            for (const file of files) blobs.push(await ccShrinkImage(file));
+
+                            await this.aiSend(blobs, 'anh.jpg');
                         } catch (e) {
-                            this.aiError = 'Không đọc được ảnh này. Hãy chọn ảnh JPG/PNG khác.';
+                            this.aiError = files.length > 1
+                                ? 'Không đọc được một trong các ảnh. Hãy chọn ảnh JPG/PNG khác.'
+                                : 'Không đọc được ảnh này. Hãy chọn ảnh JPG/PNG khác.';
                         } finally {
                             this.aiBusy = false;
                         }
                     },
 
-                    /** Gửi tệp lên server (server gọi AI) và mở màn hình xác nhận. */
+                    /** Gửi tệp (hoặc mảng ảnh) lên server (server gọi AI) và mở màn hình xác nhận. */
                     async aiSend(blob, name) {
                         const body = new FormData();
 
-                        body.append('file', blob, name);
+                        if (Array.isArray(blob)) {
+                            blob.forEach((b, i) => body.append('files[]', b, (i + 1) + '-' + name));
+                        } else {
+                            body.append('file', blob, name);
+                        }
 
                         let response;
                         let payload = {};
@@ -713,28 +772,29 @@
 
                         const only = this.cards.length === 1 ? this.cards[0].id : '';
 
-                        // Ngày/thẻ người dùng ĐÃ CHỌN trước khi bấm Nói/Tải ảnh (khác giá trị
-                        // mặc định lúc mở form) áp cho TẤT CẢ dòng; chưa chọn thì dùng điều AI
-                        // nghe/đọc được. Mỗi dòng vẫn sửa được ở màn xác nhận.
+                        // Ngày người dùng ĐÃ CHỌN trước khi bấm Nói/Tải ảnh (khác giá trị mặc
+                        // định lúc mở form) áp cho TẤT CẢ dòng. Thẻ đã chọn chỉ điền vào dòng AI
+                        // KHÔNG nhận ra thẻ — một lần nói/ảnh có thể gồm nhiều thẻ, không được
+                        // đè thẻ AI đã nghe/đọc được. Mỗi dòng vẫn sửa được ở màn xác nhận.
                         const pickedDate = this.form.transaction_date && this.form.transaction_date !== this.today
                             ? this.form.transaction_date : '';
                         const pickedCard = this.form.user_card_id
                             && String(this.form.user_card_id) !== String(this.aiDefaultCardId)
                             ? this.form.user_card_id : '';
-                        const applied = [];
+                        const data = payload.data ?? [];
+                        const filledCard = pickedCard && data.some((row) => ! row.card_id);
+                        const notes = [];
 
-                        if (pickedDate) applied.push('ngày ' + this.formatShortDate(pickedDate));
-                        if (pickedCard) applied.push('thẻ ' + (this.cards.find((c) => String(c.id) === String(pickedCard))?.name ?? ''));
+                        if (pickedDate) notes.push('Đã áp dụng ngày ' + this.formatShortDate(pickedDate) + ' bạn chọn cho tất cả giao dịch.');
+                        if (filledCard) notes.push('Dòng AI không nhận ra thẻ dùng thẻ ' + (this.cards.find((c) => String(c.id) === String(pickedCard))?.name ?? '') + ' bạn chọn.');
 
-                        this.aiAppliedNote = applied.length > 0
-                            ? 'Đã áp dụng ' + applied.join(' và ') + ' bạn chọn cho tất cả giao dịch. Sửa từng dòng nếu khác.'
-                            : '';
+                        this.aiAppliedNote = notes.length > 0 ? notes.join(' ') + ' Sửa từng dòng nếu khác.' : '';
 
-                        const rows = (payload.data ?? []).map((row) => ({
+                        const rows = data.map((row) => ({
                             key: this.newSubmissionId(),
                             transaction_date: pickedDate || row.date,
                             amount: String(row.amount),
-                            user_card_id: pickedCard || (row.card_id ?? only),
+                            user_card_id: row.card_id || pickedCard || only,
                             category_id: row.category_id ?? '',
                             status: 'draft',
                             message: '',
@@ -1069,6 +1129,18 @@
                         this.unlockPageScroll();
                     },
 
+                    /** Mở form ngay khi vào trang nếu URL yêu cầu (xem `ccOpenFormParams`). */
+                    openFormFromUrl() {
+                        const params = ccOpenFormParams();
+                        if (!params) return;
+
+                        this.returnUrl = params.back;
+
+                        if (this.cards.length > 0) {
+                            this.$nextTick(() => this.openForm(params.cardId));
+                        }
+                    },
+
                     openForm(cardId = null) {
                         this.error = '';
                         this.notice = '';
@@ -1131,6 +1203,13 @@
                         this.duplicateToken = '';
                         this.submissionId = '';
                         this.unlockPageScroll();
+
+                        // Mở từ trang khác kèm `ve` ⇒ xong (lưu hoặc huỷ) thì quay về trang đó.
+                        if (this.returnUrl) {
+                            const back = this.returnUrl;
+                            this.returnUrl = '';
+                            ccReturnTo(back);
+                        }
                     },
 
                     /**
