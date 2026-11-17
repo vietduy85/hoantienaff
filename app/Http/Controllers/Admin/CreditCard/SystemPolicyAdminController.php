@@ -56,6 +56,9 @@ class SystemPolicyAdminController extends Controller
     {
         $search = trim((string) $request->query('q'));
         $bankFilter = trim((string) $request->query('bank'));
+        // Chu kỳ tính hoàn tiền: '' = tất cả; giá trị lạ bị bỏ qua.
+        $cycleFilter = in_array($request->query('cycle'), PolicyTemplate::CYCLES, true) ? (string) $request->query('cycle') : '';
+        $cycleOf = fn (PolicyTemplate $template): string => $template->cashback_cycle ?? PolicyTemplate::CYCLE_STATEMENT;
 
         // Eager-load đủ thứ presenter cần (version mặc định + bậc + quy tắc, số version)
         // để danh sách không chạy ~4 query cho MỖI template (trước: ~230 query/trang).
@@ -101,7 +104,8 @@ class SystemPolicyAdminController extends Controller
 
         $templates = $all
             ->filter(fn (PolicyTemplate $template) => $matchedIds->has($template->id)
-                && ($bankFilter === '' || $bankOf($template) === $bankFilter))
+                && ($bankFilter === '' || $bankOf($template) === $bankFilter)
+                && ($cycleFilter === '' || $cycleOf($template) === $cycleFilter))
             ->map(fn (PolicyTemplate $template) => $this->presenter->template($template) + [
                 'bank_label' => $this->bankLabel($bankOf($template), $banksBySlug->get($bankOf($template))),
             ])
@@ -112,6 +116,8 @@ class SystemPolicyAdminController extends Controller
             'search' => $search,
             'bankFilter' => $bankFilter,
             'bankStats' => $bankStats,
+            'cycleFilter' => $cycleFilter,
+            'cycleCounts' => $all->countBy($cycleOf)->all(),
             'totalCount' => $all->count(),
             'bankCount' => $bankStats->where('slug', '!=', self::NO_BANK)->count(),
             'canManage' => $request->user()->hasPermissionTo('credit-cards.manage'),

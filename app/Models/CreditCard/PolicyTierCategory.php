@@ -48,9 +48,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Chỉ rule DANH MỤC và rule COMBO được tick; fallback "📦 Các danh mục còn lại"
  * không phải một danh mục cụ thể nên `canBeQuotaCategory()` trả false.
  *
- * Trong MỘT policy version, các rule được tick phải thuộc cùng một bậc — vì
- * quota chỉ xác định một bậc (từ `UserCard.desired_spend`) rồi đọc các rule
- * được tick của bậc đó. Chặn ở `CategoryRuleService`.
+ * Được tick ở nhiều bậc: quota xác định MỘT bậc đích cho mỗi thẻ (từ
+ * `UserCard.desired_spend`) rồi chỉ đọc các rule được tick của bậc đó.
  *
  * KHÔNG có `min_cashback`. KHÔNG có `min_total_spend` (minimum spend thuộc
  * Card Policy / Policy Version, §11).

@@ -96,6 +96,45 @@ class SystemPolicySearchTest extends TestCase
             ->assertSee('data-testid="policy-search-input"', false);
     }
 
+    #[Test]
+    public function filter_by_cashback_cycle(): void
+    {
+        $this->makeSystemTemplate(['name' => 'HSBC Live+', 'cashback_cycle' => PolicyTemplate::CYCLE_CALENDAR_MONTH]);
+        $this->makeSystemTemplate(['name' => 'Shinhan Supreme Visa']);
+
+        $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card-policies.index', ['cycle' => 'calendar_month']))
+            ->assertOk()
+            ->assertSee('HSBC Live+')
+            ->assertDontSee('Shinhan Supreme Visa')
+            ->assertSee('data-testid="policy-cycle-calendar_month"', false);
+
+        $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card-policies.index', ['cycle' => 'statement']))
+            ->assertOk()
+            ->assertSee('Shinhan Supreme Visa')
+            ->assertDontSee('HSBC Live+');
+
+        // Giá trị lạ ⇒ bỏ qua, hiện tất cả.
+        $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card-policies.index', ['cycle' => 'xyz']))
+            ->assertOk()
+            ->assertSee('HSBC Live+')
+            ->assertSee('Shinhan Supreme Visa');
+    }
+
+    #[Test]
+    public function migration_moves_the_listed_cards_to_calendar_month(): void
+    {
+        $listed = $this->makeSystemTemplate(['name' => 'BIDV Visa Cashback 360', 'slug' => 'bidv-visa-cashback-360']);
+        $other = $this->makeSystemTemplate(['name' => 'TPBank EVO', 'slug' => 'tpb-evo']);
+
+        (require base_path('database/migrations/creditcard/2026_11_17_000005_more_calendar_month_cashback_templates.php'))->up();
+
+        $this->assertSame(PolicyTemplate::CYCLE_CALENDAR_MONTH, $listed->refresh()->cashback_cycle);
+        $this->assertSame(PolicyTemplate::CYCLE_STATEMENT, $other->refresh()->cashback_cycle);
+    }
+
     // =====================================================================
     // Tìm kiếm theo từng trường
     // =====================================================================

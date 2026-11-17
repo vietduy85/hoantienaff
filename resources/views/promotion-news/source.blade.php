@@ -1,4 +1,4 @@
-<x-layouts.public :pageTitle="$pageTitle" :pageDescription="$pageDescription" :canonical="$canonical">
+<x-layouts.public :pageTitle="$pageTitle" :pageDescription="$pageDescription" :canonical="$canonical" :appNav="true">
     <section class="py-10 sm:py-14">
         <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
             <a href="{{ route('promotion-news.index') }}" class="text-sm font-medium text-indigo-600 hover:text-indigo-700">&larr; Tất cả tin khuyến mãi</a>

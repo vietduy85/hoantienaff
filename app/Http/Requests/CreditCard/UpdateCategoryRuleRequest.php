@@ -46,8 +46,7 @@ class UpdateCategoryRuleRequest extends FormRequest
             'max_cashback_per_category_per_period' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'min_transaction_amount' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'is_enabled' => ['sometimes', 'boolean'],
-            // Bất biến "cùng một bậc" chặn ở `CategoryRuleService` (cần hỏi DB xem
-            // bậc khác trong version đã tick chưa) ⇒ trả 422 kèm đúng message.
+            // "Không tick fallback" chặn ở `CategoryRuleService` ⇒ 422.
             'is_quota_category' => ['sometimes', 'boolean'],
             'note' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ]);

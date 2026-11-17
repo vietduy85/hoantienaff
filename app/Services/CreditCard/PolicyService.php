@@ -811,10 +811,10 @@ class PolicyService
             throw new InvalidArgumentException('Policy phải có ít nhất một bậc chi tiêu.');
         }
 
-        // Bất biến §1.5 "mọi rule tính hạn mức phải cùng một bậc" — kiểm TRÊN PAYLOAD
+        // Cờ quota hợp lệ (không tick fallback) — kiểm TRÊN PAYLOAD
         // trước khi tạo bất kỳ dòng nào, nên policy không bao giờ bị dựng dở rồi mới
         // lỗi.
-        $this->rules->assertQuotaCategoryTierUniqueness($tiers);
+        $this->rules->assertQuotaPayloadValid($tiers);
 
         foreach ($tiers as $index => $tier) {
             // Ủy quyền cho `TierService` thay vì tự `PolicyTier::create()`: nếu
@@ -875,7 +875,7 @@ class PolicyService
         }
 
         // Bất biến §1.5 — kiểm trên TOÀN BỘ payload trước khi xoá/sửa dòng nào.
-        $this->rules->assertQuotaCategoryTierUniqueness($tiers);
+        $this->rules->assertQuotaPayloadValid($tiers);
 
         $existing = $policy->tiers()->get()->keyBy('id');
         $incoming = collect($tiers)->values();
@@ -1197,8 +1197,7 @@ class PolicyService
      * `array_key_exists` là đường đi bình thường. Nhánh giữ giá trị cũ dành cho
      * PATCH một phần không nhắc tới cờ — giống hệt cách các field khác giữ mình.
      *
-     * `assertQuotaCategoryTierUniqueness()` đã bảo đảm bất biến "cùng một bậc"
-     * cho payload trước khi vào đây, nên không cần hỏi DB lần nữa.
+     * `assertQuotaPayloadValid()` đã kiểm cờ của payload trước khi vào đây.
      *
      * @param  array<string, mixed>  $rule
      */

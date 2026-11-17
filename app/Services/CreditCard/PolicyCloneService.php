@@ -772,10 +772,10 @@ class PolicyCloneService
      */
     private function replaceChildren(int $policyId, array $tiers): void
     {
-        // Bất biến §1.5 "mọi rule tính hạn mức phải cùng một bậc" — kiểm TRƯỚC khi
+        // Cờ quota hợp lệ (không tick fallback) — kiểm TRƯỚC khi
         // xoá: hàm này xoá sạch rule cũ rồi dựng lại, kiểm sau là quá muộn và policy
         // đã mất cấu hình.
-        $this->rules->assertQuotaCategoryTierUniqueness($tiers);
+        $this->rules->assertQuotaPayloadValid($tiers);
 
         PolicyTierCategory::query()
             ->whereIn('tier_id', PolicyTier::query()->where('policy_id', $policyId)->select('id'))

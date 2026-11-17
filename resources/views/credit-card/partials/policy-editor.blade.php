@@ -405,7 +405,6 @@
                             <template x-if="rule.target_scope !== 'other'">
                                 <label class="flex items-start gap-2 text-sm rounded-xl bg-white/70 p-2.5 border border-gray-100">
                                     <input type="checkbox" x-model="rule.is_quota_category" :disabled="{{ $p }}viewMode"
-                                           @change="{{ $p }}onQuotaCategoryToggle(rule)"
                                            class="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 disabled:bg-gray-50">
                                     <span class="min-w-0">
                                         <span class="font-medium text-gray-700">Tính hạn mức chi tiêu còn lại</span>
@@ -428,13 +427,9 @@
                     + Thêm quy tắc cashback
                 </button>
 
-                {{-- Bất biến "mọi quy tắc tính hạn mức phải cùng một bậc". Backend
-                     chặn (422), nhưng cảnh báo ngay tại ô nhập để admin không phải
-                     submit lên rồi mới biết. --}}
                 <p class="text-xs text-gray-500">
-                    Các quy tắc được chọn “Tính hạn mức chi tiêu còn lại”
-                    <strong>phải cùng thuộc một bậc</strong> trong chính sách này — chỉ một bậc được tính hạn mức
-                    (bậc ứng với mục tiêu chi tiêu của người dùng).
+                    “Tính hạn mức chi tiêu còn lại” tick được ở <strong>nhiều bậc</strong>: mỗi thẻ hiện hạn mức theo các
+                    quy tắc được tick của bậc ứng với mục tiêu chi tiêu (hoặc chi tiêu thực tế) của thẻ.
                 </p>
             </div>
         </template>
@@ -617,17 +612,6 @@
     @include('credit-card.partials.money-js')
 @endonce
 <script>
-    /**
-     * Thông báo bất biến "mọi quy tắc tính hạn mức phải cùng một bậc".
-     *
-     * Đặt ở `window` để dùng CHUNG ở mọi bản hiển thị của partial (partial này
-     * được include 4 lần: create / edit / show / form thẻ) — khai báo trùng tên
-     * trong các scope khác nhau là hợp lệ, nhưng một hằng số là đủ và luôn khớp
-     * với hằng số `CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE` mà backend trả
-     * về. Test khoá đúng câu này.
-     */
-    window.CC_QUOTA_TIER_MESSAGE = @js(\App\Services\CreditCard\CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE);
-
     /**
      * Suy "Phạm vi danh mục" (giá trị của select) từ dữ liệu rule server trả về.
      * Presenter xuất `scope_type` + `target_type`; rule cũ chỉ có `category_id` thì
@@ -891,33 +875,6 @@
                 } else {
                     rule.combo_id = '';
                 }
-            },
-
-            /**
-             * Bật/tắt "Tính hạn mức chi tiêu còn lại".
-             *
-             * Bất biến nghiệp vụ: trong MỘT policy version, các quy tắc được tick
-             * phải cùng thuộc MỘT bậc (quota chỉ xác định một bậc rồi đọc các quy
-             * tắc được tick của bậc đó). Ở đây chỉ CẢNH BÁO SỚM và bỏ tick để lưu
-             * được — backend `CategoryRuleService` mới là nơi bắt buộc, vì editor là
-             * UI còn client/script có thể gửi payload bất kỳ.
-             */
-            onQuotaCategoryToggle(rule) {
-                if (!rule.is_quota_category) {
-                    return;
-                }
-
-                if (this.quotaCategoryTierCount() > 1) {
-                    rule.is_quota_category = false;
-                    this.error = window.CC_QUOTA_TIER_MESSAGE;
-                }
-            },
-
-            /**
-             * Số bậc đang có ít nhất một quy tắc được tick.
-             */
-            quotaCategoryTierCount() {
-                return this.tiers.filter((tier) => (tier.rules ?? []).some((rule) => rule.is_quota_category === true)).length;
             },
 
             // Combo đã ẩn vẫn có trong danh sách để không mất nhãn rule cũ.

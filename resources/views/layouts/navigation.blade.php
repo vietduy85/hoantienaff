@@ -77,6 +77,8 @@ $travelPlatforms = collect(config('travel.platforms'))
         'chevD' => 'M6 9l6 6 6-6',
         'ext' => 'M7 17L17 7 M8 7h9v9',
         'check' => 'M20 6L9 17l-5-5',
+        'home' => 'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+        'bell' => 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.7 21a2 2 0 0 1-3.4 0',
     ];
     $amSvg = fn (string $key, int $size = 18, $stroke = 2) => '<svg width="'.$size.'" height="'.$size.'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'.$stroke.'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'.$amIcons[$key].'"/></svg>';
     // [nhãn, mô tả, route, mẫu route đang mở, icon]
@@ -93,12 +95,12 @@ $travelPlatforms = collect(config('travel.platforms'))
     $amInCard = request()->routeIs('credit-cards.*');
 @endphp
 
-<nav x-data="{ open: false, showMore: false, showSupport: false, showTravel: false, accOpen: false, accTravel: false }"
+<nav x-data="{ open: false, showMore: false, showSupport: false, showTravel: false, showUtil: false, accOpen: false, accTravel: false }"
      x-effect="document.body.style.overflow = (accOpen && window.innerWidth < 640) ? 'hidden' : ''"
-     @keydown.escape.window="accOpen = false" class="bg-white border-b border-gray-100" style="padding-top: env(safe-area-inset-top, 0px);">
+     @keydown.escape.window="accOpen = false" class="bg-white border-b border-gray-100 sm:border-b-0 sm:bg-gradient-to-r sm:from-[#065f35] sm:via-[#0a7040] sm:to-[#0d8148] sm:shadow-md" style="padding-top: env(safe-area-inset-top, 0px);">
     <!-- Primary Navigation Menu -->
     <div class="max-w-[105rem] mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex justify-between h-14 sm:h-16">
+        <div class="flex justify-between h-14 sm:h-[72px]">
             {{-- Mobile: thanh trên chỉ còn logo + chấm thông báo; menu chính nằm ở thanh dưới. --}}
             @if ($navUiNew)
                 <a href="{{ route('dashboard') }}" class="sm:hidden flex items-center gap-2.5 min-w-0" aria-label="Hoàn Tiền AFF" data-testid="ui2-header">
@@ -118,16 +120,34 @@ $travelPlatforms = collect(config('travel.platforms'))
             </a>
             @endif
 
-            {{-- Desktop: menu chính nằm ngang ở thanh trên:
-                 Hoàn tiền → Đơn & Ví → Thẻ tín dụng → So sánh giá → Tin tức KM → Đặt vé → Hỗ trợ.
+            {{-- Desktop (>=sm): logo + menu chính dạng "pill" trên nền xanh đậm:
+                 Hoàn tiền → Đơn & Ví → Thẻ tín dụng → So sánh giá → Tin tức KM → Đặt vé & Du lịch → Hỗ trợ.
                  Mobile dùng thanh điều hướng dưới (xem cuối file). --}}
-            <div class="hidden sm:flex flex-1 min-w-0 items-center gap-5 sm:gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            @php
+                $pcLink = 'shrink-0 inline-flex items-center gap-2 h-10 px-2.5 lg:px-3 xl:px-3.5 rounded-full text-sm font-semibold whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70';
+                $pcIdle = 'text-white/90 hover:bg-white/10 hover:text-white';
+                $pcOn = 'bg-emerald-500 text-white shadow-sm';
+                $pcIcon = fn (string $key) => '<span class="hidden xl:inline-flex" aria-hidden="true">'.$amSvg($key, 20, 1.8).'</span>';
+            @endphp
+
+            <a href="{{ route('dashboard') }}" class="hidden sm:flex shrink-0 items-center gap-3 me-4 xl:me-5" aria-label="Hoàn Tiền XYZ" data-testid="pc-logo">
+                <img src="/icon-192.png" width="44" height="44" alt="" aria-hidden="true" class="w-11 h-11 rounded-xl shrink-0 shadow-sm">
+                <span class="leading-tight">
+                    <span class="block text-xl font-extrabold tracking-tight text-white">Hoàn Tiền XYZ</span>
+                    <span class="hidden xl:block text-[11px] text-emerald-100/80">Mua sắm thông minh • Hoàn tiền tối đa</span>
+                </span>
+            </a>
+            <span class="hidden sm:block self-center w-px h-9 bg-white/20 me-3 xl:me-4" aria-hidden="true"></span>
+
+            <div class="hidden sm:flex flex-1 min-w-0 items-center justify-evenly gap-1 overflow-x-auto lg:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                  x-init="$nextTick(() => { const el = $el.querySelector('[aria-current=\"page\"]'); if (el && el.scrollIntoView) el.scrollIntoView({ inline: 'nearest', block: 'nearest' }); })">
 
                 <!-- Hoàn tiền (trang chủ) -->
                 <a href="{{ route('dashboard') }}"
-                   class="shrink-0 inline-flex items-center gap-1.5 font-semibold text-emerald-600 hover:text-emerald-700 active:text-emerald-800 transition-colors text-sm sm:text-base whitespace-nowrap"
+                   @if ($navIsHome) aria-current="page" @endif
+                   class="{{ $pcLink }} {{ $navIsHome ? $pcOn : $pcIdle }}"
                    aria-label="Hoàn tiền{{ $pendingWithdrawCount > 0 ? ' ('.$pendingWithdrawCount.' yêu cầu rút tiền đang chờ xử lý)' : '' }}{{ $shopeeFashionBadgeCount > 0 ? ' ('.$shopeeFashionBadgeCount.' đơn Shopee thời trang cần cào xu)' : '' }}">
+                    {!! $pcIcon('home') !!}
                     Hoàn tiền
                     @can('withdrawals.view')
                         @if ($pendingWithdrawCount > 0)
@@ -151,81 +171,86 @@ $travelPlatforms = collect(config('travel.platforms'))
                 <!-- Đơn & Ví -->
                 <a href="{{ route('wallet.index') }}"
                    @if ($navIsWallet) aria-current="page" @endif
-                   @class([
-                       'shrink-0 font-semibold text-emerald-600 hover:text-emerald-700 active:text-emerald-800 transition-colors text-sm sm:text-base whitespace-nowrap',
-                       'text-emerald-700' => $navIsWallet,
-                   ])
+                   class="{{ $pcLink }} {{ $navIsWallet ? $pcOn : $pcIdle }}"
                    aria-label="Đơn và Ví">
-                    Đơn &amp; Ví
+                    {!! $pcIcon('wallet') !!}Đơn &amp; Ví
                 </a>
 
                 <!-- Thẻ tín dụng -->
                 <a href="{{ route('credit-cards.index') }}"
-                   @if (request()->routeIs('credit-cards.*')) aria-current="page" @endif
-                   @class([
-                       'shrink-0 font-semibold text-emerald-600 hover:text-emerald-700 active:text-emerald-800 transition-colors text-sm sm:text-base whitespace-nowrap',
-                       'text-emerald-700' => request()->routeIs('credit-cards.*'),
-                   ])
+                   @if ($navIsCard) aria-current="page" @endif
+                   class="{{ $pcLink }} {{ $navIsCard ? $pcOn : $pcIdle }}"
                    aria-label="Thẻ tín dụng">
-                    💳 Thẻ tín dụng
+                    {!! $pcIcon('card') !!}Thẻ tín dụng
                 </a>
 
-                <!-- So sánh giá -->
-                <a href="{{ route('price-comparison.index') }}"
-                   class="shrink-0 font-semibold text-emerald-600 hover:text-emerald-700 active:text-emerald-800 transition-colors text-sm sm:text-base whitespace-nowrap"
-                   aria-label="So sánh giá">
-                    🔎 So sánh giá
-                </a>
-
-                <!-- Tin tức KM -->
-                <a href="{{ route('promotion-news.index') }}"
-                   class="shrink-0 font-semibold text-emerald-600 hover:text-emerald-700 active:text-emerald-800 transition-colors text-sm sm:text-base whitespace-nowrap"
-                   aria-label="Tin tức KM">
-                    📰 Tin tức KM
-                </a>
-
-                <!-- Đặt vé máy bay, khách sạn (Desktop: dropdown; Mobile: bottom-sheet bên dưới) -->
-                <div class="relative shrink-0" @click.away="showTravel = false">
-                    <button @click="showTravel = !showTravel"
-                            class="font-semibold text-emerald-600 hover:text-emerald-700 active:text-emerald-800 transition-colors text-sm sm:text-base whitespace-nowrap inline-flex items-center gap-1"
-                            aria-label="Đặt vé máy bay, khách sạn">
-                        Đặt vé máy bay, khách sạn
-                        <svg class="w-3 h-3" :class="{'rotate-180': showTravel}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                <!-- Tiện ích khác: So sánh giá, Tin tức KM, Hướng dẫn, Đặt vé & khách sạn (Mobile dùng sheet "Thêm" / bottom-sheet bên dưới) -->
+                @php $navUtilActive = request()->routeIs('price-comparison.*', 'promotion-news.*', 'guide.*'); @endphp
+                <div class="relative shrink-0" @click.away="showUtil = false" @keydown.escape.window="showUtil = false" data-testid="pc-utilities">
+                    <button type="button" @click="showUtil = !showUtil"
+                            @if ($navUtilActive) aria-current="page" @endif
+                            class="{{ $pcLink }} {{ $navUtilActive ? $pcOn : $pcIdle }}"
+                            :class="showUtil ? 'bg-white/15 text-white' : ''"
+                            :aria-expanded="showUtil ? 'true' : 'false'" aria-expanded="false" aria-haspopup="true"
+                            aria-label="Tiện ích khác">
+                        {!! $pcIcon('grid') !!}Tiện ích khác
+                        <svg class="w-3.5 h-3.5 transition-transform" :class="{'rotate-180': showUtil}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 9l-7 7-7-7"/>
                         </svg>
                     </button>
 
-                    {{-- Dropdown chỉ cho >=sm (mobile dùng bottom-sheet, tránh bị cắt bởi overflow). --}}
-                    <div class="hidden sm:block absolute left-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-gray-100 py-1 z-50">
-                        <div x-show="showTravel"
-                             x-transition:enter="transition ease-out duration-150"
-                             x-transition:enter-start="opacity-0 scale-95"
-                             x-transition:enter-end="opacity-100 scale-100"
-                             x-transition:leave="transition ease-in duration-100"
-                             x-transition:leave-start="opacity-100 scale-100"
-                             x-transition:leave-end="opacity-0 scale-95">
-                            @foreach($travelPlatforms as $platform)
-                                <a href="{{ $platform['url'] }}"
-                                   target="_blank" rel="noopener noreferrer"
-                                   class="block px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                                    {{ $platform['name'] }}
-                                </a>
-                            @endforeach
-                        </div>
+                    {{-- Chỉ >=sm (mobile dùng sheet "Thêm" và bottom-sheet đặt vé). x-show đặt ở khối ngoài để không lộ khung rỗng. --}}
+                    <div class="hidden sm:block absolute left-1/2 -translate-x-1/2 mt-3 w-64 rounded-2xl border border-gray-100 bg-white p-2 shadow-xl z-50"
+                         x-show="showUtil" x-cloak style="display: none;"
+                         x-transition:enter="transition ease-out duration-150"
+                         x-transition:enter-start="opacity-0 scale-95"
+                         x-transition:enter-end="opacity-100 scale-100"
+                         x-transition:leave="transition ease-in duration-100"
+                         x-transition:leave-start="opacity-100 scale-100"
+                         x-transition:leave-end="opacity-0 scale-95">
+                        @foreach ([
+                            ['So sánh giá', 'price-comparison.index', 'price-comparison.*', 'search'],
+                            ['Tin tức KM', 'promotion-news.index', 'promotion-news.*', 'news'],
+                            ['Hướng dẫn', 'guide.index', 'guide.*', 'book'],
+                        ] as [$uLabel, $uRoute, $uPattern, $uIcon])
+                            <a href="{{ route($uRoute) }}" @if (request()->routeIs($uPattern)) aria-current="page" @endif
+                               class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 aria-[current=page]:bg-emerald-50 aria-[current=page]:text-emerald-700 transition-colors">
+                                <span class="text-emerald-600">{!! $amSvg($uIcon, 20, 1.8) !!}</span>{{ $uLabel }}
+                            </a>
+                        @endforeach
+                        @if ($travelPlatforms->isNotEmpty())
+                            <div class="mt-1 border-t border-gray-100 pt-2">
+                                <p class="flex items-center gap-2 px-3 pb-1 text-xs font-bold uppercase tracking-wide text-gray-400"><span class="text-emerald-600">{!! $amSvg('plane', 16, 1.8) !!}</span>Đặt vé &amp; khách sạn</p>
+                                @foreach($travelPlatforms as $platform)
+                                    <a href="{{ $platform['url'] }}" target="_blank" rel="noopener noreferrer"
+                                       class="block rounded-xl px-3 py-2 ps-10 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                                        {{ $platform['name'] }}
+                                    </a>
+                                @endforeach
+                            </div>
+                        @endif
                     </div>
                 </div>
 
                 <!-- Hỗ trợ -->
                 <button @click="showSupport = true"
-                        class="shrink-0 font-semibold text-emerald-600 hover:text-emerald-700 active:text-emerald-800 transition-colors text-sm sm:text-base whitespace-nowrap"
+                        class="{{ $pcLink }} {{ $pcIdle }}"
                         aria-label="Hỗ trợ">
-                    Hỗ trợ
+                    {!! $pcIcon('headset') !!}Hỗ trợ
                 </button>
             </div>
 
             {{-- Menu tài khoản v2: PC = nút avatar + tên mở panel 460px; Mobile = avatar tròn mở panel gần full màn hình.
                  Gồm cả khối Quản trị (theo quyền) và Đăng xuất, thay cho dropdown Quản trị/tài khoản cũ. --}}
-            <div class="flex items-center sm:ms-6 gap-1">
+            <div class="flex items-center sm:ms-4 gap-1 sm:gap-2">
+                {{-- PC: chuông (chấm đỏ khi có đơn Shopee thời trang cần xử lý hoặc yêu cầu rút tiền chờ duyệt), dẫn về trang Hoàn tiền. --}}
+                <a href="{{ route('dashboard') }}" class="hidden sm:inline-flex relative h-10 w-10 items-center justify-center rounded-full text-white/90 hover:bg-white/10 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70" data-testid="pc-bell" aria-label="Thông báo{{ $shopeeFashionBadgeCount > 0 ? ' ('.$shopeeFashionBadgeCount.' đơn cần xử lý)' : '' }}">
+                    {!! $amSvg('bell', 22, 1.8) !!}
+                    @if ($shopeeFashionBadgeCount > 0 || $pendingWithdrawCount > 0)
+                        <span class="absolute top-2 right-2.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[#0a7040]"></span>
+                    @endif
+                </a>
+                <span class="hidden sm:block h-9 w-px bg-white/20 mx-1" aria-hidden="true"></span>
                 @if ($navUiNew)
                     <a href="{{ route('dashboard') }}" class="sm:hidden relative inline-flex items-center justify-center w-11 h-11 text-gray-700" aria-label="Thông báo{{ $shopeeFashionBadgeCount > 0 ? ' ('.$shopeeFashionBadgeCount.' đơn cần xử lý)' : '' }}">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/></svg>

@@ -23,7 +23,7 @@
         $scopes = \App\Services\CreditCard\Optimizer\OptimizerScope::labels();
         $criteria = \App\Services\CreditCard\Optimizer\OptimizationCriterion::labels();
 
-        // Chip danh mục nhanh: danh mục hay dùng nhất; chưa có giao dịch ⇒ 6 danh mục đầu.
+        // Chip danh mục nhanh: danh mục hay dùng nhất; chưa có giao dịch ⇒ bộ mặc định của controller.
         $ccCategoryById = collect($categories)->keyBy('id');
         $ccQuick = collect($quickCategoryIds)->map(fn ($id) => $ccCategoryById->get($id))->filter()->values();
         if ($ccQuick->isEmpty()) {
@@ -448,7 +448,7 @@
                                      dịch; id danh mục là số nguyên nên nội suy trực tiếp là an toàn. --}}
                                 <x-credit-card.money-input
                                     expr="budget.amounts[{{ $category['id'] }}]"
-                                    example="2000000"
+                                    placeholder="0"
                                     class="w-full" />
                             </span>
                         </li>

@@ -49,6 +49,23 @@ class AccountMenuTest extends TestCase
         $this->assertStringContainsString('name="_token"', $menu);
     }
 
+    public function test_utility_pages_keep_app_menu_for_logged_in_users_only(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('Member');
+
+        foreach (['price-comparison.index', 'promotion-news.index'] as $name) {
+            $this->actingAs($user)->get(route($name))->assertOk()
+                ->assertSee('data-testid="account-menu"', false)
+                ->assertSee('data-testid="pc-utilities"', false);
+        }
+
+        auth()->logout();
+        foreach (['price-comparison.index', 'promotion-news.index'] as $name) {
+            $this->get(route($name))->assertOk()->assertDontSee('data-testid="account-menu"', false);
+        }
+    }
+
     public function test_admin_block_hidden_for_regular_user_and_visible_for_admin(): void
     {
         $member = User::factory()->create();

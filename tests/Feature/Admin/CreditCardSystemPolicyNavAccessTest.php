@@ -121,6 +121,7 @@ class CreditCardSystemPolicyNavAccessTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        $this->assertStringContainsString('💳 Thẻ tín dụng', $html);
+        // Menu chính trên PC dùng icon SVG thay emoji: kiểm tra mục Thẻ tín dụng qua aria-label.
+        $this->assertStringContainsString('aria-label="Thẻ tín dụng"', $html);
     }
 }

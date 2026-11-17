@@ -120,51 +120,93 @@
             'sortStorageKey' => $sortStorageKey,
         ])
 
-        {{-- ═══ Danh sách thẻ ═══ --}}
-        <section class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 space-y-4">
-            {{--
-                Tiêu đề + nút "+ Thêm thẻ".
-
-                Nút render SẴN ở phía server, nằm NGOÀI mọi nhánh `@if` và không
-                phụ thuộc `cards.length` ⇒ mới vào trang (chưa có thẻ) vẫn thấy nút.
-
-                `x-show="! form.open"` CHỈ ẩn nút khi form đang mở. Cố tình KHÔNG
-                thêm `x-cloak`: trước lúc Alpine nạp xong nút vẫn hiện, tránh nháy
-                trắng rồi mới hiện nút. `form.open` là boolean thật (khai trong
-                `ccBlankCardForm()`) — trước đây nó là `undefined` nên `! undefined`
-                luôn đúng và nút không bao giờ biến mất, còn form thì không bao giờ
-                mở ra.
-            --}}
+        {{-- ═══ Danh sách thẻ ═══
+             Giao diện "Quản lý thẻ tín dụng": đầu trang + 4 chỉ số + tab trạng thái + tìm kiếm + dòng thẻ.
+             Chỉ số lấy từ `CreditCardOverviewService` (cùng nguồn với Tổng quan), không tính lại cashback. --}}
+        @php
+            $ccArt = [
+                'from-violet-700 to-purple-500',
+                'from-blue-800 to-sky-500',
+                'from-emerald-700 to-teal-500',
+                'from-rose-700 to-orange-400',
+                'from-slate-800 to-slate-500',
+                'from-amber-600 to-yellow-400',
+            ];
+            $ccActiveCount = $userCreditCards->where('status', \App\Models\CreditCard\UserCard::STATUS_ACTIVE)->count();
+            $ccClosedCount = $userCreditCards->count() - $ccActiveCount;
+        @endphp
+        <section class="space-y-5" data-testid="manage-cards-page">
+            {{-- Đầu trang + nút "+ Thêm thẻ".
+                 Nút render SẴN ở phía server, nằm NGOÀI mọi nhánh `@if` và không phụ thuộc
+                 `cards.length` ⇒ mới vào trang (chưa có thẻ) vẫn thấy nút. `x-show="! form.open"`
+                 chỉ ẩn khi form đang mở; cố tình KHÔNG `x-cloak` để không nháy trắng. --}}
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="min-w-0">
-                    <h3 class="font-bold text-gray-800 text-base">Thẻ của bạn</h3>
-                    <p class="text-xs text-gray-500 sm:hidden">Chạm vào một thẻ để sửa.</p>
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="hidden h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100 sm:flex" aria-hidden="true">
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20 M6 15h4"/></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h2 class="text-xl font-extrabold leading-tight text-gray-900 sm:text-2xl">Quản lý thẻ tín dụng</h2>
+                        <p class="text-sm text-gray-500">Quản lý thẻ, theo dõi hạn mức, kỳ sao kê và tối ưu hoàn tiền.</p>
+                    </div>
                 </div>
 
-                {{-- Mobile: full-width dưới tiêu đề. Từ `sm` lên: bên phải tiêu đề. --}}
                 <button type="button"
                         data-testid="add-card-button"
                         x-show="! form.open"
                         @click="openCreate()"
-                        class="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 h-14 sm:h-12 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white text-base font-bold shadow-sm transition-colors">
+                        class="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-base font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 active:bg-emerald-800 sm:w-auto">
                     <span aria-hidden="true" class="text-xl leading-none">+</span> Thêm thẻ
                 </button>
             </div>
 
             @if ($userCreditCards->isEmpty())
-                <div class="rounded-xl border border-dashed border-gray-200 py-10 px-4 text-center">
-                    <p class="text-4xl mb-2" aria-hidden="true">💳</p>
-                    <p class="text-sm text-gray-600 font-medium">Chưa có thẻ nào</p>
-                    <p class="text-xs text-gray-400 mt-1">Bấm nút “+ Thêm thẻ” để bắt đầu.</p>
+                <div class="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-12 text-center">
+                    <p class="mb-2 text-4xl" aria-hidden="true">💳</p>
+                    <p class="text-sm font-medium text-gray-600">Chưa có thẻ nào</p>
+                    <p class="mt-1 text-xs text-gray-400">Bấm nút “+ Thêm thẻ” để bắt đầu.</p>
                 </div>
             @else
-                {{-- ═══ TÌM KIẾM THẺ ═══
-                     Lọc CLIENT-SIDE trên danh sách thẻ server đã sắp (theo thứ tự đang
-                     chọn) — KHÔNG gọi mạng, KHÔNG đổi thứ tự. Rỗng ⇒ hiện đủ như trước.
-                     Khớp tên HOẶC ngân hàng, bỏ dấu — cùng `ccNormalizeSearch` với Tổng
-                     quan và Sao kê. Chỉ hiện khi có thẻ để tránh ô vô dụng khi rỗng. --}}
-                <div class="pb-3">
-                    <label class="relative block">
+                {{-- 4 chỉ số --}}
+                <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="manage-summary">
+                    <div class="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                        <p class="text-xs font-medium text-gray-500 sm:text-sm">Tổng số thẻ</p>
+                        <p class="mt-1 text-2xl font-extrabold text-gray-900">{{ (int) ($overviewSummary['total_cards'] ?? $userCreditCards->count()) }}</p>
+                    </div>
+                    <div class="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                        <p class="text-xs font-medium text-gray-500 sm:text-sm">Tổng hạn mức</p>
+                        <p class="mt-1 break-words text-lg font-extrabold text-gray-900 sm:text-2xl"><x-credit-card.money :value="$overviewSummary['total_credit_limit'] ?? '0'" /></p>
+                    </div>
+                    <div class="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                        <p class="text-xs font-medium text-gray-500 sm:text-sm">Đã chi tiêu kỳ này</p>
+                        <p class="mt-1 break-words text-lg font-extrabold text-gray-900 sm:text-2xl"><x-credit-card.money :value="$overviewSummary['total_spend'] ?? '0'" /></p>
+                        <p class="mt-0.5 text-[11px] text-gray-400">Theo kỳ sao kê hiện tại của từng thẻ</p>
+                    </div>
+                    <div class="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 shadow-sm">
+                        <p class="text-xs font-medium text-emerald-700 sm:text-sm">Hoàn tiền dự kiến</p>
+                        <p class="mt-1 break-words text-lg font-extrabold text-emerald-700 sm:text-2xl"><x-credit-card.money :value="$overviewSummary['expected_cashback'] ?? '0'" /></p>
+                        <p class="mt-0.5 text-[11px] text-emerald-700/70">Theo kỳ sao kê hiện tại của từng thẻ</p>
+                    </div>
+                </div>
+
+                {{-- Tab trạng thái + tìm kiếm.
+                     Lọc CLIENT-SIDE trên danh sách thẻ server đã sắp — KHÔNG gọi mạng, KHÔNG đổi
+                     thứ tự. Tìm khớp tên HOẶC ngân hàng, bỏ dấu (cùng `ccNormalizeSearch` với Tổng
+                     quan và Sao kê). --}}
+                <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div class="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Lọc theo trạng thái thẻ" data-testid="card-status-tabs">
+                        @foreach ([['all', 'Tất cả', $userCreditCards->count()], ['active', 'Đang sử dụng', $ccActiveCount], ['closed', 'Đã đóng', $ccClosedCount]] as [$tabKey, $tabLabel, $tabCount])
+                            @continue($tabKey === 'closed' && $tabCount === 0)
+                            <button type="button" role="tab" @click="statusFilter = '{{ $tabKey }}'"
+                                    :aria-selected="statusFilter === '{{ $tabKey }}'"
+                                    :class="statusFilter === '{{ $tabKey }}' ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'"
+                                    class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition-colors">
+                                {{ $tabLabel }} <span class="opacity-80">({{ $tabCount }})</span>
+                            </button>
+                        @endforeach
+                    </div>
+
+                    <label class="relative block lg:w-80">
                         <span class="sr-only">Tìm thẻ tín dụng</span>
                         <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
                             <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -176,49 +218,148 @@
                                x-model="cardQuery"
                                data-testid="card-search-input"
                                placeholder="Tìm tên thẻ hoặc ngân hàng..."
-                               class="w-full h-11 pl-10 pr-3 rounded-xl border border-gray-200 bg-white text-base sm:text-sm text-gray-800 placeholder:text-gray-400 focus:border-emerald-500 focus:ring-emerald-500">
+                               class="h-11 w-full rounded-xl border border-gray-200 bg-white pl-10 pr-3 text-base text-gray-800 placeholder:text-gray-400 focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm">
                     </label>
                 </div>
 
-                {{-- `x-ref="cardList"` là container `ccCardSearchMatchCount` đọc để
-                     đếm dòng khớp — phải bọc đúng danh sách dòng thẻ (`data-testid`
-                     "card-row"), nếu không empty state đếm nhầm. --}}
+                {{-- `x-ref="cardList"` là container `ccCardSearchMatchCount` đọc để đếm dòng khớp —
+                     phải bọc đúng danh sách dòng thẻ (`data-testid` "card-row"). --}}
                 <ul class="space-y-3" x-ref="cardList">
                     @foreach ($userCreditCards as $card)
+                        @php
+                            $isActive = $card->status === \App\Models\CreditCard\UserCard::STATUS_ACTIVE;
+                            // Tên ngân hàng TIẾNG ANH, IN HOA in trên hình thẻ (không logo); dòng chữ dưới tên thẻ giữ tên tiếng Việt.
+                            $bankVnName = $card->bank?->name ?? 'Chưa biết ngân hàng';
+                            $bankCardName = \App\Support\CreditCard\BankDisplayName::for($card->bank);
+                            // Mạng thẻ suy ra từ tên thẻ / tên chính sách; không nhận ra thì không vẽ biểu tượng.
+                            $networkHaystack = mb_strtolower(($card->name ?? '').' '.($card->currentPolicy?->name ?? ''));
+                            $network = match (true) {
+                                str_contains($networkHaystack, 'jcb') => 'jcb',
+                                (bool) preg_match('/master\s?card/u', $networkHaystack) => 'mastercard',
+                                str_contains($networkHaystack, 'visa') => 'visa',
+                                default => null,
+                            };
+                            $annualFee = $card->annual_fee;
+                            $art = $ccArt[crc32((string) ($card->bank?->name ?? $card->id)) % count($ccArt)];
+                        @endphp
                         {{-- `data-card-search` server in sẵn = `ccNormalizeSearch(name + ' ' + bank)`,
                              `x-show` đọc chính attribute đó — không tự nối lại trong JS. --}}
                         <li data-testid="card-row"
+                            data-status="{{ $isActive ? 'active' : 'closed' }}"
                             data-card-search="{{ mb_strtolower(\Illuminate\Support\Str::ascii(($card->name ?: 'Thẻ tín dụng').' '.($card->bank?->name ?? ''))) }}"
                             x-show="cardMatches($el)"
-                            class="rounded-xl border border-gray-200 p-4 space-y-3">
-                            {{-- Tên + ngân hàng --}}
-                            <div class="flex items-start justify-between gap-2 min-w-0">
+                            class="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5">
+                            <div class="grid items-center gap-4 lg:grid-cols-[minmax(0,2.3fr)_minmax(0,2fr)_minmax(0,1.1fr)_auto]">
+                                {{-- Hình thẻ minh họa + tên + chính sách hoàn tiền --}}
+                                <div class="flex min-w-0 items-center gap-4">
+                                    <div class="relative aspect-[1.586/1] w-[136px] shrink-0 overflow-hidden rounded-xl bg-gradient-to-br {{ $art }} p-2.5 text-white shadow-md ring-1 ring-black/10" aria-hidden="true">
+                                        {{-- ánh sáng chéo + vòng tròn trang trí --}}
+                                        <span class="pointer-events-none absolute inset-0 bg-gradient-to-tr from-white/0 via-white/15 to-white/0"></span>
+                                        <span class="pointer-events-none absolute -bottom-6 -right-5 h-20 w-20 rounded-full bg-white/10"></span>
+
+                                        {{-- Tên ngân hàng (tiếng Anh, in hoa) --}}
+                                        <div class="relative">
+                                            <span class="line-clamp-2 text-[10px] font-extrabold uppercase leading-[1.15] tracking-wider drop-shadow-sm">{{ $bankCardName }}</span>
+                                        </div>
+
+                                        {{-- Chip EMV + biểu tượng thanh toán không chạm --}}
+                                        <div class="absolute bottom-[34%] left-2.5 flex items-center gap-1.5">
+                                            <svg width="30" height="23" viewBox="0 0 30 23" aria-hidden="true">
+                                                <defs>
+                                                    <linearGradient id="ccChipGold{{ $card->id }}" x1="0" y1="0" x2="1" y2="1">
+                                                        <stop offset="0" stop-color="#FDE68A"/><stop offset=".5" stop-color="#F6C453"/><stop offset="1" stop-color="#C98A1B"/>
+                                                    </linearGradient>
+                                                </defs>
+                                                <rect x=".5" y=".5" width="29" height="22" rx="4.5" fill="url(#ccChipGold{{ $card->id }})" stroke="#9A6A12" stroke-opacity=".55"/>
+                                                <path d="M10 .8v6.2 M20 .8v6.2 M10 22.2V16 M20 22.2V16 M.8 7.5h8.7 M20.5 7.5h8.7 M.8 15.5h8.7 M20.5 15.5h8.7" stroke="#9A6A12" stroke-opacity=".6" stroke-width=".9" fill="none"/>
+                                                <rect x="10" y="7" width="10" height="9" rx="2.5" fill="none" stroke="#9A6A12" stroke-opacity=".6" stroke-width=".9"/>
+                                            </svg>
+                                            <svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M2 3.5c1.6 2.2 1.6 4.8 0 7 M5 2c2.4 3.2 2.4 7.8 0 11 M8 .8c3.2 4.4 3.2 11.4 0 15.4" transform="translate(.5 -.8) scale(.95)"/></svg>
+                                        </div>
+
+                                        {{-- Biểu tượng Visa / Mastercard / JCB ở góc phải dưới như thẻ thật --}}
+                                        <div class="absolute bottom-2 right-2.5 flex items-center">
+                                            @include('credit-card.partials.network-mark', ['network' => $network])
+                                        </div>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="break-words text-base font-bold text-gray-900">{{ $card->name ?: 'Thẻ tín dụng' }}</p>
+                                        <p class="mt-0.5 break-words text-xs text-gray-500">{{ $bankVnName }}</p>
+                                        <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                            <span class="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Chính sách hoàn tiền</span>
+                                            <span class="inline-flex max-w-full items-center truncate rounded-md px-2 py-0.5 text-[11px] font-semibold {{ $card->currentPolicy ? 'bg-amber-50 text-amber-700' : 'bg-gray-50 text-gray-400' }}">
+                                                {{ $card->currentPolicy?->name ?? 'Chưa chọn' }}
+                                            </span>
+                                            @unless ($isActive)
+                                                <span class="inline-flex items-center rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600">Đã đóng</span>
+                                            @endunless
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {{-- Hạn mức / phí thường niên --}}
                                 <div class="min-w-0">
-                                    <p class="font-semibold text-gray-800 break-words">
-                                        {{ $card->name ?: 'Thẻ tín dụng' }}
-                                    </p>
-                                    <p class="text-xs text-gray-500 mt-0.5 break-words">
-                                        {{ $card->bank?->name ?? 'Chưa biết ngân hàng' }}
-                                        @if ($card->status !== \App\Models\CreditCard\UserCard::STATUS_ACTIVE)
-                                            <span class="ml-1 inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Đã đóng</span>
+                                    <div class="grid grid-cols-2 gap-3 text-xs">
+                                        <div class="min-w-0">
+                                            <p class="text-gray-400">Hạn mức</p>
+                                            <p class="break-words text-sm font-bold text-gray-800">
+                                                @if ($card->credit_limit !== null)
+                                                    <x-credit-card.money :value="$card->credit_limit" />
+                                                @else
+                                                    <span class="font-medium text-gray-300">Chưa khai</span>
+                                                @endif
+                                            </p>
+                                        </div>
+                                        <div class="min-w-0" data-testid="card-annual-fee">
+                                            <p class="text-gray-400">Phí thường niên</p>
+                                            <p class="break-words text-sm font-bold text-gray-800">
+                                                @if ($annualFee === null)
+                                                    <span class="font-medium text-gray-300">Chưa khai</span>
+                                                @elseif (\App\Support\CreditCard\Decimal::isPositive((string) $annualFee))
+                                                    <x-credit-card.money :value="$annualFee" />
+                                                @else
+                                                    Miễn phí
+                                                @endif
+                                            </p>
+                                            <p class="mt-0.5 text-[11px] text-gray-400" data-testid="card-next-annual-fee-date">
+                                                Tính phí tiếp theo:
+                                                @if ($card->next_annual_fee_date)
+                                                    <span class="font-semibold text-gray-600">{{ $card->next_annual_fee_date->format('d/m/Y') }}</span>
+                                                @else
+                                                    <span class="text-gray-300">Chưa khai</span>
+                                                @endif
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {{-- Kỳ sao kê --}}
+                                <div class="min-w-0 text-xs">
+                                    <p class="text-gray-400">Kỳ sao kê</p>
+                                    <p class="mt-0.5 flex items-center gap-1.5 break-words text-sm font-semibold text-gray-800">
+                                        @if ($card->statement_period_start)
+                                            <svg class="h-4 w-4 shrink-0 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18 M8 3v4 M16 3v4"/></svg>
+                                            {{ $card->statement_period_start->format('d/m') }}–{{ $card->statement_period_end->format('d/m/Y') }}
+                                        @else
+                                            <span class="font-medium text-gray-300">Chưa khai</span>
                                         @endif
                                     </p>
                                 </div>
+
                                 <button type="button"
                                         @click="openEdit({{ $card->id }})"
-                                        class="shrink-0 inline-flex items-center justify-center h-11 px-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 text-sm font-semibold active:bg-emerald-100 transition-colors">
+                                        aria-label="Sửa {{ $card->name ?: 'thẻ' }}"
+                                        class="inline-flex h-11 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-5 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 active:bg-emerald-100 lg:justify-self-end">
                                     Sửa
                                 </button>
                             </div>
 
                             {{-- ═══ ĐỔI THỨ TỰ (chỉ ở chế độ `manual`) ═══
-                                 Hai nút lên/xuống thay cho kéo-thả: chạm được trên
-                                 điện thoại, dùng được bằng bàn phím và không cần thư
-                                 viện kéo. Ba chế độ còn lại là XEM TRƯỚC nên ẩn hẳn,
-                                 không chỉ làm mờ — bấm được mà không đổi được thì
-                                 chỉ là bẫy. --}}
+                                 Hai nút lên/xuống thay cho kéo-thả: chạm được trên điện thoại, dùng được
+                                 bằng bàn phím và không cần thư viện kéo. Ba chế độ còn lại là XEM TRƯỚC
+                                 nên ẩn hẳn, không chỉ làm mờ. --}}
                             @if ($sortMode === 'manual')
-                                <div class="flex items-center gap-2 border-t border-gray-100 pt-3">
+                                <div class="mt-3 flex items-center gap-2 border-t border-gray-100 pt-3">
                                     <span class="text-xs text-gray-500">Thứ tự</span>
 
                                     <button type="button"
@@ -241,63 +382,31 @@
                                         Xuống
                                     </button>
 
-                                    {{-- `reordering` là state của Alpine nên phải
-                                         đọc bằng `x-show`, không phải `@if`. --}}
+                                    {{-- `reordering` là state của Alpine nên phải đọc bằng `x-show`, không phải `@if`. --}}
                                     <span class="text-xs text-gray-400" x-show="reordering" x-cloak>
                                         Đang lưu…
                                     </span>
                                 </div>
                             @endif
-
-                            {{-- Số liệu chính: bọc w-full để không đẩy ngang --}}
-                            <dl class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                                <div class="min-w-0">
-                                    <dt class="text-gray-400">Hạn mức tín dụng</dt>
-                                    <dd class="text-gray-700 font-medium break-words">
-                                        @if ($card->credit_limit !== null)
-                                            <x-credit-card.money :value="$card->credit_limit" />
-                                        @else
-                                            <span class="text-gray-300">Chưa khai</span>
-                                        @endif
-                                    </dd>
-                                </div>
-                                <div class="min-w-0">
-                                    <dt class="text-gray-400">Kỳ sao kê</dt>
-                                    <dd class="text-gray-700 font-medium break-words">
-                                        @if ($card->statement_period_start)
-                                            {{ $card->statement_period_start->format('d/m') }}–{{ $card->statement_period_end->format('d/m/Y') }}
-                                        @else
-                                            <span class="text-gray-300">Chưa khai</span>
-                                        @endif
-                                    </dd>
-                                </div>
-                                <div class="min-w-0">
-                                    <dt class="text-gray-400">Chính sách hoàn tiền</dt>
-                                    <dd class="text-gray-700 font-medium break-words">
-                                        {{ $card->currentPolicy?->name ?? 'Chưa chọn' }}
-                                    </dd>
-                                </div>
-                            </dl>
                         </li>
                     @endforeach
 
-                    {{-- Không có thẻ nào khớp từ khoá (chỉ hiện khi đang gõ từ khoá,
-                         không hiện lúc danh sách đầy đủ). --}}
-                    <li x-show="cardQuery.trim() !== '' && cardMatchCount === 0"
+                    {{-- Không có thẻ nào khớp từ khoá / tab trạng thái. --}}
+                    <li x-show="(cardQuery.trim() !== '' || statusFilter !== 'all') && cardMatchCount === 0"
                         x-cloak
                         data-testid="card-search-empty"
-                        class="px-4 py-8 text-center text-sm text-gray-500">
+                        class="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-8 text-center text-sm text-gray-500">
                         Không tìm thấy thẻ phù hợp
                     </li>
                 </ul>
             @endif
 
-            {{-- Thông báo LƯU THÀNH CÔNG nằm NGOÀI màn hình nổi, chỉ hiện khi form
-                 đã đóng: `save()` đóng overlay rồi mới gán `notice` cho lần Thêm
-                 thẻ. Lần Sửa thẻ thì form vẫn mở nên thông báo hiện bên trong. --}}
+            {{-- Thông báo LƯU THÀNH CÔNG nằm NGOÀI màn hình nổi, chỉ hiện khi form đã đóng:
+                 `save()` đóng overlay rồi mới gán `notice` cho lần Thêm thẻ. Lần Sửa thẻ thì
+                 form vẫn mở nên thông báo hiện bên trong. --}}
             <div x-show="notice && ! form.open" x-cloak data-testid="card-notice"
                  class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                <p class="text-sm text-emerald-700 break-words" x-text="notice"></p>
+                <p class="break-words text-sm text-emerald-700" x-text="notice"></p>
             </div>
         </section>
 
@@ -1097,8 +1206,13 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                     // Cùng convention với Tổng quan (`index.blade.php`) và Sao kê.
                     cardQuery: '',
 
-                    /** Dòng thẻ có khớp từ khoá không — dùng chung `ccNormalizeSearch`. */
+                    // Tab trạng thái: 'all' | 'active' | 'closed' (đọc `data-status` của dòng thẻ).
+                    statusFilter: 'all',
+
+                    /** Dòng thẻ có khớp tab trạng thái + từ khoá không — dùng chung `ccNormalizeSearch`. */
                     cardMatches(el) {
+                        if (this.statusFilter !== 'all' && el?.dataset?.status !== this.statusFilter) return false;
+
                         const keyword = ccNormalizeSearch(this.cardQuery);
 
                         if (keyword === '') return true;

@@ -224,6 +224,9 @@
 <body class="bg-gray-50 font-sans text-gray-800 antialiased min-h-screen">
 
     {{-- HEADER --}}
+    @auth
+        @include('layouts.navigation')
+    @else
     <header class="sticky top-0 z-50 bg-emerald-600 shadow-lg" style="padding-top: env(safe-area-inset-top, 0px);">
         <div class="max-w-2xl mx-auto px-4 h-14 flex items-center gap-3">
             <a href="{{ url('/') }}"
@@ -237,6 +240,7 @@
             <div class="w-9 shrink-0"></div>
         </div>
     </header>
+    @endauth
 
     {{-- SEARCH BOX --}}
     <div class="bg-emerald-600 pb-6 pt-2">

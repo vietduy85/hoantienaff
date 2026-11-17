@@ -145,6 +145,21 @@ class RecommendationByMccTest extends TestCase
             ->assertSee('5262', false);
     }
 
+    #[Test]
+    public function user_without_transactions_gets_the_default_quick_categories(): void
+    {
+        $html = $this->actingAs($this->user)->get(route('credit-cards.compare'))->assertOk()->getContent();
+
+        preg_match('/data-testid="compare-quick-categories">(.*?)<\/div>/s', $html, $chips);
+        $labels = array_map(fn ($s) => trim(html_entity_decode(strip_tags($s))), explode('</button>', $chips[1] ?? ''));
+        $names = array_values(array_filter(array_map(fn ($l) => trim(preg_replace('/^\S+\s/u', '', $l)), $labels)));
+
+        $this->assertSame(
+            ['Ẩm thực & Ăn uống', 'Siêu thị', 'Shopee', 'Di chuyển', 'Y tế & Bệnh viện', 'Bảo hiểm'],
+            $names,
+        );
+    }
+
     private function recommend(array $query)
     {
         return $this->actingAs($this->user)->getJson(route('credit-cards.compare.recommend', $query));

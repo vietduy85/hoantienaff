@@ -17,6 +17,7 @@ use App\Services\CreditCard\CardRecommendationService;
 use App\Services\CreditCard\CategoryService;
 use App\Services\CreditCard\CreditCardCardSortService;
 use App\Services\CreditCard\CreditCardOverviewPageService;
+use App\Services\CreditCard\CreditCardOverviewService;
 use App\Services\CreditCard\CreditCardReportService;
 use App\Services\CreditCard\CreditCardUserSettingService;
 use App\Services\CreditCard\Optimizer\OptimizationCriterion;
@@ -45,6 +46,11 @@ use Illuminate\View\View;
  */
 class CreditCardController extends Controller
 {
+    /** Chip danh mục nhanh ở "Gợi ý thẻ" cho người dùng CHƯA có giao dịch. */
+    private const DEFAULT_QUICK_CATEGORY_SLUGS = [
+        'am-thuc-an-uong', 'sieu-thi-tien-loi', 'shopee', 'goi-xe-di-chuyen', 'y-te-benh-vien', 'bao-hiem',
+    ];
+
     public function __construct(
         private readonly BankService $banks,
         private readonly CategoryService $categories,
@@ -52,6 +58,7 @@ class CreditCardController extends Controller
         private readonly CardRecommendationService $recommendations,
         private readonly PortfolioOptimizerService $optimizer,
         private readonly CreditCardOverviewPageService $overviewPage,
+        private readonly CreditCardOverviewService $overview,
     ) {}
 
     /**
@@ -180,7 +187,12 @@ class CreditCardController extends Controller
                 ->get(),
         );
 
+        // 4 chỉ số tổng ở đầu trang: chỉ để HIỂN THỊ, cùng nguồn với Tổng quan
+        // (không tính lại cashback ở đây).
+        $overview = $this->overview->forPage($userId);
+
         return view('credit-card.manage', [
+            'overviewSummary' => $overview['summary'],
             'userCreditCards' => $cards,
             'sortMode' => $sortMode,
             'sortModes' => CreditCardCardSortService::modes(),
@@ -309,8 +321,8 @@ class CreditCardController extends Controller
 
     /**
      * Tối đa 6 danh mục user dùng nhiều nhất (đếm giao dịch đã nhập), chỉ trong các
-     * danh mục user được phép chọn. Chưa có giao dịch ⇒ rỗng (view lấy 6 danh mục
-     * đầu của danh sách chọn).
+     * danh mục user được phép chọn. Chưa có giao dịch ⇒ bộ mặc định
+     * `DEFAULT_QUICK_CATEGORY_SLUGS` (view chỉ lấy 6 danh mục đầu khi cả hai rỗng).
      *
      * @return list<int>
      */
@@ -322,7 +334,7 @@ class CreditCardController extends Controller
             return [];
         }
 
-        return \App\Models\CreditCard\Transaction::query()
+        $used = \App\Models\CreditCard\Transaction::query()
             ->whereIn('user_card_id', UserCard::query()->ownedBy($userId)->select('id'))
             ->whereIn('category_id', $selectable)
             ->groupBy('category_id')
@@ -330,6 +342,23 @@ class CreditCardController extends Controller
             ->limit(6)
             ->pluck('category_id')
             ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        if ($used !== []) {
+            return $used;
+        }
+
+        // Chưa có giao dịch ⇒ bộ mặc định (admin chọn 18/11/2026), theo đúng thứ tự này.
+        $defaults = Category::query()
+            ->where('scope', Category::SCOPE_SYSTEM)
+            ->whereIn('slug', self::DEFAULT_QUICK_CATEGORY_SLUGS)
+            ->whereIn('id', $selectable)
+            ->pluck('id', 'slug');
+
+        return collect(self::DEFAULT_QUICK_CATEGORY_SLUGS)
+            ->map(fn (string $slug): ?int => isset($defaults[$slug]) ? (int) $defaults[$slug] : null)
+            ->filter()
+            ->values()
             ->all();
     }
 

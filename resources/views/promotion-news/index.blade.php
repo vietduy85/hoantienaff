@@ -1,4 +1,4 @@
-<x-layouts.public :pageTitle="$pageTitle" :pageDescription="$pageDescription" :canonical="$canonical">
+<x-layouts.public :pageTitle="$pageTitle" :pageDescription="$pageDescription" :canonical="$canonical" :appNav="true">
     <section class="py-10 sm:py-14">
         <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
             <h1 class="text-2xl sm:text-3xl font-bold text-gray-900">Tin tức khuyến mãi</h1>

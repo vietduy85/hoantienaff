@@ -39,8 +39,13 @@
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=be-vietnam-pro:400,500,600,700,800&display=swap" rel="stylesheet">
 
-    {{-- Tailwind via Vite --}}
-    @vite(['resources/css/app.css'])
+    {{-- Tailwind via Vite. Trang truyền :appNav="true" và người đã đăng nhập: dùng thanh menu của app (cần Alpine + csrf). --}}
+    @if (! empty($appNav) && auth()->check())
+        <meta name="csrf-token" content="{{ csrf_token() }}">
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @else
+        @vite(['resources/css/app.css'])
+    @endif
 
     <style>
         [x-cloak] { display: none !important; }
@@ -48,10 +53,18 @@
     </style>
 </head>
 <body class="bg-white text-gray-800 antialiased">
-    @include('components.site-header')
+    @if (! empty($appNav) && auth()->check())
+        @include('layouts.navigation')
+    @else
+        @include('components.site-header')
+    @endif
     <main>
         {{ $slot }}
     </main>
     @include('components.site-footer')
+    @if (! empty($appNav) && auth()->check())
+        {{-- Chừa chỗ cho thanh điều hướng dưới trên mobile --}}
+        <div class="sm:hidden" style="height: calc(4rem + env(safe-area-inset-bottom, 0px));" aria-hidden="true"></div>
+    @endif
 </body>
 </html>

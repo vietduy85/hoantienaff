@@ -38,17 +38,28 @@
             <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1">
                 <p class="text-sm text-gray-500">Tổng chính sách: <span data-testid="policy-total" class="text-lg font-bold text-gray-800">{{ $totalCount }}</span></p>
                 <p class="text-sm text-gray-500">Ngân hàng: <span data-testid="policy-bank-count" class="text-lg font-bold text-gray-800">{{ $bankCount }}</span></p>
-                @if ($search !== '' || $bankFilter !== '')
+                @if ($search !== '' || $bankFilter !== '' || $cycleFilter !== '')
                     <p class="text-sm text-gray-500">Đang hiển thị: <span class="font-semibold text-gray-800">{{ $templates->count() }}</span></p>
                 @endif
             </div>
+            {{-- Chu kỳ tính hoàn tiền (`?cycle=`): tháng dương lịch / kỳ sao kê / tất cả. --}}
+            <div class="flex flex-wrap items-center gap-1.5" data-testid="policy-cycle-filter">
+                <span class="text-xs font-medium text-gray-500 mr-1">Chu kỳ hoàn tiền:</span>
+                @foreach (['' => ['Tất cả', $totalCount], 'calendar_month' => ['📅 Tháng dương lịch', $cycleCounts['calendar_month'] ?? 0], 'statement' => ['🧾 Kỳ sao kê', $cycleCounts['statement'] ?? 0]] as $value => [$label, $count])
+                    <a href="{{ route('admin.credit-card-policies.index', array_filter(['q' => $search, 'bank' => $bankFilter, 'cycle' => $value])) }}"
+                       data-testid="policy-cycle-{{ $value === '' ? 'all' : $value }}"
+                       class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors {{ $cycleFilter === $value ? 'border-violet-500 bg-violet-50 text-violet-700' : 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100' }}">
+                        {{ $label }} <span class="text-gray-400">{{ $count }}</span>
+                    </a>
+                @endforeach
+            </div>
             <div class="flex flex-wrap gap-1.5">
-                <a href="{{ route('admin.credit-card-policies.index', array_filter(['q' => $search])) }}"
+                <a href="{{ route('admin.credit-card-policies.index', array_filter(['q' => $search, 'cycle' => $cycleFilter])) }}"
                    class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors {{ $bankFilter === '' ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100' }}">
                     Tất cả <span class="text-gray-400">{{ $totalCount }}</span>
                 </a>
                 @foreach ($bankStats as $bank)
-                    <a href="{{ route('admin.credit-card-policies.index', array_filter(['q' => $search, 'bank' => $bank['slug']])) }}"
+                    <a href="{{ route('admin.credit-card-policies.index', array_filter(['q' => $search, 'bank' => $bank['slug'], 'cycle' => $cycleFilter])) }}"
                        data-testid="policy-bank-{{ $bank['slug'] }}"
                        class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors {{ $bankFilter === $bank['slug'] ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100' }}">
                         {{ $bank['label'] }} <span class="text-gray-400">{{ $bank['count'] }}</span>
@@ -60,6 +71,9 @@
         <form method="GET" action="{{ route('admin.credit-card-policies.index') }}" role="search">
             @if ($bankFilter !== '')
                 <input type="hidden" name="bank" value="{{ $bankFilter }}">
+            @endif
+            @if ($cycleFilter !== '')
+                <input type="hidden" name="cycle" value="{{ $cycleFilter }}">
             @endif
             <label class="relative block">
                 <span class="sr-only">Tìm chính sách hệ thống</span>
@@ -76,7 +90,7 @@
                        placeholder="Tìm theo tên chính sách, ngân hàng hoặc sản phẩm..."
                        class="w-full h-11 pl-10 {{ $search !== '' ? 'pr-9' : 'pr-3' }} rounded-xl border border-gray-200 bg-white text-base sm:text-sm text-gray-800 placeholder:text-gray-400 focus:border-emerald-500 focus:ring-emerald-500">
                 @if ($search !== '')
-                    <a href="{{ route('admin.credit-card-policies.index', array_filter(['bank' => $bankFilter])) }}"
+                    <a href="{{ route('admin.credit-card-policies.index', array_filter(['bank' => $bankFilter, 'cycle' => $cycleFilter])) }}"
                        aria-label="Xóa từ khóa tìm kiếm"
                        title="Xóa từ khóa tìm kiếm"
                        data-testid="policy-search-clear"
@@ -108,6 +122,11 @@
 
                     <div class="flex flex-wrap gap-1.5 text-xs text-gray-600">
                         <span class="rounded-lg bg-sky-50 border border-sky-100 px-2 py-0.5 text-sky-700">🏦 {{ $template['bank_label'] }}</span>
+                        @if ($template['cashback_cycle'] === 'calendar_month')
+                            <span class="rounded-lg bg-violet-50 border border-violet-100 px-2 py-0.5 text-violet-700">📅 Tháng dương lịch</span>
+                        @else
+                            <span class="rounded-lg bg-gray-50 border border-gray-100 px-2 py-0.5">🧾 Kỳ sao kê</span>
+                        @endif
                         @if ($template['tiers_count'] !== null)
                             <span class="rounded-lg bg-gray-50 border border-gray-100 px-2 py-0.5">{{ $template['tiers_count'] }} bậc</span>
                         @endif
@@ -139,7 +158,7 @@
                     </div>
                 </div>
             @empty
-                @if ($search !== '' || $bankFilter !== '')
+                @if ($search !== '' || $bankFilter !== '' || $cycleFilter !== '')
                     <div data-testid="policy-search-empty" class="sm:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 p-10 text-center">
                         <p class="text-gray-500">Không tìm thấy chính sách hoàn tiền phù hợp.</p>
                     </div>

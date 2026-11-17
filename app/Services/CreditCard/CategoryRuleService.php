@@ -80,30 +80,17 @@ use LogicException;
  * cho user "còn có thể chi thêm bao nhiêu để nhận tối đa hoàn tiền". KHÔNG liên
  * quan tới engine — `CashbackCalculator` không đọc cột này.
  *
- * Hai bất biến, cả hai ở đây vì mọi đường ghi đều đi qua service:
+ * Bất biến duy nhất: FALLBACK KHÔNG ĐƯỢC TICK. "📦 Các danh mục còn lại" không
+ * phải một mục tiêu chi tiêu cụ thể; tick vào sẽ sinh một hạn mức vô nghĩa. Chặn ở
+ * `create()`/`update()`/`ensureSingleFallback()` và `assertQuotaPayloadValid()`.
  *
- *   1. FALLBACK KHÔNG ĐƯỢC TICK. "📦 Các danh mục còn lại" không phải một mục tiêu
- *      chi tiêu cụ thể; tick vào sẽ sinh một hạn mức vô nghĩa.
- *   2. TRONG MỘT POLICY VERSION, MỌI RULE ĐƯỢC TICK PHẢI CÙNG MỘT BẬC — vì quota
- *      chỉ xác định MỘT bậc (từ `UserCard.desired_spend`) rồi đọc rule được tick
- *      của bậc đó (`CashbackQuotaService`). Cho phép tick ở hai bậc thì mọi bậc
- *      sau đó không xác định được quota lấy từ đâu.
- *
- *   Bất biến 1 chặn ở `create()`/`update()`/`ensureSingleFallback()`; bất biến 2
- *   chặn ở `assertQuotaCategoryTierUniqueness()` (kiểm CẢ payload trước khi ghi)
- *   và ở `assertQuotaCategoryTierIsUniqueIn()` (chặn từng rule khi sửa lẻ, vì một
- *   rule đơn lẻ không nhìn thấy các bậc khác trong payload).
+ * Được tick ở NHIỀU bậc (18/11/2026 — trước đây bắt buộc cùng một bậc):
+ * `CashbackQuotaService` chỉ đọc rule được tick của BẬC ĐÍCH từng thẻ (theo
+ * `UserCard.desired_spend`), nên mỗi bậc tự có danh sách hạn mức của nó và thẻ ở
+ * bậc nào cũng thấy hạn mức.
  */
 class CategoryRuleService
 {
-    /**
-     * Thông báo khi rule được tick ở hai bậc khác nhau của cùng một policy version.
-     *
-     * Hằng số vì đây là hợp đồng nghiệp vụ: frontend hiển thị đúng câu này và test
-     * khoá lại, nên đổi câu ở một chỗ phải đổi cả hai nơi.
-     */
-    public const QUOTA_TIER_CONFLICT_MESSAGE = 'Các danh mục tính hạn mức chi tiêu còn lại phải thuộc cùng một bậc.';
-
     public function __construct(
         private readonly CategoryComboService $combos,
     ) {}
@@ -202,71 +189,25 @@ class CategoryRuleService
     }
 
     /**
-     * Bất biến "mọi rule được tick phải cùng một bậc" — kiểm TRÊN PAYLOAD, trước
-     * khi ghi bất kỳ dòng nào.
-     *
-     * Đây là hàng rào chính cho luồng Policy Editor (một lần submit mang cả các
-     * bậc) nên biết ngay trong payload có bậc nào đang tick mà không cần rà DB.
-     * Gọi ở `PolicyService::insertTiers()`/`syncTiers()` và
-     * `PolicyCloneService::replaceChildren()` — hàm cuối XOÁ toàn bộ rule cũ
-     * TRƯỚC khi tạo lại, nên kiểm sau khi xoá thì đã muộn.
+     * Kiểm cờ quota TRÊN PAYLOAD trước khi ghi bất kỳ dòng nào: fallback không được
+     * tick. Gọi ở `PolicyService::insertTiers()`/`syncTiers()` và
+     * `PolicyCloneService::replaceChildren()` — hàm cuối XOÁ toàn bộ rule cũ TRƯỚC
+     * khi tạo lại, nên kiểm sau khi xoá thì đã muộn.
      *
      * @param  array<int, array<string, mixed>>  $tiers  payload `tiers[]`
      */
-    public function assertQuotaCategoryTierUniqueness(array $tiers): void
+    public function assertQuotaPayloadValid(array $tiers): void
     {
-        $tiersWithQuota = [];
-
-        foreach (array_values($tiers) as $tierIndex => $tier) {
+        foreach ($tiers as $tier) {
             if (! is_array($tier) || ! is_array($tier['rules'] ?? null)) {
                 continue;
             }
 
-            $hasQuotaRule = false;
-
             foreach ($tier['rules'] as $rule) {
-                if (! is_array($rule) || ! ($rule['is_quota_category'] ?? false)) {
-                    continue;
+                if (is_array($rule) && ($rule['is_quota_category'] ?? false)) {
+                    $this->assertNotFallbackQuota(true, (string) ($rule['scope_type'] ?? PolicyTierCategory::SCOPE_CATEGORY));
                 }
-
-                $scope = (string) ($rule['scope_type'] ?? PolicyTierCategory::SCOPE_CATEGORY);
-
-                $this->assertNotFallbackQuota(true, $scope);
-
-                $hasQuotaRule = true;
             }
-
-            if ($hasQuotaRule) {
-                $tiersWithQuota[] = (int) $tierIndex;
-            }
-        }
-
-        if (count($tiersWithQuota) > 1) {
-            throw new InvalidArgumentException(self::QUOTA_TIER_CONFLICT_MESSAGE);
-        }
-    }
-
-    /**
-     * Bất biến "mọi rule được tick phải cùng một bậc" — kiểm trên DB khi sửa MỘT
-     * rule.
-     *
-     * Bổ sung cho `assertQuotaCategoryTierUniqueness()`: đường rule lẻ
-     * (`CategoryRuleController`) chỉ thấy một bậc, nên nếu không hỏi DB thì tick
-     * thêm ở bậc thứ hai vẫn lọt — đúng cái lỗi §1.5 cần chặn.
-     *
-     * @param  int|null  $ignoreRuleId  rule đang sửa, bỏ qua khi đếm bậc khác
-     */
-    private function assertQuotaCategoryTierIsUniqueIn(PolicyTier $tier, ?int $ignoreRuleId = null): void
-    {
-        $conflict = PolicyTierCategory::query()
-            ->where('is_quota_category', true)
-            ->where('tier_id', '!=', $tier->id)
-            ->whereIn('tier_id', PolicyTier::query()->where('policy_id', $tier->policy_id)->select('id'))
-            ->when($ignoreRuleId !== null, fn ($query) => $query->whereKeyNot($ignoreRuleId))
-            ->exists();
-
-        if ($conflict) {
-            throw new InvalidArgumentException(self::QUOTA_TIER_CONFLICT_MESSAGE);
         }
     }
 
@@ -343,13 +284,7 @@ class CategoryRuleService
             $scope === PolicyTierCategory::SCOPE_OTHER ? false : true,
         );
 
-        // Tick quota ở bậc đã có bậc khác tick trong CÙNG policy version ⇒ bậc mới
-        // không xác định được quota lấy từ đâu (§1.5).
         $isQuotaCategory = $this->normaliseQuotaFlag($attributes['is_quota_category'] ?? null, $scope);
-
-        if ($isQuotaCategory) {
-            $this->assertQuotaCategoryTierIsUniqueIn($tier);
-        }
 
         return DB::connection('creditcard')->transaction(function () use ($tier, $attributes, $scope, $categoryId, $comboId, $countsTowardTierCap, $isQuotaCategory): PolicyTierCategory {
             $rule = PolicyTierCategory::create([
@@ -427,13 +362,7 @@ class CategoryRuleService
                 }
 
                 if (array_key_exists('is_quota_category', $attributes)) {
-                    $requested = $this->normaliseQuotaFlag($attributes['is_quota_category'], $scope);
-
-                    if ($requested && ! $rule->is_quota_category) {
-                        $this->assertQuotaCategoryTierIsUniqueIn($tier, (int) $rule->id);
-                    }
-
-                    $rule->is_quota_category = $requested;
+                    $rule->is_quota_category = $this->normaliseQuotaFlag($attributes['is_quota_category'], $scope);
                 }
             }
 
@@ -628,10 +557,6 @@ class CategoryRuleService
         $this->assertMutable($policy);
 
         $isQuotaCategory = $source->isQuotaCategory();
-
-        if ($isQuotaCategory) {
-            $this->assertQuotaCategoryTierIsUniqueIn($targetTier);
-        }
 
         // Nhân bản fallback sẽ vi phạm bất biến "đúng một fallback mỗi bậc".
         if ($source->isFallback()) {

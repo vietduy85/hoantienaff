@@ -86,8 +86,7 @@ class StoreSystemPolicyVersionRequest extends FormRequest
                 Rule::in([PolicyTierCategory::SCOPE_CATEGORY, PolicyTierCategory::SCOPE_OTHER]),
             ],
             'tiers.*.rules.*.counts_toward_tier_cap' => ['sometimes', 'boolean'],
-            // Cờ "tính hạn mức chi tiêu còn lại" — bất biến "cùng một bậc" chặn ở
-            // `CategoryRuleService` vì cần nhìn cả các bậc khác của version.
+            // Cờ "tính hạn mức chi tiêu còn lại" — "không tick fallback" chặn ở `CategoryRuleService`.
             'tiers.*.rules.*.is_quota_category' => ['sometimes', 'boolean'],
             // Target (danh mục | combo | fallback) kiểm ở `withValidator`:
             // `required_unless` không diễn đạt được case combo.

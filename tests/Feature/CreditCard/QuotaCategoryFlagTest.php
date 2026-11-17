@@ -32,14 +32,13 @@ use Tests\TestCase;
  * 2. Tick được cho rule DANH MỤC và rule COMBO.
  * 3. Nhiều rule được tick trong CÙNG một bậc là hợp lệ, mỗi rule một quota riêng.
  * 4. Fallback "📦 Các danh mục còn lại" KHÔNG tick được (backend từ chối).
- * 5. Tick ở hai bậc khác nhau của cùng một policy version ⇒ 422 kèm đúng message
- *    `CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE`.
+ * 5. Tick được ở NHIỀU bậc của cùng một policy version (18/11/2026 — trước đây bị
+ *    chặn): quota đọc rule được tick của bậc đích từng thẻ.
  * 6. Cờ SỐNG SÓT qua mọi đường nhân bản: clone thẻ từ template, tạo version mới,
  *    clone tier/rule, clone System Policy từ Policy Editor.
  *
- * Bất biến 5 có hai đường vào khác nhau nên cả hai đều phải chặn:
- *   - payload nhiều bậc (Policy Editor)      → `assertQuotaCategoryTierUniqueness()`
- *   - sửa MỘT rule (API rule lẻ)            → `assertQuotaCategoryTierIsUniqueIn()`
+ * Điều 5 có hai đường vào khác nhau nên kiểm cả hai: payload nhiều bậc (Policy
+ * Editor) và sửa MỘT rule (API rule lẻ).
  */
 class QuotaCategoryFlagTest extends TestCase
 {
@@ -212,7 +211,7 @@ class QuotaCategoryFlagTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('không thể tính hạn mức chi tiêu còn lại');
 
-        app(CategoryRuleService::class)->assertQuotaCategoryTierUniqueness([
+        app(CategoryRuleService::class)->assertQuotaPayloadValid([
             [
                 'rules' => [
                     ['scope_type' => PolicyTierCategory::SCOPE_OTHER, 'is_quota_category' => true],
@@ -222,11 +221,11 @@ class QuotaCategoryFlagTest extends TestCase
     }
 
     // =====================================================================
-    // Bất biến "cùng một bậc"
+    // Tick ở nhiều bậc
     // =====================================================================
 
     #[Test]
-    public function marking_rules_in_two_tiers_of_a_new_policy_returns_422(): void
+    public function marking_rules_in_two_tiers_of_a_new_policy_is_allowed(): void
     {
         $categoryA = $this->makeSystemCategory();
         $categoryB = $this->makeSystemCategory();
@@ -237,19 +236,18 @@ class QuotaCategoryFlagTest extends TestCase
                 'effective_from' => '2026-10-01',
                 'tiers' => [
                     $this->tierPayload('Bậc 1', 0, 5000000, $categoryA->id, 5),
-                    $this->tierPayload('Bậc 2', 5000000, null, $categoryB->id, 7),
+                    $this->tierPayload('Bậc 2', 5000000, null, $categoryB->id, 7, sortOrder: 2),
                 ],
             ],
         ]);
 
-        $response->assertStatus(422)
-            ->assertJsonPath('message', CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE);
+        $response->assertCreated();
 
-        $this->assertSame(0, PolicyTierCategory::query()->quotaCategory()->count());
+        $this->assertSame(2, PolicyTierCategory::query()->quotaCategory()->count());
     }
 
     #[Test]
-    public function marking_rules_in_two_tiers_of_an_existing_policy_returns_422_and_keeps_the_config(): void
+    public function marking_rules_in_two_tiers_of_an_existing_policy_is_saved(): void
     {
         $card = $this->makeUserCard($this->owner->id);
         $policy = $this->makePolicyForCard(
@@ -271,18 +269,15 @@ class QuotaCategoryFlagTest extends TestCase
             'policy' => [
                 'effective_from' => '2026-10-01',
                 'tiers' => [
-                    $this->tierPayload('Bậc 1', 0, 5000000, $rules[0]->category_id, 5, $tiers[0]->id, $rules[0]->id),
-                    $this->tierPayload('Bậc 2', 5000000, null, $rules[1]->category_id, 7, $tiers[1]->id, $rules[1]->id),
+                    $this->tierPayload('Bậc 1', 0, 5000000, $rules[0]->category_id, 5, $tiers[0]->id, $rules[0]->id, (int) $tiers[0]->sort_order),
+                    $this->tierPayload('Bậc 2', 5000000, null, $rules[1]->category_id, 7, $tiers[1]->id, $rules[1]->id, (int) $tiers[1]->sort_order),
                 ],
             ],
         ]);
 
-        $response->assertStatus(422)
-            ->assertJsonPath('message', CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE);
+        $response->assertOk();
 
-        // `syncTiers()` XOÁ rule cũ rồi tạo lại — kiểm PHẢI chạy trước đó, nếu
-        // không payload sai sẽ xoá sạch cấu hình rồi mới ném lỗi.
-        $this->assertSame(0, PolicyTierCategory::query()->quotaCategory()->count());
+        $this->assertSame(2, PolicyTierCategory::query()->quotaCategory()->count());
         $this->assertSame(2, PolicyTier::query()->where('policy_id', $policy->id)->count());
         $this->assertSame(
             ['5.000', '7.000'],
@@ -298,7 +293,7 @@ class QuotaCategoryFlagTest extends TestCase
     }
 
     #[Test]
-    public function ticking_a_second_rule_in_another_tier_through_the_single_rule_api_is_rejected(): void
+    public function ticking_a_second_rule_in_another_tier_through_the_single_rule_api_is_allowed(): void
     {
         $card = $this->makeUserCard($this->owner->id);
         $policy = $this->makePolicyForCard(
@@ -323,14 +318,13 @@ class QuotaCategoryFlagTest extends TestCase
             ->assertOk();
         $this->assertTrue($firstRule->refresh()->is_quota_category);
 
-        // Bậc 2 tick sau: đường rule lẻ chỉ thấy MỘT bậc, phải hỏi DB mới thấy
-        // bậc kia đang tick.
+        // Bậc 2 tick sau — cũng hợp lệ, bậc 1 giữ nguyên.
         $this->actingAs($this->owner)
             ->patchJson(route('credit-cards.api.rules.update', $secondRule->id), ['is_quota_category' => true])
-            ->assertStatus(422)
-            ->assertJsonPath('message', CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE);
+            ->assertOk();
 
-        $this->assertFalse($secondRule->refresh()->is_quota_category);
+        $this->assertTrue($secondRule->refresh()->is_quota_category);
+        $this->assertTrue($firstRule->refresh()->is_quota_category);
     }
 
     #[Test]
@@ -356,9 +350,7 @@ class QuotaCategoryFlagTest extends TestCase
             ->patchJson(route('credit-cards.api.rules.update', $rules[0]->id), ['is_quota_category' => true])
             ->assertOk();
 
-        // Version MỚI copy cờ của version cũ rồi thêm quota ở bậc khác: bản chất
-        // "cùng một bậc" là trong phạm vi MỘT version, nên version mới bắt buộc
-        // phải tự gọt lại cờ trước khi áp override.
+        // Version MỚI copy đúng cờ của version cũ.
         $next = app(PolicyCloneService::class)
             ->createNextVersion($card->refresh(), CarbonImmutable::parse('2026-11-01'));
 
@@ -404,7 +396,7 @@ class QuotaCategoryFlagTest extends TestCase
     // =====================================================================
 
     #[Test]
-    public function cloning_a_quota_rule_into_another_tier_of_the_same_version_is_rejected(): void
+    public function cloning_a_quota_rule_into_another_tier_keeps_the_flag(): void
     {
         $card = $this->makeUserCard($this->owner->id);
         $policy = $this->makePolicyForCard(
@@ -420,12 +412,11 @@ class QuotaCategoryFlagTest extends TestCase
         $source = $tiers[0]->tierCategoryRules()->firstOrFail();
         $source->forceFill(['is_quota_category' => true])->save();
 
-        // Nhân bản sang bậc 2 của CÙNG version ⇒ thành hai bậc cùng có quota ⇒
-        // vi phạm bất biến, phải chặn.
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage(CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE);
+        // Nhân bản sang bậc 2 của CÙNG version ⇒ hai bậc cùng có quota (hợp lệ).
+        $copy = app(CategoryRuleService::class)->cloneRuleTo($source->refresh(), $tiers[1]);
 
-        app(CategoryRuleService::class)->cloneRuleTo($source->refresh(), $tiers[1]);
+        $this->assertTrue($copy->is_quota_category);
+        $this->assertSame((int) $tiers[1]->id, (int) $copy->tier_id);
     }
 
     #[Test]
@@ -451,7 +442,7 @@ class QuotaCategoryFlagTest extends TestCase
     }
 
     #[Test]
-    public function cloning_a_tier_with_a_quota_rule_into_another_tier_is_rejected(): void
+    public function cloning_a_tier_with_a_quota_rule_into_another_tier_keeps_the_flag(): void
     {
         $card = $this->makeUserCard($this->owner->id);
         $policy = $this->makePolicyForCard(
@@ -466,10 +457,9 @@ class QuotaCategoryFlagTest extends TestCase
         $tiers = $policy->tiers()->orderBy('sort_order')->get();
         $tiers[0]->tierCategoryRules()->firstOrFail()->forceFill(['is_quota_category' => true])->save();
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage(CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE);
-
         app(CategoryRuleService::class)->cloneAllTo($tiers[0], $tiers[1]);
+
+        $this->assertTrue($tiers[1]->tierCategoryRules()->get()->contains(fn (PolicyTierCategory $rule): bool => $rule->isQuotaCategory()));
     }
 
     #[Test]
@@ -607,7 +597,7 @@ class QuotaCategoryFlagTest extends TestCase
     }
 
     #[Test]
-    public function the_system_policy_editor_payload_rejects_quota_rules_in_two_tiers(): void
+    public function the_system_policy_editor_payload_accepts_quota_rules_in_two_tiers(): void
     {
         $template = $this->makeSystemPolicyWithQuotaRule();
         $categoryA = $this->makeSystemCategory();
@@ -619,13 +609,12 @@ class QuotaCategoryFlagTest extends TestCase
                 'effective_from' => '2026-12-01',
                 'tiers' => [
                     $this->tierPayload('Bậc 1', 0, 5000000, $categoryA->id, 5),
-                    $this->tierPayload('Bậc 2', 5000000, null, $categoryB->id, 7),
+                    $this->tierPayload('Bậc 2', 5000000, null, $categoryB->id, 7, sortOrder: 2),
                 ],
             ],
-        )->assertStatus(422)
-            ->assertJsonPath('message', CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE);
+        )->assertCreated();
 
-        $this->assertSame(1, PolicyTemplate::query()->where('id', $template->id)->count(), 'Không sinh version rác.');
+        $this->assertSame(2, $this->quotaRuleCountOf($template->refresh()->currentBlueprint()->id));
     }
 
     #[Test]
@@ -688,20 +677,13 @@ class QuotaCategoryFlagTest extends TestCase
     }
 
     #[Test]
-    public function the_editor_reuses_the_backend_message_for_the_tier_conflict(): void
+    public function the_editor_explains_quota_rules_may_span_tiers(): void
     {
-        $html = $this->actingAs($this->admin)
+        $this->actingAs($this->admin)
             ->get(route('admin.credit-card-policies.edit', $this->makeSystemPolicyWithQuotaRule()))
             ->assertOk()
-            ->getContent();
-
-        // Hằng số JS phải trùng hằng số PHP, nếu lệch thì admin thấy một câu còn
-        // backend trả câu khác. `@js()` escape Unicode ⇒ so sánh trên dạng đã
-        // encode.
-        $this->assertStringContainsString(
-            Js::from(CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE),
-            $html
-        );
+            ->assertSee('tick được ở <strong>nhiều bậc</strong>', false)
+            ->assertDontSee('phải cùng thuộc một bậc', false);
     }
 
     #[Test]
@@ -732,11 +714,12 @@ class QuotaCategoryFlagTest extends TestCase
         float $percent,
         ?int $tierId = null,
         ?int $ruleId = null,
+        int $sortOrder = 1,
     ): array {
         return [
             'id' => $tierId,
             'name' => $name,
-            'sort_order' => 1,
+            'sort_order' => $sortOrder,
             'min_total_spend' => $min,
             'max_total_spend' => $max,
             'rules' => [[

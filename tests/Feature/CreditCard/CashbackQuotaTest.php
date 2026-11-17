@@ -12,7 +12,6 @@ use App\Models\CreditCard\StatementPeriod;
 use App\Models\CreditCard\Transaction;
 use App\Models\CreditCard\UserCard;
 use App\Models\User;
-use App\Services\CreditCard\CategoryRuleService;
 use App\Services\CreditCard\CreditCardOverviewService;
 use App\Services\CreditCard\CreditCardTransactionService;
 use App\Services\CreditCard\StatementPeriodService;
@@ -837,7 +836,7 @@ class CashbackQuotaTest extends TestCase
     // =====================================================================
 
     #[Test]
-    public function quota_rules_in_two_tiers_of_one_policy_version_still_return_422(): void
+    public function quota_rules_in_two_tiers_show_only_the_target_tier_rules(): void
     {
         $first = $this->makeSystemCategory();
         $second = $this->makeSystemCategory();
@@ -855,13 +854,17 @@ class CashbackQuotaTest extends TestCase
             ->patchJson(route('credit-cards.api.rules.update', $rules[0]->id), ['is_quota_category' => true])
             ->assertOk();
 
+        // Tick ở bậc thứ hai cũng hợp lệ (trước 18/11/2026 bị chặn 422).
         $this->actingAs($this->owner)
             ->patchJson(route('credit-cards.api.rules.update', $rules[1]->id), ['is_quota_category' => true])
-            ->assertStatus(422)
-            ->assertJsonPath('message', CategoryRuleService::QUOTA_TIER_CONFLICT_MESSAGE);
+            ->assertOk();
 
-        $this->assertTrue($rules[0]->refresh()->is_quota_category);
-        $this->assertFalse($rules[1]->refresh()->is_quota_category);
+        // Mục tiêu 1 triệu ⇒ bậc 1 ⇒ chỉ danh mục của bậc 1.
+        $this->assertSame([(int) $first->id], array_column($this->quotaOf($card)['rules'], 'category_id'));
+
+        // Mục tiêu 6 triệu ⇒ bậc 2 ⇒ chỉ danh mục của bậc 2, không lẫn bậc 1.
+        $card->forceFill(['desired_spend' => '6000000'])->save();
+        $this->assertSame([(int) $second->id], array_column($this->quotaOf($card)['rules'], 'category_id'));
     }
 
     // =====================================================================
