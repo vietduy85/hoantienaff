@@ -31,7 +31,36 @@
              URL `?q=`). Giống ô tìm kiếm ở Quản lý thẻ về mặt hình thức (kính lúp,
              kích thước, bo góc, focus); khác ở chỗ gửi GET lên server thay vì lọc
              client-side vì danh sách này đổ từ database. Rỗng ⇒ hiện đủ như trước. --}}
+        {{-- ═══ THỐNG KÊ ═══ tổng chính sách + số chính sách theo từng ngân hàng (luôn
+             tính trên TOÀN BỘ template hệ thống, không phụ thuộc từ khoá). Bấm một
+             ngân hàng để lọc `?bank=`; template cũ chưa gắn ngân hàng được quy theo tên. --}}
+        <div data-testid="policy-stats" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3">
+            <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+                <p class="text-sm text-gray-500">Tổng chính sách: <span data-testid="policy-total" class="text-lg font-bold text-gray-800">{{ $totalCount }}</span></p>
+                <p class="text-sm text-gray-500">Ngân hàng: <span data-testid="policy-bank-count" class="text-lg font-bold text-gray-800">{{ $bankCount }}</span></p>
+                @if ($search !== '' || $bankFilter !== '')
+                    <p class="text-sm text-gray-500">Đang hiển thị: <span class="font-semibold text-gray-800">{{ $templates->count() }}</span></p>
+                @endif
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+                <a href="{{ route('admin.credit-card-policies.index', array_filter(['q' => $search])) }}"
+                   class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors {{ $bankFilter === '' ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100' }}">
+                    Tất cả <span class="text-gray-400">{{ $totalCount }}</span>
+                </a>
+                @foreach ($bankStats as $bank)
+                    <a href="{{ route('admin.credit-card-policies.index', array_filter(['q' => $search, 'bank' => $bank['slug']])) }}"
+                       data-testid="policy-bank-{{ $bank['slug'] }}"
+                       class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors {{ $bankFilter === $bank['slug'] ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100' }}">
+                        {{ $bank['label'] }} <span class="text-gray-400">{{ $bank['count'] }}</span>
+                    </a>
+                @endforeach
+            </div>
+        </div>
+
         <form method="GET" action="{{ route('admin.credit-card-policies.index') }}" role="search">
+            @if ($bankFilter !== '')
+                <input type="hidden" name="bank" value="{{ $bankFilter }}">
+            @endif
             <label class="relative block">
                 <span class="sr-only">Tìm chính sách hệ thống</span>
                 <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
@@ -47,7 +76,7 @@
                        placeholder="Tìm theo tên chính sách, ngân hàng hoặc sản phẩm..."
                        class="w-full h-11 pl-10 {{ $search !== '' ? 'pr-9' : 'pr-3' }} rounded-xl border border-gray-200 bg-white text-base sm:text-sm text-gray-800 placeholder:text-gray-400 focus:border-emerald-500 focus:ring-emerald-500">
                 @if ($search !== '')
-                    <a href="{{ route('admin.credit-card-policies.index') }}"
+                    <a href="{{ route('admin.credit-card-policies.index', array_filter(['bank' => $bankFilter])) }}"
                        aria-label="Xóa từ khóa tìm kiếm"
                        title="Xóa từ khóa tìm kiếm"
                        data-testid="policy-search-clear"
@@ -78,6 +107,7 @@
                     </div>
 
                     <div class="flex flex-wrap gap-1.5 text-xs text-gray-600">
+                        <span class="rounded-lg bg-sky-50 border border-sky-100 px-2 py-0.5 text-sky-700">🏦 {{ $template['bank_label'] }}</span>
                         @if ($template['tiers_count'] !== null)
                             <span class="rounded-lg bg-gray-50 border border-gray-100 px-2 py-0.5">{{ $template['tiers_count'] }} bậc</span>
                         @endif
@@ -109,7 +139,7 @@
                     </div>
                 </div>
             @empty
-                @if ($search !== '')
+                @if ($search !== '' || $bankFilter !== '')
                     <div data-testid="policy-search-empty" class="sm:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 p-10 text-center">
                         <p class="text-gray-500">Không tìm thấy chính sách hoàn tiền phù hợp.</p>
                     </div>

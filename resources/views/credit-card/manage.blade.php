@@ -87,6 +87,9 @@
                     // đang nhập. Server vẫn là tầng chặn cuối (PolicyService guard).
                     'applicable_bank_id' => $template->applicable_bank_id,
                     'applicable_product_match' => $template->applicable_product_match,
+                    // "Lưu ý" + "Danh mục tuỳ chọn" do admin soạn — hiện ở cuối khối chính sách.
+                    'user_notice' => $template->user_notice,
+                    'option_hint' => $template->option_hint,
                 ])
                 ->values(),
             // Danh sách target cho Policy Editor chính thức. Render SẴN từ server
@@ -605,6 +608,10 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                 <section class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 space-y-4">
                     <div>
                         <h3 class="font-bold text-gray-800 text-base">🎯 Chính sách hoàn tiền</h3>
+                        <p class="text-sm text-gray-700 mt-1" data-testid="policy-template-guide">
+                            Chọn chính sách hoàn tiền theo <strong>template mẫu</strong> phù hợp cho thẻ của bạn.
+                            Template này theo chính sách ngân hàng, <strong>không cần điều chỉnh</strong> nếu không có gì đặc biệt.
+                        </p>
                         <p class="text-xs text-gray-500 mt-1">
                             Hệ thống <strong>sao chép</strong> mẫu thành bản riêng cho thẻ này — mẫu gốc
                             không bị thay đổi. Thẻ và chính sách được lưu <strong>cùng một lần</strong>.
@@ -659,6 +666,20 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         </div>
                     </template>
 
+                    {{-- ═══ DANH MỤC TUỲ CHỌN ═══ (Cake, VPBank Flex, Spark…) — admin soạn ở
+                         `option_hint` của template. Nhắc người dùng chỉnh lại danh mục theo
+                         lựa chọn đã đăng ký với ngân hàng. --}}
+                    <div x-show="activeTemplate?.option_hint" x-cloak
+                         class="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 space-y-2"
+                         data-testid="policy-option-hint">
+                        <p class="text-sm font-bold text-amber-800">🎛 Thẻ có danh mục tuỳ chọn — hãy lựa chọn lại</p>
+                        <p class="text-xs text-amber-900 whitespace-pre-line" x-text="activeTemplate?.option_hint"></p>
+                        <button type="button" @click="openOptionEditor()"
+                                class="h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold">
+                            Chỉnh danh mục
+                        </button>
+                    </div>
+
                     {{-- ═══ CHẾ ĐỘ CHỈ ĐỌC ═══
                          Không khoá bằng `readonly`/`disabled` cứng: bấm nút này sẽ mở khoá
                          ngay, nên state phải quyết định chứ không phải thuộc tính DOM. --}}
@@ -696,21 +717,73 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         {{-- Chọn mẫu, nằm TRONG khu vực chỉnh sửa. Không cần lưu thẻ trước:
                              mọi thứ đi trong payload của nút "Lưu thẻ". --}}
                         <div x-show="!policyReadonly" class="rounded-xl border border-gray-200 p-4 space-y-2 min-w-0">
-                            <div class="space-y-1.5">
-                                <label for="cc-template" class="block text-sm font-semibold text-gray-700">Chọn chính sách</label>
-                                <select id="cc-template" x-model="policy.template_id" @change="loadDraftFromTemplate()"
+                            {{-- Combo box có Ô TÌM (cùng kiểu ô chọn ngân hàng): 53+ mẫu thì
+                                 <select> thuần quá dài để cuộn. Gõ ký tự nào lọc ngay theo tên
+                                 mẫu, ngân hàng, từ khoá sản phẩm — bỏ dấu (`ccNormalizeSearch`). --}}
+                            <div class="space-y-1.5 relative" @click.outside="closeTemplatePicker()">
+                                <span class="block text-sm font-semibold text-gray-700">Chọn chính sách</span>
+                                <button type="button"
+                                        id="cc-template"
                                         data-testid="policy-template-select"
-                                        class="w-full h-12 rounded-xl border-gray-300 text-base px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                                    <option value="">— Không dùng chính sách —</option>
-                                    <template x-for="t in systemTemplates" :key="'s' + t.id">
-                                        <option :value="t.id" x-text="'🏦 ' + t.name"></option>
-                                    </template>
-                                    <template x-for="t in userTemplates" :key="'u' + t.id">
-                                        <option :value="t.id" x-text="'👤 ' + t.name"></option>
-                                    </template>
-                                </select>
+                                        @click="toggleTemplatePicker()"
+                                        :aria-expanded="templatePickerOpen ? 'true' : 'false'"
+                                        aria-haspopup="listbox"
+                                        class="w-full min-h-12 rounded-xl border border-gray-300 bg-white text-base px-4 py-3 shadow-sm flex items-center justify-between gap-2 text-left focus:border-emerald-500 focus:ring-emerald-500">
+                                    <span class="truncate" :class="policy.template_id ? 'text-gray-800' : 'text-gray-400'"
+                                          x-text="selectedTemplateLabel"></span>
+                                    <span class="shrink-0 text-gray-400" aria-hidden="true" x-text="templatePickerOpen ? '▴' : '▾'"></span>
+                                </button>
+
+                                <div x-show="templatePickerOpen" x-cloak
+                                     @keydown.escape.stop="closeTemplatePicker()"
+                                     class="absolute z-50 left-0 right-0 mt-1 rounded-xl border border-gray-200 bg-white shadow-lg overflow-hidden">
+                                    <div class="p-2 border-b border-gray-100">
+                                        <input type="search"
+                                               x-ref="templateSearch"
+                                               x-model="templateQuery"
+                                               data-testid="policy-template-search"
+                                               placeholder="Gõ để tìm: Shinhan, VIB, cashback, shopee…"
+                                               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                                               class="w-full min-h-12 rounded-lg border border-gray-300 text-base px-3 py-2 focus:border-emerald-500 focus:ring-emerald-500">
+                                    </div>
+
+                                    <ul role="listbox" class="max-h-[min(20rem,50vh)] overflow-y-auto overscroll-contain py-1">
+                                        <li role="option">
+                                            <button type="button" @click="pickTemplate('')"
+                                                    class="w-full min-h-11 px-4 py-2 text-left text-sm"
+                                                    :class="!policy.template_id ? 'bg-emerald-50 text-emerald-700 font-semibold' : 'text-gray-500'">
+                                                — Không dùng chính sách —
+                                            </button>
+                                        </li>
+
+                                        <template x-for="group in templateGroups" :key="group.key">
+                                            <li>
+                                                <p class="px-4 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400" x-text="group.label"></p>
+                                                <ul>
+                                                    <template x-for="t in group.items" :key="group.key + t.id">
+                                                        <li role="option" :aria-selected="String(policy.template_id) === String(t.id) ? 'true' : 'false'">
+                                                            <button type="button" @click="pickTemplate(t.id)"
+                                                                    class="w-full min-h-11 px-4 py-2 text-left text-sm flex items-center justify-between gap-2"
+                                                                    :class="String(policy.template_id) === String(t.id)
+                                                                        ? 'bg-emerald-50 text-emerald-700 font-semibold'
+                                                                        : 'text-gray-700 active:bg-gray-50 hover:bg-gray-50'">
+                                                                <span class="min-w-0 break-words" x-text="(t.is_system ? '🏦 ' : '👤 ') + t.name"></span>
+                                                                <span class="shrink-0 text-xs text-gray-400" x-text="templateBankShort(t)"></span>
+                                                            </button>
+                                                        </li>
+                                                    </template>
+                                                </ul>
+                                            </li>
+                                        </template>
+
+                                        <li x-show="templateGroups.length === 0" x-cloak>
+                                            <p class="px-4 py-3 text-sm text-gray-400" data-testid="policy-template-empty">Không tìm thấy chính sách nào khớp.</p>
+                                        </li>
+                                    </ul>
+                                </div>
                                 <p class="text-xs text-gray-500">
-                                    Chọn mẫu khác sẽ nạp cấu hình của mẫu đó để sửa. Mẫu gốc không bị đổi.
+                                    Chọn đúng chính sách theo dòng thẻ của bạn. Nhóm “Gợi ý” là các mẫu khớp ngân hàng và tên thẻ đang nhập.
+                                    Chọn mẫu khác sẽ nạp cấu hình của mẫu đó; mẫu gốc không bị đổi.
                                 </p>
 
                                 {{-- Mẫu hệ thống có ràng buộc ngân hàng/tên sản phẩm trong khi
@@ -731,8 +804,17 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                             </div>
                         </div>
 
+                        {{-- Chi tiết cấu hình gập lại mặc định: tóm tắt phía trên đã đủ
+                             cho đa số người dùng (mẫu theo chính sách ngân hàng). --}}
+                        <button type="button" x-show="policyEditor" @click="policyDetailsOpen = !policyDetailsOpen"
+                                data-testid="policy-details-toggle"
+                                class="w-full h-11 rounded-xl border border-gray-300 text-sm font-semibold text-gray-700 hover:bg-gray-50 flex items-center justify-center gap-1">
+                            <span x-text="policyDetailsOpen ? 'Thu gọn chi tiết' : 'Chi tiết'"></span>
+                            <span aria-hidden="true" x-text="policyDetailsOpen ? '▴' : '▾'"></span>
+                        </button>
+
                         <template x-if="policyEditor">
-                            <div class="rounded-xl border border-gray-200 p-4 space-y-4 min-w-0" data-testid="policy-editor">
+                            <div x-show="policyDetailsOpen" class="rounded-xl border border-gray-200 p-4 space-y-4 min-w-0" data-testid="policy-editor">
                                 @include('credit-card.partials.policy-editor', [
                                     'hosted' => true,
                                     // Mọi binding của editor trỏ vào `policyEditor.*` trên
@@ -764,6 +846,15 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                 Huỷ chỉnh sửa
                             </button>
                         </div>
+                    </div>
+
+                    {{-- ═══ LƯU Ý ═══ (loại trừ MCC, loại trừ danh mục/sàn…) — admin soạn ở
+                         `user_notice` của template; hiện ở cuối khối chính sách. --}}
+                    <div x-show="activeTemplate?.user_notice" x-cloak
+                         class="rounded-xl border border-sky-200 bg-sky-50 p-4 space-y-1"
+                         data-testid="policy-user-notice">
+                        <p class="text-sm font-bold text-sky-800">📌 Lưu ý</p>
+                        <p class="text-xs text-sky-900 whitespace-pre-line break-words" x-text="activeTemplate?.user_notice"></p>
                     </div>
 
                     {{-- Lịch sử chính sách của thẻ — CHỈ ĐỌC. Luôn hiện khi sửa thẻ
@@ -822,6 +913,16 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                      safe-area thì về 0. --}}
                 <div class="sticky bottom-0 shrink-0 px-4 sm:px-6 pt-3 bg-white/95 backdrop-blur border-t border-gray-100"
                      style="padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));">
+                    {{-- "Xoá thẻ" chỉ có khi sửa thẻ đã lưu: ẩn thẻ khỏi tài khoản
+                         (soft delete), giao dịch/sao kê vẫn giữ trong DB. Đặt RIÊNG một
+                         hàng phía trên, cách xa Huỷ/Lưu (mb-4 + đường kẻ) để tránh bấm nhầm. --}}
+                    <div x-show="form.id" class="mb-4 pb-4 border-b border-dashed border-gray-200">
+                        <button type="button" @click="hideCard()" :disabled="busy"
+                                data-testid="card-hide-button"
+                                class="w-full h-12 rounded-2xl border-2 border-rose-500 bg-rose-50 text-base font-bold text-rose-700 hover:bg-rose-100 active:bg-rose-200 disabled:opacity-50 transition-colors inline-flex items-center justify-center gap-2">
+                            <span aria-hidden="true">🗑️</span> Xoá thẻ
+                        </button>
+                    </div>
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button" @click="closeForm()"
                                 class="h-14 rounded-2xl border border-gray-300 text-base font-semibold text-gray-600">
@@ -947,6 +1048,9 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                     // Id version đang chạy trên server (chỉ để hiển thị).
                     current_version_id: null,
                     current_version_no: null,
+                    // Template mà chính sách ĐANG CHẠY của thẻ clone từ — để hiện
+                    // "Lưu ý"/"Danh mục tuỳ chọn" khi chưa chọn mẫu mới.
+                    source_template_id: null,
                 };
             }
 
@@ -1111,12 +1215,51 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         return Boolean(this.form.id) && !this.policyEditMode;
                     },
 
+                    /**
+                     * Phần cấu hình chi tiết (editor bậc/quy tắc) gập lại mặc định — chỉ
+                     * hiện tóm tắt; người dùng bấm "Chi tiết" mới xổ ra.
+                     */
+                    policyDetailsOpen: false,
+
+                    /**
+                     * Template đang hiện cho người dùng: mẫu vừa chọn trong dropdown, hoặc
+                     * mẫu gốc của chính sách đang chạy. Nguồn của "Lưu ý"/"Danh mục tuỳ chọn".
+                     */
+                    get activeTemplate() {
+                        const id = this.policy.template_id || this.policy.source_template_id;
+                        if (!id || !this.policyEditor) return null;
+
+                        return this.templates.find((t) => Number(t.id) === Number(id)) ?? null;
+                    },
+
+                    /** "Chỉnh danh mục" ở khối Danh mục tuỳ chọn: mở sửa + xổ chi tiết. */
+                    openOptionEditor() {
+                        if (this.policyReadonly) this.startPolicyEdit();
+                        this.policyDetailsOpen = true;
+                    },
+
+                    /**
+                     * Mẫu hệ thống KHỚP thẻ đang nhập (đúng ngân hàng + tên chứa từ khoá
+                     * sản phẩm) — đưa lên nhóm "Gợi ý" đầu danh sách.
+                     */
+                    get suggestedTemplates() {
+                        return this.templates.filter((t) => t.is_system && t.applicable_bank_id != null && this.templateUsable(t));
+                    },
+
+                    /**
+                     * TẤT CẢ mẫu hệ thống còn lại (16/11/2026: không ẩn mẫu ngân hàng
+                     * khác/tên không khớp nữa — người dùng tự chọn đúng thẻ của mình).
+                     */
                     get systemTemplates() {
-                        return this.templates.filter((t) => t.is_system && this.templateUsable(t));
+                        const suggested = new Set(this.suggestedTemplates.map((t) => t.id));
+
+                        return this.templates
+                            .filter((t) => t.is_system && !suggested.has(t.id))
+                            .sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi'));
                     },
 
                     get userTemplates() {
-                        return this.templates.filter((t) => !t.is_system && this.templateUsable(t));
+                        return this.templates.filter((t) => !t.is_system);
                     },
 
                     /**
@@ -1162,12 +1305,85 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                      * server chặn 422; người dùng nên biết sớm thay vì chờ submit.
                      */
                     get selectedTemplateHidden() {
-                        if (!this.policy.template_id) return null;
+                        // Không còn chặn theo ngân hàng/tên thẻ (16/11/2026) ⇒ mẫu đã
+                        // chọn không bao giờ "bị ẩn". Giữ getter cho markup cũ.
+                        return null;
+                    },
 
+                    // Combo box "Chọn chính sách": mở/đóng + từ khoá tìm.
+                    templatePickerOpen: false,
+                    templateQuery: '',
+
+                    /** Mã ngân hàng của mẫu (VIB, STB…) — hiện cạnh tên và dùng để tìm. */
+                    templateBankShort(t) {
+                        if (t.applicable_bank_id == null) return '';
+                        const bank = this.banks.find((b) => Number(b.id) === Number(t.applicable_bank_id));
+
+                        return bank ? (bank.short_name || '') : '';
+                    },
+
+                    /** Khớp từ khoá (bỏ dấu) theo tên mẫu + ngân hàng + từ khoá sản phẩm. */
+                    templateMatchesQuery(t) {
+                        const keyword = ccNormalizeSearch(this.templateQuery);
+                        if (keyword === '') return true;
+
+                        const bank = this.banks.find((b) => Number(b.id) === Number(t.applicable_bank_id));
+                        const haystack = ccNormalizeSearch([
+                            t.name, t.applicable_product_match, bank?.name, bank?.short_name,
+                        ].filter(Boolean).join(' '));
+
+                        return keyword.split(/\s+/).every((word) => haystack.includes(word));
+                    },
+
+                    /** Nhóm hiển thị trong dropdown, đã lọc theo từ khoá; bỏ nhóm rỗng. */
+                    get templateGroups() {
+                        return [
+                            { key: 'g', label: '🎯 Gợi ý cho thẻ này', items: this.suggestedTemplates },
+                            { key: 's', label: '🏦 Tất cả chính sách hệ thống', items: this.systemTemplates },
+                            { key: 'u', label: '👤 Mẫu của tôi', items: this.userTemplates },
+                        ]
+                            .map((group) => ({ ...group, items: group.items.filter((t) => this.templateMatchesQuery(t)) }))
+                            .filter((group) => group.items.length > 0);
+                    },
+
+                    get selectedTemplateLabel() {
+                        if (!this.policy.template_id) return '— Không dùng chính sách —';
                         const t = this.templates.find((x) => Number(x.id) === Number(this.policy.template_id));
-                        if (!t) return null;
 
-                        return this.templateUsable(t) ? null : t;
+                        return t ? (t.is_system ? '🏦 ' : '👤 ') + t.name : 'Đã chọn chính sách';
+                    },
+
+                    toggleTemplatePicker() {
+                        this.templatePickerOpen = !this.templatePickerOpen;
+
+                        if (this.templatePickerOpen) {
+                            // Mở là focus ngay ô tìm để gõ luôn.
+                            this.$nextTick(() => this.$refs.templateSearch?.focus());
+                        }
+                    },
+
+                    closeTemplatePicker() {
+                        this.templatePickerOpen = false;
+                        this.templateQuery = '';
+                    },
+
+                    pickTemplate(id) {
+                        this.policy.template_id = id === '' ? '' : String(id);
+                        this.closeTemplatePicker();
+                        this.fillBankFromTemplate();
+                        this.loadDraftFromTemplate();
+                    },
+
+                    /**
+                     * Chọn mẫu hệ thống gắn ngân hàng khi thẻ CHƯA chọn ngân hàng ⇒ tự
+                     * điền ngân hàng của mẫu (đỡ một bước, không ghi đè lựa chọn có sẵn).
+                     */
+                    fillBankFromTemplate() {
+                        const t = this.templates.find((x) => Number(x.id) === Number(this.policy.template_id));
+
+                        if (t && t.applicable_bank_id != null && this.applicableBankId === null) {
+                            this.form.bank_id = Number(t.applicable_bank_id);
+                        }
                     },
 
                     /**
@@ -1345,6 +1561,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         this.policyEditor = null;
                         this.policyEditMode = true;
                         this.policySnapshot = null;
+                        this.policyDetailsOpen = false;
 
                         // Khoá cuộn trang phía sau (xem `lockPageScroll`).
                         this.lockPageScroll();
@@ -1361,6 +1578,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         // Khoá cuộn SAU khi đã xác nhận có thẻ, để nhánh `return` sớm
                         // ở trên không khoá cuộn một cách vô ý.
                         this.lockPageScroll();
+                        this.policyDetailsOpen = false;
 
                         this.form = {
                             open: true,
@@ -1399,6 +1617,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         this.policySnapshot = null;
                         this.policyHistory = [];
                         this.closeBankPicker();
+                        this.closeTemplatePicker();
                         this.error = '';
                         this.notice = '';
                         this.unlockPageScroll();
@@ -1595,6 +1814,27 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                     },
 
                     /**
+                     * "Xoá thẻ" = ẩn thẻ khỏi tài khoản (soft delete phía server). Danh
+                     * sách thẻ do server render nên tải lại trang để mọi khối số liệu
+                     * (thứ tự, tổng…) cùng bỏ thẻ này.
+                     */
+                    async hideCard() {
+                        if (!this.form.id) return;
+
+                        const name = this.form.name || 'thẻ này';
+                        if (!window.confirm(`Xoá "${name}" khỏi tài khoản?\n\nThẻ sẽ không còn hiện ở các màn hình. Giao dịch và sao kê cũ vẫn được lưu, liên hệ quản trị viên nếu cần khôi phục.`)) {
+                            return;
+                        }
+
+                        const payload = await this.request(`/thetindung/api/the/${this.form.id}/an`, { method: 'DELETE' });
+                        if (!payload) return;
+
+                        this.cards = this.cards.filter((c) => String(c.id) !== String(this.form.id));
+                        this.closeForm();
+                        window.location.reload();
+                    },
+
+                    /**
                      * Phần `policy` gửi kèm lúc lưu, hoặc `null` khi không đụng tới.
                      *
                      * `null` ≠ `{}` rỗng: gửi `{}` sẽ khiến server hiểu là "chủ động
@@ -1711,6 +1951,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         if (!detail?.data) return;
 
                         this.policy.current_version_no = detail.data.version_no ?? null;
+                        this.policy.source_template_id = detail.data.template_id ?? null;
                         this.mountPolicyEditor(detail.data);
                     },
 
@@ -1739,6 +1980,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                      */
                     async loadDraftFromTemplate() {
                         this.policyEditor = null;
+                        this.policyDetailsOpen = false;
                         this.policy.current_version_id = null;
                         this.policy.current_version_no = null;
 
@@ -1786,6 +2028,9 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                     /** Trần chi tiết của một quy tắc; gộp các trần còn lại. */
                     ruleCapLine(rule) {
                         const parts = [];
+
+                        const minTx = optionalNumber(rule.min_transaction_amount);
+                        if (minTx !== null && minTx > 0) parts.push(`chỉ GD từ ${ccMoneySuffixJoin(ccMoney(minTx))}`);
 
                         const perTx = optionalNumber(rule.max_cashback_per_transaction);
                         if (perTx !== null) parts.push(`tối đa ${ccMoneySuffixJoin(ccMoney(perTx))}/giao dịch`);

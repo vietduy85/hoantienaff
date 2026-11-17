@@ -72,9 +72,22 @@ class ReelRefundEstimatorTest extends TestCase
         $this->assertNull($e->forLink($this->link(), null));
         $this->assertNull($e->forLink($this->link(), 0.0));
         $this->assertNull($e->forLink($this->link(['shopee_commission' => null]), 2.0));
-        $this->assertNull($e->forLink($this->link(['shopee_commission' => 0]), 2.0));
         $this->assertNull($e->forLink($this->link(['product_price' => 0]), 2.0));
         $this->assertNull($e->forLink($this->link(['platform' => 'Lazada']), 2.0));
+    }
+
+    /**
+     * Hoa hồng sàn = 0 là dữ liệu THẬT (Shopee báo 0%, chỉ có hoa hồng người bán), không phải thiếu:
+     * khuyến mãi nhân vào 0 nên ước tính Facebook bằng đúng link Shopee thường.
+     * Số liệu của link #5389 (16/11): giá 41.000, sàn 0, người bán 2.050, link Shopee ≈ 922đ.
+     */
+    public function test_zero_platform_commission_estimates_the_same_as_the_normal_link(): void
+    {
+        $link = $this->link(['product_price' => 41000, 'shopee_commission' => 0, 'seller_commission' => 2050, 'estimated_cashback' => 2050]);
+        $normal = (int) app(\App\Services\CashbackCalculator::class)->calculate(2050, 41000)['user_estimated_cashback'];
+
+        $this->assertSame(922, $normal);
+        $this->assertSame($normal, $this->estimator()->forLink($link, 3.0));
     }
 
     public function test_for_link_derives_seller_from_total_when_missing(): void

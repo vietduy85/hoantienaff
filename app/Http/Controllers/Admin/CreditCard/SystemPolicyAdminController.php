@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin\CreditCard;
 
 use App\Http\Controllers\Controller;
+use App\Models\CreditCard\Bank;
 use App\Models\CreditCard\Category;
 use App\Models\CreditCard\CategoryCombo;
 use App\Models\CreditCard\PolicyTemplate;
@@ -26,11 +27,60 @@ class SystemPolicyAdminController extends Controller
         private readonly SystemPolicyPresenter $presenter,
     ) {}
 
+    /**
+     * Tên thương hiệu hiển thị cho ngân hàng (bảng `credit_card_banks` chỉ có tên
+     * pháp lý / mã ngắn như "Kỹ Thương" / "TCB"). Ngân hàng không có ở đây hiện
+     * `short_name`.
+     */
+    private const BANK_LABELS = [
+        'vpb' => 'VPBank', 'cakevpb' => 'Cake by VPBank', 'stb' => 'Sacombank', 'mb' => 'MB',
+        'msb' => 'MSB', 'lpb' => 'LPBank', 'bidv' => 'BIDV', 'seab' => 'SeABank', 'shbvn' => 'Shinhan',
+        'vib' => 'VIB', 'uob' => 'UOB', 'hsbc' => 'HSBC', 'tpb' => 'TPBank', 'ocb' => 'OCB',
+        'acb' => 'ACB', 'tcb' => 'Techcombank', 'vietinbank' => 'VietinBank', 'vccb' => 'BVBank',
+        'vcb' => 'Vietcombank', 'hdb' => 'HDBank', 'eib' => 'Eximbank', 'shb' => 'SHB', 'woori' => 'Woori',
+    ];
+
+    /**
+     * Template cũ chưa gắn `applicable_bank_id` (áp dụng mọi ngân hàng) — chỉ để
+     * THỐNG KÊ, suy ngân hàng từ tên template. Không đổi phạm vi áp dụng. Thứ tự
+     * quan trọng: "cake" đứng trước "vpbank" ("VPBank Cake Freedom Visa").
+     */
+    private const BANK_NAME_KEYWORDS = [
+        'cake' => 'cakevpb', 'vpbank' => 'vpb', 'sacombank' => 'stb', 'msb' => 'msb', 'lpbank' => 'lpb',
+        'bidv' => 'bidv', 'seabank' => 'seab', 'shinhan' => 'shbvn', 'mb ' => 'mb',
+    ];
+
+    private const NO_BANK = '_chung';
+
     public function index(Request $request): View
     {
         $search = trim((string) $request->query('q'));
+        $bankFilter = trim((string) $request->query('bank'));
 
-        $templates = PolicyTemplate::query()
+        // Eager-load đủ thứ presenter cần (version mặc định + bậc + quy tắc, số version)
+        // để danh sách không chạy ~4 query cho MỖI template (trước: ~230 query/trang).
+        $all = PolicyTemplate::query()
+            ->system()
+            ->with(['applicableBank', 'blueprints.tiers.tierCategoryRules'])
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        $banksBySlug = Bank::query()->get()->keyBy('slug');
+        $bankOf = fn (PolicyTemplate $template): string => $template->applicableBank?->slug
+            ?? $this->bankSlugFromName($template->name)
+            ?? self::NO_BANK;
+
+        $bankStats = $all->groupBy($bankOf)
+            ->map(fn ($group, string $slug) => [
+                'slug' => $slug,
+                'label' => $this->bankLabel($slug, $banksBySlug->get($slug)),
+                'count' => $group->count(),
+            ])
+            ->sortBy([['count', 'desc'], ['label', 'asc']])
+            ->values();
+
+        $matchedIds = PolicyTemplate::query()
             ->system()
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $needle = '%'.$search.'%';
@@ -46,14 +96,24 @@ class SystemPolicyAdminController extends Controller
                         });
                 });
             })
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get()
-            ->map(fn (PolicyTemplate $template) => $this->presenter->template($template));
+            ->pluck('id')
+            ->flip();
+
+        $templates = $all
+            ->filter(fn (PolicyTemplate $template) => $matchedIds->has($template->id)
+                && ($bankFilter === '' || $bankOf($template) === $bankFilter))
+            ->map(fn (PolicyTemplate $template) => $this->presenter->template($template) + [
+                'bank_label' => $this->bankLabel($bankOf($template), $banksBySlug->get($bankOf($template))),
+            ])
+            ->values();
 
         return view('admin.credit-card-policies.index', [
             'templates' => $templates,
             'search' => $search,
+            'bankFilter' => $bankFilter,
+            'bankStats' => $bankStats,
+            'totalCount' => $all->count(),
+            'bankCount' => $bankStats->where('slug', '!=', self::NO_BANK)->count(),
             'canManage' => $request->user()->hasPermissionTo('credit-cards.manage'),
         ]);
     }
@@ -149,6 +209,28 @@ class SystemPolicyAdminController extends Controller
             'cloneMode' => true,
             'sourceName' => $template->name,
         ]);
+    }
+
+    private function bankSlugFromName(string $name): ?string
+    {
+        $haystack = mb_strtolower($name.' ');
+
+        foreach (self::BANK_NAME_KEYWORDS as $keyword => $slug) {
+            if (str_contains($haystack, $keyword)) {
+                return $slug;
+            }
+        }
+
+        return null;
+    }
+
+    private function bankLabel(string $slug, ?Bank $bank): string
+    {
+        if ($slug === self::NO_BANK) {
+            return 'Chung (không theo ngân hàng)';
+        }
+
+        return self::BANK_LABELS[$slug] ?? $bank?->short_name ?? strtoupper($slug);
     }
 
     /**

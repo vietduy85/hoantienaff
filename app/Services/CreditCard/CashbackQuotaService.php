@@ -158,7 +158,7 @@ class CashbackQuotaService
 
         $versions = $this->resolveVersions($cards, $periodByCard);
         $tiersByVersion = $this->tiersByVersionId($versions);
-        $tiersByCard = $this->tiersByCard($cards, $versions, $tiersByVersion);
+        $tiersByCard = $this->tiersByCard($cards, $versions, $tiersByVersion, $boundsByCard);
 
         $tierIds = collect($tiersByCard)
             ->filter()
@@ -754,14 +754,22 @@ class CashbackQuotaService
     /**
      * Bậc ĐÍCH của từng thẻ — theo `desired_spend`, không theo chi tiêu thực tế.
      *
+     * Ngoại lệ: KHÔNG có bậc nào phủ mức mục tiêu (thường là thẻ chưa đặt mục tiêu
+     * mà bậc thấp nhất bắt đầu từ một ngưỡng, ví dụ Shinhan Supreme "Trên 15 triệu")
+     * ⇒ lấy bậc theo CHI TIÊU THỰC TẾ của kỳ hiện tại — đúng bậc engine chọn. Không
+     * có ngoại lệ này thì "Cashback dự kiến" ra 0đ dù đã chi đủ ngưỡng, lệch với
+     * trang Sao kê (vốn hiện số engine đã ghi).
+     *
      * @param  Collection<int, UserCard>  $cards
      * @param  array<int, PolicyVersion|null>  $versions
      * @param  array<int, Collection<int, PolicyTier>>  $tiersByVersion
+     * @param  array<int, array{0: CarbonImmutable, 1: CarbonImmutable}>  $boundsByCard
      * @return array<int, PolicyTier|null>
      */
-    private function tiersByCard(Collection $cards, array $versions, array $tiersByVersion): array
+    private function tiersByCard(Collection $cards, array $versions, array $tiersByVersion, array $boundsByCard = []): array
     {
         $tiersByCard = [];
+        $noTierForGoal = [];
 
         foreach ($cards as $card) {
             $cardId = (int) $card->id;
@@ -781,9 +789,56 @@ class CashbackQuotaService
                     // và nó không cộng/trừ số tiền nào.
                     (float) $desiredSpend,
                 );
+
+            if ($version !== null && $tiersByCard[$cardId] === null && isset($boundsByCard[$cardId])) {
+                $noTierForGoal[$cardId] = $version;
+            }
+        }
+
+        if ($noTierForGoal !== []) {
+            $spentByCard = $this->spentByCard(array_intersect_key($boundsByCard, $noTierForGoal));
+
+            foreach ($noTierForGoal as $cardId => $version) {
+                $tiersByCard[$cardId] = $this->tiers->resolveTierFromTiers(
+                    $tiersByVersion[(int) $version->id] ?? collect(),
+                    (float) ($spentByCard[$cardId] ?? '0.00'),
+                );
+            }
         }
 
         return $tiersByCard;
+    }
+
+    /**
+     * Tổng chi kỳ hiện tại của từng thẻ — cùng phạm vi với "Đã chi kỳ này" ở Tổng quan
+     * (`transaction_date` trong [start, end], bỏ giao dịch đã xoá). MỘT query cho cả lô.
+     *
+     * @param  array<int, array{0: CarbonImmutable, 1: CarbonImmutable}>  $boundsByCard
+     * @return array<int, string>
+     */
+    private function spentByCard(array $boundsByCard): array
+    {
+        if ($boundsByCard === []) {
+            return [];
+        }
+
+        $table = (new Transaction)->getTable();
+
+        return Transaction::query()
+            ->where(function ($query) use ($boundsByCard, $table): void {
+                foreach ($boundsByCard as $cardId => [$start, $end]) {
+                    $query->orWhere(function ($query) use ($table, $cardId, $start, $end): void {
+                        $query->where($table.'.user_card_id', (int) $cardId)
+                            ->whereDate($table.'.transaction_date', '>=', $start->toDateString())
+                            ->whereDate($table.'.transaction_date', '<=', $end->toDateString());
+                    });
+                }
+            })
+            ->groupBy($table.'.user_card_id')
+            ->selectRaw($table.'.user_card_id, SUM('.$table.'.amount) as spent')
+            ->get()
+            ->mapWithKeys(fn ($row): array => [(int) $row->user_card_id => Decimal::money($row->spent)])
+            ->all();
     }
 
     /**

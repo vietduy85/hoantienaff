@@ -32,6 +32,7 @@ final class CategoryIcon
         'giao-duc-hoc-phi' => '🎓',
         'hoa-don-dien-nuoc-internet' => '💡',
         'chi-tieu-nuoc-ngoai' => '💱',
+        'chi-tieu-nuoc-ngoai-offline' => '🌍',
         'ung-dung-so-dich-vu-giai-tri' => '🎬',
         'thoi-trang' => '👕',
         'shopee' => '🛍️',

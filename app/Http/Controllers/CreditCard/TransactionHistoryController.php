@@ -295,6 +295,8 @@ class TransactionHistoryController extends Controller
             // đã ghi — còn mục tiêu chưa đạt. Chỉ để hiển thị, không phải tiền đã ghi.
             'estimated_cashback' => $this->pendingEstimate($transaction, $estimate),
             'ineligible_reason' => $transaction->ineligible_reason,
+            // ⚠ MCC làm mất/giảm cashback — hiện kèm lý do trên dòng giao dịch.
+            'mcc_warning' => $transaction->mccWarning(),
             // Kỳ đã chốt ⇒ đã vào bảng kê đã trả, để nguyên.
             'editable' => ! ($period !== null && $period->isFinalized()),
         ];

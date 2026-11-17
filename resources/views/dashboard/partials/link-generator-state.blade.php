@@ -128,6 +128,8 @@
                         headers: {
                             'Accept': 'application/json',
                             'X-Requested-With': 'XMLHttpRequest',
+                            // Server ghi nhận trang cũ / mới (App\Support\StalePages).
+                            'X-UI-Build': document.querySelector('meta[name=ui-build]')?.content || '',
                         }
                     });
                     this.fs('refresh_csrf_response', { status: res.status, ok: res.ok, force });
@@ -206,7 +208,9 @@
                         'X-Requested-With': 'XMLHttpRequest',
                         'X-CSRF-TOKEN': this.csrfToken(),
                         'X-Forensic-Page-Id': this.pageInstanceId,
-                        'X-Forensic-T2-Flow-Id': this.t2FlowId
+                        'X-Forensic-T2-Flow-Id': this.t2FlowId,
+                        // Server so với bản hiện tại; trang cũ bị từ chối (App\Http\Middleware\RejectStalePage).
+                        'X-UI-Build': document.querySelector('meta[name=ui-build]')?.content || ''
                     },
                     body: JSON.stringify({ original_url: this.url.trim(), fast_mode: this.fastMode ? 1 : 0 })
                 });
@@ -227,6 +231,13 @@
             this._netTry = 0;
 
             this.fs('post_response', { status: response.status, ok: response.ok, retry });
+
+            // Trang đã có phiên bản mới (giao diện / bản build đổi khi tab đang mở): tải lại, không coi là hết phiên.
+            if (response.headers.get('X-Stale-Page') === '1') {
+                this.error = 'Trang đã có phiên bản mới, đang tải lại… Vui lòng dán lại link.';
+                setTimeout(() => window.location.reload(), 800);
+                return;
+            }
 
             // 419 lần đầu: refresh CSRF bằng /csrf-token rồi retry đúng 1 lần (không redirect/reload).
             if (response.status === 419 && retry) {

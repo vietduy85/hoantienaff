@@ -207,9 +207,9 @@ class ShinhanSupremePolicyTemplateTest extends TestCase
         );
 
         $this->assertSame(
-            23,
+            41,
             PolicyTemplate::query()->system()->count(),
-            'Đúng 23 template hệ thống: Cashback phổ thông + Shinhan Supreme + 4 bậc VIB Max Card Visa + 3 hạng VIB One Card Visa + 14 chính sách mở rộng (8 của 12/10/2026 + 6 thẻ hoàn tiền bổ sung: VPBank S Rewards, HSBC Cash Back, BIDV Cashback 360, TPBank EVO, VIB Online Plus 2in1, OCB JCB Platinum).'
+            'Đúng 41 template hệ thống: Cashback phổ thông + Shinhan Supreme + 4 bậc VIB Max Card Visa + 3 hạng VIB One Card Visa + 32 chính sách mở rộng (8 của 12/10/2026 + 6 thẻ hoàn tiền bổ sung: VPBank S Rewards, HSBC Cash Back, BIDV Cashback 360, TPBank EVO, VIB Online Plus 2in1, OCB JCB Platinum + 6 thẻ 15/11/2026: HSBC Live+, ACB Visa Signature, MB JCB Gold, Techcombank Everyday, Techcombank Visa Signature, VietinBank Visa Platinum Cashback + 12 template 16/11/2026: Sacombank Tiki Platinum, OCB iGen, OCB Lifestyle, 4 lựa chọn Techcombank Spark, BVBank Visa Ms./JCB Ms., 3 hạng Shinhan Visa Hi-Point).'
         );
     }
 

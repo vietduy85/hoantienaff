@@ -21,12 +21,21 @@
 
             <label for="bulk-text" class="sr-only">Văn bản có link sản phẩm</label>
             <textarea id="bulk-text" x-model="text" rows="10" :maxlength="maxLength"
+                      @paste="onPaste()"
                       data-testid="bulk-text"
                       placeholder="Ví dụ: Săn deal hôm nay 🔥 https://vn.shp.ee/abc123 và https://www.lazada.vn/products/..."
                       class="block w-full px-3.5 py-3 text-sm border-2 border-gray-200 rounded-xl focus:border-emerald-400 focus:ring-emerald-400 placeholder:text-gray-400"></textarea>
 
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-xs text-gray-400" x-text="text.length.toLocaleString('vi-VN') + ' / ' + maxLength.toLocaleString('vi-VN') + ' ký tự'"></span>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span class="text-xs text-gray-400" x-text="text.length.toLocaleString('vi-VN') + ' / ' + maxLength.toLocaleString('vi-VN') + ' ký tự'"></span>
+                    <label class="inline-flex items-center gap-2 min-h-[44px] text-xs text-gray-600 cursor-pointer select-none">
+                        <input type="checkbox" x-model="autoOnPaste" @change="saveAutoOnPaste()"
+                               data-testid="bulk-auto-paste"
+                               class="rounded border-gray-300 text-emerald-600 focus:ring-emerald-400">
+                        Dán vào là tự chuyển đổi và sao chép
+                    </label>
+                </div>
                 <div class="flex gap-2">
                     <button type="button" @click="clearAll()" x-show="text !== '' || result" x-cloak
                             class="h-11 px-4 text-sm font-semibold rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50">
@@ -42,6 +51,16 @@
             </div>
 
             <p class="text-sm text-red-600" x-show="error" x-cloak x-text="error" data-testid="bulk-error"></p>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2" x-show="autoNotice" x-cloak>
+                <p class="text-sm font-semibold" x-text="autoNotice"
+                   :class="autoCopied ? 'text-emerald-700' : 'text-amber-700'" data-testid="bulk-auto-notice"></p>
+                {{-- Điện thoại hay chặn tự sao chép sau khi chờ máy chủ: một lần chạm là sao chép được. --}}
+                <button type="button" x-show="! autoCopied && result" @click="copyAfterBlocked()"
+                        data-testid="bulk-copy-fallback"
+                        class="h-11 px-5 text-sm font-semibold rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white">
+                    <span x-text="copied === 'output' ? '✓ Đã sao chép' : 'Sao chép kết quả'"></span>
+                </button>
+            </div>
         </div>
 
         <template x-if="result">
@@ -128,12 +147,49 @@
                 error: '',
                 result: null,
                 copied: '',
+                autoOnPaste: (() => { try { return localStorage.getItem('bulkLinkAutoPaste') !== '0'; } catch (e) { return true; } })(),
+                autoNotice: '',
+                autoCopied: false,
 
-                async run() {
-                    if (this.loading || this.text.trim() === '') return;
+                saveAutoOnPaste() {
+                    try { localStorage.setItem('bulkLinkAutoPaste', this.autoOnPaste ? '1' : '0'); } catch (e) {}
+                },
+
+                // Dán xong (giá trị textarea đã cập nhật ở tick sau) ⇒ chuyển đổi rồi sao chép luôn văn bản kết quả.
+                onPaste() {
+                    if (! this.autoOnPaste || this.loading) return;
+                    const clip = this.reserveClipboard();
+                    setTimeout(() => this.run(true, clip), 0);
+                },
+
+                // Điện thoại (Safari/iOS…) chỉ cho ghi clipboard NGAY trong thao tác của người dùng, còn kết quả
+                // phải chờ máy chủ. Nên ghi clipboard ngay lúc dán với nội dung là một Promise, có kết quả mới resolve.
+                reserveClipboard() {
+                    if (! window.ClipboardItem || ! navigator.clipboard?.write) return null;
+
+                    let resolve, reject;
+                    const blob = new Promise((res, rej) => { resolve = res; reject = rej; });
+                    blob.catch(() => {});
+
+                    try {
+                        const written = navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])
+                            .then(() => true, () => false);
+
+                        return { resolve, reject, written };
+                    } catch (e) {
+                        return null;
+                    }
+                },
+
+                async run(auto = false, clip = null) {
+                    if (this.loading || this.text.trim() === '') {
+                        clip?.reject(new Error('skip'));
+                        return;
+                    }
 
                     this.loading = true;
                     this.error = '';
+                    this.autoNotice = '';
 
                     try {
                         const response = await fetch(this.url, {
@@ -158,11 +214,34 @@
                         } else {
                             this.result = payload;
                             this.copied = '';
+                            if (auto) {
+                                let ok = false;
+                                if (clip) {
+                                    clip.resolve(new Blob([payload.output], { type: 'text/plain' }));
+                                    ok = await clip.written;
+                                }
+                                if (! ok) {
+                                    try { await navigator.clipboard.writeText(payload.output); ok = true; } catch (e) {}
+                                }
+                                this.autoCopied = ok;
+                                this.autoNotice = ok
+                                    ? '✓ Đã chuyển đổi và sao chép văn bản kết quả.'
+                                    : 'Đã chuyển đổi — trình duyệt không cho tự sao chép, chạm nút bên cạnh để sao chép.';
+                            }
                         }
                     } catch (e) {
                         this.error = 'Không kết nối được máy chủ. Vui lòng thử lại.';
                     } finally {
+                        clip?.reject(new Error('no result')); // đã resolve thì lệnh này không còn tác dụng
                         this.loading = false;
+                    }
+                },
+
+                async copyAfterBlocked() {
+                    if (! this.result) return;
+                    if (await this.copy(this.result.output, 'output')) {
+                        this.autoCopied = true;
+                        this.autoNotice = '✓ Đã sao chép văn bản kết quả.';
                     }
                 },
 
@@ -171,6 +250,7 @@
                     this.result = null;
                     this.error = '';
                     this.copied = '';
+                    this.autoNotice = '';
                 },
 
                 async copy(value, key) {
@@ -179,11 +259,13 @@
                     } catch (e) {
                         // Trình duyệt chặn clipboard (http / quyền): chọn sẵn văn bản để bấm Ctrl+C.
                         document.querySelector('[data-testid="bulk-output"]')?.select();
-                        return;
+                        return false;
                     }
 
                     this.copied = key;
                     setTimeout(() => { if (this.copied === key) this.copied = ''; }, 2000);
+
+                    return true;
                 },
             };
         }

@@ -12,9 +12,17 @@ use Throwable;
  * Admin sửa ở Admin > Kho Reels. Giá trị lưu ở bảng `settings`; token được MÃ HOÁ khi lưu,
  * không bao giờ trả ra giao diện (chỉ 4 ký tự cuối), không ghi log. Chưa lưu gì thì dùng
  * giá trị trong `.env` (`services.meta.*`).
+ *
+ * Page / Instagram và token lưu riêng theo Affiliate ID đang chạy Reels (ReelAccounts); App ID/Secret
+ * và công tắc bật/tắt dùng chung. `.env` chỉ là giá trị dự phòng của ID cũ (legacy).
  */
 class MetaConfig
 {
+    /** Khoá lưu riêng theo Affiliate ID. */
+    private const PER_ACCOUNT = [self::KEY_PAGE_ID, self::KEY_PAGE_TOKEN, self::KEY_IG_USER_ID, self::KEY_IG_TOKEN, self::KEY_TOKEN_INFO];
+
+    public function __construct(private readonly ReelAccounts $accounts) {}
+
     public const KEY_ENABLED = 'social.meta.reels_enabled';
 
     public const KEY_PAGE_ID = 'social.meta.page_id';
@@ -53,7 +61,7 @@ class MetaConfig
      */
     public function tokenInfo(): ?array
     {
-        $info = json_decode((string) Setting::get(self::KEY_TOKEN_INFO, ''), true);
+        $info = json_decode((string) $this->read(self::KEY_TOKEN_INFO), true);
 
         return is_array($info) ? $info : null;
     }
@@ -61,7 +69,7 @@ class MetaConfig
     /** @param  array{page_name: string, connected_at: string, expires_at: int}|null  $info */
     public function recordTokenInfo(?array $info): void
     {
-        Setting::set(self::KEY_TOKEN_INFO, $info === null ? '' : json_encode($info));
+        $this->write(self::KEY_TOKEN_INFO, $info === null ? '' : json_encode($info));
     }
 
     public function enabled(): bool
@@ -124,29 +132,45 @@ class MetaConfig
 
         foreach ([self::KEY_PAGE_ID => 'page_id', self::KEY_IG_USER_ID => 'ig_user_id', self::KEY_APP_ID => 'app_id'] as $key => $field) {
             if (array_key_exists($field, $data)) {
-                Setting::set($key, trim((string) $data[$field]));
+                $this->write($key, trim((string) $data[$field]));
             }
         }
 
         foreach ([self::KEY_PAGE_TOKEN => 'page_token', self::KEY_IG_TOKEN => 'ig_token', self::KEY_APP_SECRET => 'app_secret'] as $key => $field) {
             if (! empty($data['clear_'.$field])) {
-                Setting::set($key, '');
+                $this->write($key, '');
             } elseif (filled($data[$field] ?? null)) {
-                Setting::set($key, Crypt::encryptString(trim((string) $data[$field])));
+                $this->write($key, Crypt::encryptString(trim((string) $data[$field])));
             }
         }
     }
 
+    private function read(string $key): string
+    {
+        return (string) (in_array($key, self::PER_ACCOUNT, true) ? $this->accounts->get($key) : Setting::get($key, ''));
+    }
+
+    private function write(string $key, string $value): void
+    {
+        in_array($key, self::PER_ACCOUNT, true) ? $this->accounts->set($key, $value) : Setting::set($key, $value);
+    }
+
+    /** Giá trị `.env` chỉ dự phòng cho cấu hình dùng chung và cho ID cũ, không áp sang ID khác. */
+    private function fallback(string $key, string $configKey): string
+    {
+        return ! in_array($key, self::PER_ACCOUNT, true) || $this->accounts->isLegacy() ? trim((string) config($configKey)) : '';
+    }
+
     private function plain(string $key, string $configKey): string
     {
-        $stored = trim((string) Setting::get($key, ''));
+        $stored = trim($this->read($key));
 
-        return $stored !== '' ? $stored : trim((string) config($configKey));
+        return $stored !== '' ? $stored : $this->fallback($key, $configKey);
     }
 
     private function secret(string $key, string $configKey): string
     {
-        $stored = (string) Setting::get($key, '');
+        $stored = $this->read($key);
 
         if ($stored !== '') {
             try {
@@ -157,7 +181,7 @@ class MetaConfig
             }
         }
 
-        return trim((string) config($configKey));
+        return $this->fallback($key, $configKey);
     }
 
     private function mask(string $token): ?string

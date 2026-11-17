@@ -21,7 +21,7 @@ use Throwable;
 class ShopeeInvalidCommissionAlert
 {
     /** Số ngày (theo ngày đặt) hiển thị trên màn hình đồng bộ. */
-    public const SCREEN_DAYS = 30;
+    public const SCREEN_DAYS = 7;
 
     private const CREDITED_CACHE_KEY = 'shopee-invalid-commission:credited';
 

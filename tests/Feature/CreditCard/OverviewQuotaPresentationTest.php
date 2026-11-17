@@ -1548,9 +1548,10 @@ class OverviewQuotaPresentationTest extends TestCase
 
         // v3: dòng phụ (xám, `.s`) gồm đã dùng / trần · cần chi (đậm, màu cam); cột
         // phải (`.r`, xanh đậm) là cashback còn nhận được. Tên danh mục kèm tỉ lệ %.
-        $this->assertMatchesRegularExpression('/<span class="s">366K \/ 400K · <b class="need">cần chi 345K<\/b><\/span>/u', $row);
+        // Các span số mang thêm `x-text` để đổi ngay sau khi lưu giao dịch (không tải lại trang).
+        $this->assertMatchesRegularExpression('/<span class="s"><span[^>]*>366K \/ 400K<\/span><span[^>]*> · <b class="need"[^>]*>cần chi 345K<\/b><\/span><\/span>/u', $row);
         $this->assertMatchesRegularExpression('/<span class="rate" data-testid="card-quota-rate">\d+(,\d+)?%<\/span>/u', $row);
-        $this->assertStringContainsString('<span class="r">Còn 35K</span>', $row);
+        $this->assertMatchesRegularExpression('/<span class="r"[^>]*>Còn 35K<\/span>/u', $row);
     }
 
     #[Test]

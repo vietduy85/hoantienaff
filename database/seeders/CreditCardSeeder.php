@@ -51,6 +51,14 @@ class CreditCardSeeder extends Seeder
     private const CONNECTION = 'creditcard';
 
     /**
+     * Khi khác null, `seedResearchedTemplates()` chỉ xử lý các plan có slug trong
+     * danh sách này (null = xử lý tất cả, hành vi mặc định của `run()`).
+     *
+     * @var list<string>|null
+     */
+    public ?array $onlySlugs = null;
+
+    /**
      * 43 bank CANONICAL từ danh sách 44 DÒNG NGHIỆP VỤ của owner.
      *
      * VÌ SAO 43 MÀ KHÔNG PHẢI 44
@@ -159,7 +167,9 @@ class CreditCardSeeder extends Seeder
         ['slug' => 'y-te-benh-vien', 'name' => 'Y tế & Bệnh viện', 'description' => 'Bệnh viện, phòng khám, nhà thuốc.', 'sort_order' => 90, 'is_default' => false],
         ['slug' => 'giao-duc-hoc-phi', 'name' => 'Giáo dục & Học phí', 'description' => 'Học phí, khóa học, sách vở.', 'sort_order' => 100, 'is_default' => false],
         ['slug' => 'hoa-don-dien-nuoc-internet', 'name' => 'Hóa đơn điện, nước, internet', 'description' => 'Tiền điện, nước, internet, viễn thông.', 'sort_order' => 110, 'is_default' => false],
-        ['slug' => 'chi-tieu-nuoc-ngoai', 'name' => 'Chi tiêu nước ngoài / Ngoại tệ', 'description' => 'Giao dịch quốc tế, ngoại tệ.', 'sort_order' => 120, 'is_default' => false],
+        // Slug cũ giữ nguyên (đã có dữ liệu): người dùng nhập "chi tiêu nước ngoài" phần lớn là mua online.
+        ['slug' => 'chi-tieu-nuoc-ngoai', 'name' => 'Chi tiêu nước ngoài Online', 'description' => 'Mua hàng, dịch vụ trực tuyến bằng ngoại tệ hoặc với đơn vị nước ngoài.', 'sort_order' => 120, 'is_default' => false],
+        ['slug' => 'chi-tieu-nuoc-ngoai-offline', 'name' => 'Chi tiêu nước ngoài Offline', 'description' => 'Quẹt/chạm thẻ trực tiếp tại máy POS ở nước ngoài.', 'sort_order' => 121, 'is_default' => false],
         ['slug' => 'ung-dung-so-dich-vu-giai-tri', 'name' => 'Ứng dụng số & Dịch vụ giải trí trực tuyến', 'description' => 'Ứng dụng số, streaming, nhạc, xem phim.', 'sort_order' => 130, 'is_default' => false],
         ['slug' => 'thoi-trang', 'name' => 'Thời trang', 'description' => 'Quần áo, giày dép, phụ kiện.', 'sort_order' => 140, 'is_default' => false],
         ['slug' => 'shopee', 'name' => 'Shopee', 'description' => 'Giao dịch tại sàn Shopee.', 'sort_order' => 150, 'is_default' => false],
@@ -634,9 +644,9 @@ class CreditCardSeeder extends Seeder
             [
                 'slug' => 'vib-travel',
                 'name' => 'Du lịch — Travel',
-                'description' => 'Nhóm "Du lịch" của VIB Max Card Visa: vé máy bay, khách sạn & lưu trú, chi tiêu nước ngoài.',
+                'description' => 'Nhóm "Du lịch" của VIB Max Card Visa: vé máy bay, khách sạn & lưu trú, chi tiêu nước ngoài tại POS (offline).',
                 'sort_order' => 20,
-                'category_slugs' => ['ve-may-bay-du-lich', 'khach-san-luu-tru', 'chi-tieu-nuoc-ngoai'],
+                'category_slugs' => ['ve-may-bay-du-lich', 'khach-san-luu-tru', 'chi-tieu-nuoc-ngoai-offline'],
             ],
             [
                 'slug' => 'vib-online',
@@ -1148,6 +1158,107 @@ class CreditCardSeeder extends Seeder
                 'sort_order' => 61,
                 'category_slugs' => ['mua-sam-truc-tuyen', 'san-thuong-mai-dien-tu', 'shopee', 'tiki', 'lazada', 'tiktok', 'ung-dung-so-dich-vu-giai-tri'],
             ],
+            [
+                // Combo chung (migration 2026_11_16_000003 tạo trên DB live) — dùng cho
+                // chính sách ưu đãi "giao dịch online" không gắn tên ngân hàng nào.
+                'slug' => 'combo-mua-sam-truc-tuyen',
+                'name' => 'Combo Mua sắm trực tuyến',
+                'description' => 'Mua sắm trực tuyến, sàn TMĐT (Shopee, Lazada, TikTok, Tiki...), ứng dụng số, chi tiêu nước ngoài online.',
+                'sort_order' => 0,
+                'category_slugs' => ['mua-sam-truc-tuyen', 'san-thuong-mai-dien-tu', 'shopee', 'lazada', 'tiktok', 'tiki', 'ung-dung-so-dich-vu-giai-tri', 'chi-tieu-nuoc-ngoai'],
+            ],
+            [
+                // Combo chung cho thẻ chỉ ghi "chi tiêu nước ngoài" mà không nói rõ kênh.
+                'slug' => 'combo-chi-tieu-nuoc-ngoai',
+                'name' => 'Combo Chi tiêu nước ngoài',
+                'description' => 'Chi tiêu nước ngoài Online và Offline (quẹt thẻ tại POS nước ngoài).',
+                'sort_order' => 0,
+                'category_slugs' => ['chi-tieu-nuoc-ngoai', 'chi-tieu-nuoc-ngoai-offline'],
+            ],
+            [
+                'slug' => 'hsbc-live-plus-an-uong-mua-sam',
+                'name' => 'HSBC Live+ — Ăn uống & Mua sắm',
+                'description' => 'Nhóm 6% dùng chung MỘT trần 200.000đ/tháng của thẻ HSBC Live+: Ăn uống (MCC 5812, 5813, 5814) và Mua sắm (cửa hàng bách hóa, thời trang, mỹ phẩm… — xấp xỉ bằng danh mục mua sắm có sẵn).',
+                'sort_order' => 62,
+                'category_slugs' => ['am-thuc-an-uong', 'mua-sam-truc-tuyen', 'thoi-trang', 'san-thuong-mai-dien-tu'],
+            ],
+            [
+                'slug' => 'acb-visa-signature-uu-dai',
+                'name' => 'ACB Visa Signature — Ăn uống, Vé máy bay, Khách sạn, Du lịch',
+                'description' => 'Nhóm 5% (50 điểm/1.000đ) dùng chung trần 500.000 điểm/tháng của thẻ ACB Visa Signature / Privilege Visa Signature: nhà hàng/ăn uống, vé máy bay, khách sạn, đại lý du lịch.',
+                'sort_order' => 63,
+                'category_slugs' => ['am-thuc-an-uong', 've-may-bay-du-lich', 'khach-san-luu-tru'],
+            ],
+            [
+                'slug' => 'ocb-igen-shopee-tiktok',
+                'name' => 'OCB iGen — Shopee, TikTok Shop',
+                'description' => 'Nhóm Thương mại điện tử (Shopee, TikTok Shop) của thẻ OCB iGen Mastercard Platinum, dùng chung một trần hoàn tiền/kỳ.',
+                'sort_order' => 64,
+                'category_slugs' => ['shopee', 'tiktok'],
+            ],
+            [
+                'slug' => 'ocb-lifestyle-lam-dep',
+                'name' => 'OCB Lifestyle — Làm đẹp & Chăm sóc cá nhân',
+                'description' => 'Nhóm Làm đẹp & Chăm sóc cá nhân của thẻ OCB Mastercard Lifestyle: thời trang, mỹ phẩm, spa, gym, pilates.',
+                'sort_order' => 65,
+                'category_slugs' => ['thoi-trang', 'cham-soc-sac-dep'],
+            ],
+            [
+                'slug' => 'tcb-spark-online',
+                'name' => 'Techcombank Spark — Tiêu dùng online (xấp xỉ)',
+                'description' => 'Xấp xỉ nhóm "Tiêu dùng Online" của thẻ Techcombank Spark (engine không có cờ kênh online): mua sắm trực tuyến, sàn TMĐT, Shopee, Tiki, Lazada, TikTok. Không gồm hàng số/ứng dụng (MCC 5815–5818 bị Spark loại trừ).',
+                'sort_order' => 66,
+                'category_slugs' => ['mua-sam-truc-tuyen', 'san-thuong-mai-dien-tu', 'shopee', 'tiki', 'lazada', 'tiktok'],
+            ],
+            [
+                'slug' => 'bvb-ms-shopee-tiktok-lazada',
+                'name' => 'BVBank Visa Ms. — Shopee, TikTok Shop, Lazada',
+                'description' => 'Nhóm Shopee, TikTok Shop, Lazada của thẻ BVBank Visa Ms., dùng chung một trần điểm/tháng.',
+                'sort_order' => 67,
+                'category_slugs' => ['shopee', 'tiktok', 'lazada'],
+            ],
+            [
+                'slug' => 'bvb-ms-online-khac',
+                'name' => 'BVBank Visa Ms. — Giao dịch trực tuyến khác (xấp xỉ)',
+                'description' => 'Xấp xỉ nhóm "các giao dịch trực tuyến khác" của thẻ BVBank Visa Ms. (engine không có cờ kênh online): mua sắm trực tuyến, sàn TMĐT khác, Tiki, ứng dụng/dịch vụ số.',
+                'sort_order' => 68,
+                'category_slugs' => ['mua-sam-truc-tuyen', 'san-thuong-mai-dien-tu', 'tiki', 'ung-dung-so-dich-vu-giai-tri'],
+            ],
+            [
+                'slug' => 'bvb-jcb-ms-tmdt',
+                'name' => 'BVBank JCB Ms. — Lazada, Shopee, Tiki',
+                'description' => 'Nhóm sàn TMĐT Lazada, Shopee, Tiki của thẻ BVBank JCB Ms., dùng chung trần 100.000 điểm/tháng.',
+                'sort_order' => 69,
+                'category_slugs' => ['lazada', 'shopee', 'tiki'],
+            ],
+            [
+                'slug' => 'bvb-jcb-ms-my-pham',
+                'name' => 'BVBank JCB Ms. — Cửa hàng mỹ phẩm (MCC 5977)',
+                'description' => 'Nhóm cửa hàng mỹ phẩm (MCC 5977) của thẻ BVBank JCB Ms. — xấp xỉ bằng danh mục Chăm sóc sắc đẹp.',
+                'sort_order' => 70,
+                'category_slugs' => ['cham-soc-sac-dep'],
+            ],
+            [
+                'slug' => 'shinhan-hi-point-sieu-thi',
+                'name' => 'Shinhan Hi-Point — Siêu thị, cửa hàng tiện lợi',
+                'description' => 'Danh mục đặc biệt (Điểm Đặc Biệt II) của thẻ Shinhan Visa Hi-Point hạng Chuẩn: siêu thị, cửa hàng tiện lợi (MCC 5411).',
+                'sort_order' => 71,
+                'category_slugs' => ['sieu-thi-tien-loi', 'cua-hang-tien-loi'],
+            ],
+            [
+                'slug' => 'shinhan-hi-point-sieu-thi-am-thuc',
+                'name' => 'Shinhan Hi-Point — Siêu thị, cửa hàng tiện lợi, Ẩm thực',
+                'description' => 'Danh mục đặc biệt (Điểm Đặc Biệt II) của thẻ Shinhan Visa Hi-Point hạng Vàng: siêu thị, cửa hàng tiện lợi (MCC 5411), nhà hàng ăn uống (MCC 5812, 5813, 5814).',
+                'sort_order' => 72,
+                'category_slugs' => ['sieu-thi-tien-loi', 'cua-hang-tien-loi', 'am-thuc-an-uong'],
+            ],
+            [
+                'slug' => 'shinhan-hi-point-sieu-thi-am-thuc-quoc-te',
+                'name' => 'Shinhan Hi-Point — Siêu thị, Ẩm thực, Quốc tế',
+                'description' => 'Danh mục đặc biệt (Điểm Đặc Biệt II) của thẻ Shinhan Visa Hi-Point hạng Bạch Kim: siêu thị, cửa hàng tiện lợi (MCC 5411), nhà hàng ăn uống (MCC 5812, 5813, 5814), chi tiêu quốc tế (ngoại tệ).',
+                'sort_order' => 73,
+                'category_slugs' => ['sieu-thi-tien-loi', 'cua-hang-tien-loi', 'am-thuc-an-uong', 'chi-tieu-nuoc-ngoai', 'chi-tieu-nuoc-ngoai-offline'],
+            ],
         ];
 
         foreach ($definition as $row) {
@@ -1263,16 +1374,15 @@ class CreditCardSeeder extends Seeder
             // Nguồn: trang chính thức Sacombank (12/10/2026). Vé máy bay, khách
             // sạn, đại lý du lịch 20%; TBCNT nước ngoài 10%; giao dịch trực tuyến
             // nước ngoài 5%; các giao dịch khác 0,5%; tối đa 1.000.000đ/kỳ TBGD
-            // (trần ĐÁNH TRÊN TẤT CẢ, kể cả nền). 10% và 5% nước ngoài đều gom về
-            // danh mục chi-tieu-nuoc-ngoai (engine không tách kênh POS/online) —
-            // cấu hình 10%.
+            // (trần ĐÁNH TRÊN TẤT CẢ, kể cả nền). Nước ngoài tách kênh bằng danh
+            // mục: Offline (TBCNT) 10%, Online 5%.
             [
                 'slug' => 'sacombank-platinum-amex',
                 'name' => 'Sacombank Platinum American Express',
                 'sort_order' => 51,
                 'bank' => 'stb',
                 'match' => 'platinum american express',
-                'description' => 'SACOMBANK Platinum American Express: Vé máy bay, khách sạn, đại lý du lịch 20%; giao dịch tại TBCNT nước ngoài 10%; giao dịch khác 0,5%; tối đa 1.000.000đ/kỳ sao kê. Lưu ý: 5% giao dịch trực tuyến nước ngoài gộp vào "Chi tiêu nước ngoài" (engine không tách kênh POS/online).',
+                'description' => 'SACOMBANK Platinum American Express: Vé máy bay, khách sạn, đại lý du lịch 20%; giao dịch tại TBCNT nước ngoài (Chi tiêu nước ngoài Offline) 10%; giao dịch trực tuyến nước ngoài (Chi tiêu nước ngoài Online) 5%; giao dịch khác 0,5%; tối đa 1.000.000đ/kỳ sao kê.',
                 'tiers' => [
                     [
                         'name' => 'Toàn bộ chi tiêu hợp lệ',
@@ -1286,7 +1396,8 @@ class CreditCardSeeder extends Seeder
                         'rules' => [
                             ['category' => 've-may-bay-du-lich', 'percent' => '20.000', 'counts_cap' => true],
                             ['category' => 'khach-san-luu-tru', 'percent' => '20.000', 'counts_cap' => true],
-                            ['category' => 'chi-tieu-nuoc-ngoai', 'percent' => '10.000', 'counts_cap' => true],
+                            ['category' => 'chi-tieu-nuoc-ngoai-offline', 'percent' => '10.000', 'counts_cap' => true],
+                            ['category' => 'chi-tieu-nuoc-ngoai', 'percent' => '5.000', 'counts_cap' => true],
                         ],
                     ],
                 ],
@@ -1424,15 +1535,16 @@ class CreditCardSeeder extends Seeder
             // thức là MASTERCARD (không phải Visa như tên định danh yêu cầu).
             // Siêu thị/tạp hóa 10% và chi tiêu nước ngoài 3% đều tính trên kênh
             // POS; nền 0,4% cho mọi chi tiêu; cần tổng chi tiêu ≥3.000.000đ/kỳ;
-            // trần 400.000đ (siêu thị) & 200.000đ (nước ngoài). Giới hạn POS
-            // không có engine flag ⇒ ghi chú, online có thể được tính nhầm vào
-            // các danh mục trên.
+            // trần 400.000đ (siêu thị) & 200.000đ (nước ngoài). Nước ngoài chỉ kênh
+            // POS ⇒ danh mục Chi tiêu nước ngoài Offline; siêu thị POS không có
+            // engine flag ⇒ ghi chú, online có thể được tính nhầm.
             [
                 'slug' => 'shinhan-365-cashback-platinum',
                 'name' => 'Shinhan 365 Cashback Platinum',
                 'sort_order' => 55,
                 'bank' => 'shbvn',
-                'match' => '365 cashback',
+                // "365" (không phải "365 cashback"): thẻ hay đặt tên tắt "Shinhan MC CB 365".
+                'match' => '365',
                 'description' => 'Shinhan 365 Cashback Platinum (mạng lưới Mastercard): Siêu thị/tạp hóa 10% (POS), chi tiêu nước ngoài 3% (POS), còn lại 0,4%; ưu đãi cần tổng chi tiêu ≥3.000.000đ/kỳ; trần 400.000đ (siêu thị) & 200.000đ (nước ngoài).',
                 'tiers' => [
                     [
@@ -1457,7 +1569,7 @@ class CreditCardSeeder extends Seeder
                         ],
                         'rules' => [
                             ['category' => 'sieu-thi-tien-loi', 'percent' => '10.000', 'counts_cap' => true],
-                            ['category' => 'chi-tieu-nuoc-ngoai', 'percent' => '3.000', 'counts_cap' => false, 'cap_cat' => 200000],
+                            ['category' => 'chi-tieu-nuoc-ngoai-offline', 'percent' => '3.000', 'counts_cap' => false, 'cap_cat' => 200000],
                         ],
                     ],
                 ],
@@ -1821,11 +1933,774 @@ class CreditCardSeeder extends Seeder
                     ],
                 ],
             ],
+            // -----------------------------------------------------------------
+            // HSBC LIVE+
+            // -----------------------------------------------------------------
+            // Nguồn: "Terms and Conditions of HSBC Live+ Credit Card" (HSBC Bank
+            // Vietnam, hiệu lực 06/03/2026), Addendum Table 1. Ăn uống (MCC 5812,
+            // 5813, 5814) và Mua sắm (5137, 5262, 5311, 5399, 5611, 5621, 5651,
+            // 5655, 5661, 5691, 5948, 5977, 4812): 6%, hoàn thêm 2% (tổng 8%) khi
+            // có Tài khoản Nhận Lương + Giao dịch Lương Chuyển Khoản Hợp Lệ từ
+            // 10.000.000đ/tháng; MỘT trần chung 200.000đ/tháng cho cả hai nhóm.
+            // Giải trí (4899, 5735, 5815, 5817, 5818, 7829, 7832, 7841): 1%, không
+            // giới hạn. Giao dịch khác: 0,3%. Loại trừ: siêu thị MCC 5411, di
+            // chuyển nội đô MCC 4111, MCC 6012, 7801, rút tiền mặt, ví điện tử…
+            // Giới hạn mô hình: tỷ lệ 8% theo lương không có cờ dữ liệu ⇒ cấu hình
+            // 6%; trần tính theo THÁNG DƯƠNG LỊCH, engine tính theo kỳ sao kê;
+            // "Mua sắm" xấp xỉ bằng các danh mục mua sắm có sẵn (combo).
+            [
+                'slug' => 'hsbc-live-plus',
+                'name' => 'HSBC Live+',
+                'sort_order' => 64,
+                'bank' => 'hsbc',
+                'match' => 'live+',
+                'description' => 'HSBC Live+: Ăn uống (MCC 5812, 5813, 5814) và Mua sắm (5137, 5262, 5311, 5399, 5611, 5621, 5651, 5655, 5661, 5691, 5948, 5977, 4812) 6% — hoàn thêm 2% (tổng 8%) khi có Tài khoản Nhận Lương và Giao dịch Lương Chuyển Khoản Hợp Lệ từ 10.000.000đ/tháng (cấu hình 6%), chung một trần 200.000đ/tháng; Giải trí (4899, 5735, 5815, 5817, 5818, 7829, 7832, 7841) 1% không giới hạn; giao dịch khác 0,3%. Loại trừ MCC 5411, 4111, 6012, 7801.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        // MỘT trần chung 200.000đ cho Ăn uống + Mua sắm: đặt ở BẬC (trần
+                        // `cap_cat` của combo áp theo từng danh mục, không dùng chung).
+                        // Giải trí (1%) và giao dịch khác (0,3%) không giới hạn ⇒ không tính vào trần.
+                        'cap' => '200000.00',
+                        'fallback' => [
+                            'percent' => '0.300',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['combo' => 'hsbc-live-plus-an-uong-mua-sam', 'percent' => '6.000', 'counts_cap' => true],
+                            ['category' => 'ung-dung-so-dich-vu-giai-tri', 'percent' => '1.000', 'counts_cap' => false],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // ACB VISA SIGNATURE / ACB PRIVILEGE VISA SIGNATURE
+            // -----------------------------------------------------------------
+            // Nguồn: ACB "Thể lệ chương trình dành cho chủ thẻ tín dụng ACB
+            // Privilege Visa Signature và ACB Visa Signature" (hiệu lực 01/04/2026
+            // – 31/03/2027, ngân sách có hạn nên có thể kết thúc sớm). Tích điểm
+            // ACB Rewards, 01 điểm = 01 VND: nhà hàng/ăn uống, vé máy bay, khách
+            // sạn, đại lý du lịch 5% (50 điểm/1.000đ), tối đa 500.000 điểm/tháng;
+            // chi tiêu khác 1% (10 điểm/1.000đ) không giới hạn. Áp cho cả thẻ phụ.
+            // Hai hạng dùng CHUNG thể lệ tích điểm (chỉ khác phí thường niên).
+            // Không có thể lệ hoàn tiền % khác còn hiệu lực cho hai hạng này.
+            [
+                'slug' => 'acb-visa-signature',
+                'name' => 'ACB Visa Signature',
+                'sort_order' => 65,
+                'bank' => 'acb',
+                'match' => 'visa signature',
+                'description' => 'ACB Visa Signature / Privilege Visa Signature (tích điểm ACB Rewards, 1 điểm = 1đ; thể lệ 01/04/2026–31/03/2027, có thể kết thúc sớm khi hết ngân sách): Nhà hàng/ăn uống, vé máy bay, khách sạn, đại lý du lịch 5% (tối đa 500.000 điểm/tháng); chi tiêu khác 1% không giới hạn. Loại trừ MCC 4900, 5541, 5542, 6010, 6011, 7311… theo thể lệ.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        // MỘT trần chung 500.000 điểm/tháng cho nhóm 5% (đặt ở BẬC); chi
+                        // tiêu khác 1% không giới hạn ⇒ không tính vào trần.
+                        'cap' => '500000.00',
+                        'fallback' => [
+                            'percent' => '1.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['combo' => 'acb-visa-signature-uu-dai', 'percent' => '5.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // MB JCB CLASSIC / GOLD / MODERN YOUTH
+            // -----------------------------------------------------------------
+            // Nguồn: MB "Thông báo cập nhật đặc quyền bộ 03 thẻ MB JCB" (đăng
+            // 02/10/2026; thẻ tín dụng áp dụng từ 09/10/2026 cho tới khi có thông
+            // báo thay thế). Khi doanh số giao dịch "lĩnh vực khác" từ 500.000đ trở
+            // lên: hoàn 10% dịch vụ trả phí hàng kỳ tại Google Store, Apple Billing
+            // và công cụ AI (MCC 5734), tối đa 100.000đ/kỳ; hoàn 10% di chuyển tại
+            // Grab, Green SM, Be Group, tối đa 100.000đ/kỳ; tổng hoàn tối đa
+            // 200.000đ/kỳ sao kê. "Lĩnh vực khác" = chi tiêu ngoài hai nhóm trên,
+            // trừ các MCC loại trừ. Giới hạn mô hình: điều kiện 500.000đ tính trên
+            // TỔNG chi tiêu của kỳ (bậc 2); nhóm "di chuyển" xác định theo tên đơn
+            // vị (MB không công bố MCC) nên xấp xỉ bằng danh mục Di chuyển.
+            [
+                'slug' => 'mb-jcb-classic-gold',
+                'name' => 'MB JCB Gold / Classic / Modern Youth',
+                'sort_order' => 66,
+                'bank' => 'mb',
+                'match' => 'jcb gold',
+                'description' => 'MB JCB Classic/Gold/Modern Youth (từ 09/10/2026): khi doanh số lĩnh vực khác từ 500.000đ/kỳ — hoàn 10% dịch vụ trả phí hàng kỳ tại Google Store, Apple Billing, công cụ AI (MCC 5734) tối đa 100.000đ/kỳ; hoàn 10% di chuyển Grab, Green SM, Be tối đa 100.000đ/kỳ; tổng hoàn tối đa 200.000đ/kỳ sao kê.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 500.000đ',
+                        'min' => 0,
+                        'max' => 500000,
+                        'cap' => null,
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 500.000đ',
+                        'min' => 500000,
+                        'max' => null,
+                        'cap' => '200000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'ung-dung-so-dich-vu-giai-tri', 'percent' => '10.000', 'cap_cat' => 100000, 'counts_cap' => true],
+                            ['category' => 'goi-xe-di-chuyen', 'percent' => '10.000', 'cap_cat' => 100000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // TECHCOMBANK EVERYDAY
+            // -----------------------------------------------------------------
+            // Nguồn: Techcombank "Thể lệ Chương trình Khách hàng Thân thiết
+            // Techcombank OneU" (PDF 12/09/2026; áp dụng cho thẻ Everyday 01/05/2026
+            // – 31/12/2026, ngân sách có hạn) + trang sản phẩm. Tích ĐIỂM, thể lệ
+            // ghi "1 điểm thưởng tương ứng 1 VNĐ": tiêu dùng online quốc tế 8%, online
+            // nội địa 5% (giao dịch từ 200.000đ), trần cơ bản 500.000 điểm/tháng;
+            // tổng chi tiêu hợp lệ trong tháng từ 15 triệu: thưởng thêm đúng số điểm
+            // đã tích (nhân đôi), trần 500.000 điểm (15–<30 triệu) hoặc 700.000
+            // điểm (từ 30 triệu). Giao dịch khác: không tích điểm.
+            // Giới hạn mô hình: "online" là tiêu chí KÊNH (engine không có cờ) nên
+            // xấp xỉ bằng combo chung `combo-mua-sam-truc-tuyen` (nội địa) và danh mục Chi tiêu
+            // nước ngoài (quốc tế); điểm U-Point đổi thành voucher OneU nên giá trị
+            // 1 điểm ≈ 1đ chỉ là quy ước tính thưởng.
+            [
+                'slug' => 'techcombank-everyday',
+                'name' => 'Techcombank Everyday',
+                'sort_order' => 67,
+                'bank' => 'tcb',
+                'match' => 'everyday',
+                'description' => 'Techcombank Everyday (điểm 1:1, thể lệ 01/05/2026–31/12/2026, có thể kết thúc sớm): online nội địa 5%, online quốc tế 8% cho giao dịch từ 200.000đ; tổng chi tiêu hợp lệ ≥15 triệu/tháng thưởng thêm gấp đôi (10%/16%). Trần 500.000 điểm/tháng (700.000 khi ≥30 triệu). "Online" xấp xỉ bằng nhóm danh mục TMĐT/nước ngoài.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 15 triệu',
+                        'min' => 0,
+                        'max' => 15000000,
+                        'cap' => '500000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'chi-tieu-nuoc-ngoai', 'percent' => '8.000', 'min_tx' => 200000, 'counts_cap' => true],
+                            ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '5.000', 'min_tx' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 15 đến 30 triệu',
+                        'min' => 15000000,
+                        'max' => 30000000,
+                        'cap' => '500000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'chi-tieu-nuoc-ngoai', 'percent' => '16.000', 'min_tx' => 200000, 'counts_cap' => true],
+                            ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '10.000', 'min_tx' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Bậc 3 – Từ 30 triệu',
+                        'min' => 30000000,
+                        'max' => null,
+                        'cap' => '700000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'chi-tieu-nuoc-ngoai', 'percent' => '16.000', 'min_tx' => 200000, 'counts_cap' => true],
+                            ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '10.000', 'min_tx' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // TECHCOMBANK VISA SIGNATURE
+            // -----------------------------------------------------------------
+            // Nguồn: cùng thể lệ OneU (PDF 12/09/2026; thẻ Visa Signature 01/07/2026
+            // – 31/12/2026, ngân sách có hạn) + trang sản phẩm + DS MCC. Điểm hoàn
+            // tiền 1 điểm = 1 VNĐ: nhà hàng thuộc danh sách 10 nhà hàng chọn 10%,
+            // nhà hàng khác 5%, du lịch/khách sạn 3%; trần điểm hoàn tiền
+            // 2.000.000/tháng (hội viên thường; Priority/Private 3.000.000).
+            // Giới hạn mô hình (KHÔNG cấu hình): 10% chỉ cho 10 nhà hàng cụ thể;
+            // thưởng thêm 2% (U-Point) khi chi tiêu ≥50/100 triệu/tháng cho mua sắm
+            // nước ngoài, giáo dục, bảo hiểm (giao dịch ≥30 triệu).
+            [
+                'slug' => 'techcombank-visa-signature',
+                'name' => 'Techcombank Visa Signature',
+                'sort_order' => 68,
+                'bank' => 'tcb',
+                'match' => 'signature',
+                'description' => 'Techcombank Visa Signature (điểm hoàn tiền 1:1, thể lệ 01/07/2026–31/12/2026, có thể kết thúc sớm): nhà hàng 5% (10% với 10 nhà hàng chọn — không cấu hình), du lịch/khách sạn 3%; trần 2.000.000 điểm hoàn tiền/tháng (Priority/Private 3.000.000). Thưởng thêm 2% khi chi tiêu ≥50/100 triệu/tháng không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '2000000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'am-thuc-an-uong', 'percent' => '5.000', 'counts_cap' => true],
+                            ['category' => 've-may-bay-du-lich', 'percent' => '3.000', 'counts_cap' => true],
+                            ['category' => 'khach-san-luu-tru', 'percent' => '3.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // VIETINBANK VISA PLATINUM CASHBACK
+            // -----------------------------------------------------------------
+            // Nguồn: VietinBank "Thể lệ chương trình khuyến mại — VietinBank Visa
+            // Platinum Cashback" (01/09/2026 – 31/12/2026 hoặc đến khi hết ngân
+            // sách 4.626.000.000đ). Điều kiện: tổng doanh số chi tiêu tích lũy
+            // trong tháng từ 5.000.000đ. Combo "Chi tiêu thiết yếu": Siêu thị
+            // (MCC 5411) 6% tối đa 300.000đ/tháng; thanh toán ONLINE 3% tối đa
+            // 300.000đ/tháng; giao dịch khác 0,1%; tối đa 350.000đ/tháng.
+            // Giới hạn mô hình (KHÔNG cấu hình): combo "An tâm tài chính" (Bảo
+            // hiểm MCC 6300 5%, tối đa 350.000đ/tháng; chi thưởng theo combo có
+            // giá trị cao nhất trong tháng); "Online" là tiêu chí KÊNH nên xấp xỉ
+            // bằng combo TMĐT `tpb-evo-online`.
+            [
+                'slug' => 'vietinbank-visa-platinum-cashback',
+                'name' => 'VietinBank Visa Platinum Cashback',
+                'sort_order' => 69,
+                'bank' => 'vietinbank',
+                'match' => 'vietin',
+                'description' => 'VietinBank Visa Platinum Cashback (CTKM 01/09/2026–31/12/2026, hết ngân sách thì kết thúc): khi tổng chi tiêu tháng từ 5.000.000đ — Siêu thị (MCC 5411) 6% tối đa 300.000đ/tháng; thanh toán online 3% tối đa 300.000đ/tháng; giao dịch khác 0,1%; tối đa 350.000đ/tháng. Combo Bảo hiểm 5% không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 5 triệu',
+                        'min' => 0,
+                        'max' => 5000000,
+                        'cap' => null,
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 5 triệu',
+                        'min' => 5000000,
+                        'max' => null,
+                        'cap' => '350000.00',
+                        'fallback' => [
+                            'percent' => '0.100',
+                            'counts_cap' => true,
+                        ],
+                        'rules' => [
+                            ['category' => 'sieu-thi-tien-loi', 'percent' => '6.000', 'cap_cat' => 300000, 'counts_cap' => true],
+                            ['combo' => 'tpb-evo-online', 'percent' => '3.000', 'cap_cat' => 300000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // SACOMBANK TIKI PLATINUM
+            // -----------------------------------------------------------------
+            // Nguồn: Sacombank "Điều kiện và điều khoản hoàn tiền thẻ tín dụng
+            // Sacombank Tiki Platinum" (PDF chính thức). Thanh toán online tại
+            // website/ứng dụng Tiki và Ticketbox (trừ thanh toán hóa đơn tại Tiki):
+            // 15% trong 180 ngày đầu từ ngày kích hoạt, 10% từ ngày thứ 181; online
+            // tại ĐVCNT khác 3%; giao dịch khác 0,5%; tối đa 600.000đ/kỳ TBGD, tối
+            // thiểu 10.000đ/kỳ. Giới hạn mô hình: cấu hình mức 10% dài hạn (15%
+            // phụ thuộc ngày kích hoạt); Ticketbox không có danh mục riêng; mức hoàn
+            // tối thiểu 10.000đ/kỳ không cấu hình; "online" xấp xỉ bằng combo TMĐT.
+            [
+                'slug' => 'sacombank-tiki-platinum',
+                'name' => 'Sacombank Tiki Platinum',
+                'sort_order' => 70,
+                'bank' => 'stb',
+                'match' => 'tiki',
+                'description' => 'Sacombank Tiki Platinum: thanh toán online tại Tiki/Ticketbox 10% (15% trong 180 ngày đầu kể từ kích hoạt — cấu hình 10%); online tại đơn vị khác 3%; giao dịch khác 0,5%; tối đa 600.000đ/kỳ sao kê, tối thiểu 10.000đ/kỳ. "Online" xấp xỉ bằng nhóm danh mục TMĐT.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '600000.00',
+                        'fallback' => [
+                            'percent' => '0.500',
+                            'counts_cap' => true,
+                        ],
+                        'rules' => [
+                            ['category' => 'tiki', 'percent' => '10.000', 'counts_cap' => true],
+                            ['combo' => 'tpb-evo-online', 'percent' => '3.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // OCB iGEN MASTERCARD PLATINUM
+            // -----------------------------------------------------------------
+            // Nguồn: OCB "Thể lệ chương trình ưu đãi dành cho thẻ tín dụng quốc tế
+            // OCB iGen Mastercard Platinum" (bản cập nhật 1.9; 01/06/2026 –
+            // 31/05/2027; kỳ xét thưởng = tháng dương lịch). Tổng chi tiêu ≥30
+            // triệu/kỳ: Shopee, TikTok Shop 12% tối đa 700.000đ; Apple Pay/Google
+            // Pay 3% tối đa 300.000đ; tổng tối đa 1.000.000đ. 5–<30 triệu: 7% tối
+            // đa 350.000đ; 3% tối đa 150.000đ; tổng tối đa 500.000đ. Dưới 5 triệu:
+            // không hoàn. Không nêu mức hoàn cho chi tiêu khác.
+            // Giới hạn mô hình: nhóm Apple Pay/Google Pay là tiêu chí KÊNH thanh
+            // toán (engine không có cờ) ⇒ KHÔNG cấu hình; trần bậc = trần nhóm
+            // Shopee/TikTok Shop (dùng chung cho hai sàn).
+            [
+                'slug' => 'ocb-igen-mastercard-platinum',
+                'name' => 'OCB iGen Mastercard Platinum',
+                'sort_order' => 71,
+                'bank' => 'ocb',
+                'match' => 'igen',
+                'description' => 'OCB iGen Mastercard Platinum (thể lệ 01/06/2026–31/05/2027): tổng chi tiêu tháng ≥30 triệu — Shopee, TikTok Shop 12% tối đa 700.000đ; Apple Pay/Google Pay 3% tối đa 300.000đ. Từ 5 đến dưới 30 triệu — 7% tối đa 350.000đ; 3% tối đa 150.000đ. Dưới 5 triệu không hoàn. Nhóm Apple Pay/Google Pay (theo kênh thanh toán) không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 5 triệu',
+                        'min' => 0,
+                        'max' => 5000000,
+                        'cap' => null,
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 5 đến 30 triệu',
+                        'min' => 5000000,
+                        'max' => 30000000,
+                        'cap' => '350000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['combo' => 'ocb-igen-shopee-tiktok', 'percent' => '7.000', 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Bậc 3 – Từ 30 triệu',
+                        'min' => 30000000,
+                        'max' => null,
+                        'cap' => '700000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['combo' => 'ocb-igen-shopee-tiktok', 'percent' => '12.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // OCB MASTERCARD LIFESTYLE
+            // -----------------------------------------------------------------
+            // Nguồn: OCB "Thể lệ chương trình ưu đãi dành cho thẻ tín dụng quốc tế
+            // OCB Mastercard Lifestyle" (bản cập nhật 11/11/2026; 01/06/2026 –
+            // 31/05/2027; kỳ xét thưởng = tháng dương lịch; Phụ lục MCC). Điều kiện:
+            // tối thiểu 7 giao dịch hợp lệ/kỳ (không mô hình được → ghi chú). Tổng
+            // chi tiêu ≥30 triệu/kỳ: Giải trí 15% tối đa 1.200.000đ, Làm đẹp &
+            // Chăm sóc cá nhân 7% tối đa 300.000đ, tổng tối đa 1.500.000đ; <30
+            // triệu: 7% tối đa 600.000đ, 3% tối đa 150.000đ, tổng tối đa 700.000đ.
+            // Giới hạn mô hình: Giải trí xấp xỉ bằng danh mục Ứng dụng số & giải trí
+            // (rạp phim, công viên, khu vui chơi chưa có danh mục riêng); trần
+            // 300.000/150.000đ của nhóm Làm đẹp áp theo TỪNG danh mục trong combo.
+            [
+                'slug' => 'ocb-mastercard-lifestyle',
+                'name' => 'OCB Mastercard Lifestyle',
+                'sort_order' => 72,
+                'bank' => 'ocb',
+                'match' => 'lifestyle',
+                'description' => 'OCB Mastercard Lifestyle (thể lệ 01/06/2026–31/05/2027): cần ≥7 giao dịch hợp lệ/tháng. Tổng chi tiêu tháng ≥30 triệu — Giải trí 15% tối đa 1.200.000đ, Làm đẹp & Chăm sóc cá nhân (thời trang, mỹ phẩm, spa, gym) 7% tối đa 300.000đ, tổng tối đa 1.500.000đ. Dưới 30 triệu — 7% tối đa 600.000đ, 3% tối đa 150.000đ, tổng tối đa 700.000đ.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 30 triệu',
+                        'min' => 0,
+                        'max' => 30000000,
+                        'cap' => '700000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'ung-dung-so-dich-vu-giai-tri', 'percent' => '7.000', 'cap_cat' => 600000, 'counts_cap' => true],
+                            ['combo' => 'ocb-lifestyle-lam-dep', 'percent' => '3.000', 'cap_cat' => 150000, 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 30 triệu',
+                        'min' => 30000000,
+                        'max' => null,
+                        'cap' => '1500000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'ung-dung-so-dich-vu-giai-tri', 'percent' => '15.000', 'cap_cat' => 1200000, 'counts_cap' => true],
+                            ['combo' => 'ocb-lifestyle-lam-dep', 'percent' => '7.000', 'cap_cat' => 300000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // TECHCOMBANK SPARK (4 lựa chọn lĩnh vực ưu đãi)
+            // -----------------------------------------------------------------
+            // Nguồn: Techcombank "Thể lệ Chương trình Khách hàng Thân thiết
+            // Techcombank OneU" (PDF 12/09/2026; thẻ Spark 01/05/2026 – 31/12/2026,
+            // ngân sách có hạn) + "Danh sách MCC áp dụng và loại trừ Spark" (cập
+            // nhật 15/10/2026). Khách hàng CHỌN 1 trong 5 lĩnh vực (đổi tối đa
+            // 1 lần/ngày): Du lịch 8%, Thời trang 8%, Giải trí 8%, Ẩm thực 2%, Tiêu
+            // dùng Online 2%; giao dịch khác 0,1%; tối đa 500.000 điểm/tháng (gồm
+            // thẻ phụ). Điểm U-Point quy ước 1 điểm ≈ 1đ (như Everyday).
+            // Mỗi lựa chọn là MỘT template để người dùng gắn đúng lĩnh vực đã chọn.
+            // KHÔNG tạo lựa chọn Giải trí: lĩnh vực này của Spark là địa điểm giải
+            // trí (rạp phim, công viên, bowling…), còn hàng số MCC 5815–5818 bị loại
+            // trừ ⇒ không có danh mục hệ thống tương ứng.
+            [
+                'slug' => 'techcombank-spark-du-lich',
+                'name' => 'Techcombank Spark – Du lịch 8%',
+                'sort_order' => 73,
+                'bank' => 'tcb',
+                'match' => 'spark',
+                'description' => 'Techcombank Spark — đã chọn lĩnh vực Du lịch (thể lệ OneU 01/05/2026–31/12/2026): vé máy bay, đại lý du lịch, khách sạn 8% điểm; giao dịch khác 0,1%; tối đa 500.000 điểm/tháng (1 điểm ≈ 1đ).',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '500000.00',
+                        'fallback' => [
+                            'percent' => '0.100',
+                            'counts_cap' => true,
+                        ],
+                        'rules' => [
+                            ['category' => 've-may-bay-du-lich', 'percent' => '8.000', 'counts_cap' => true],
+                            ['category' => 'khach-san-luu-tru', 'percent' => '8.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'slug' => 'techcombank-spark-thoi-trang',
+                'name' => 'Techcombank Spark – Thời trang 8%',
+                'sort_order' => 74,
+                'bank' => 'tcb',
+                'match' => 'spark',
+                'description' => 'Techcombank Spark — đã chọn lĩnh vực Thời trang (thể lệ OneU 01/05/2026–31/12/2026): quần áo, giày dép, phụ kiện, mỹ phẩm, trang sức (MCC 5611, 5621, 5631, 5641, 5651, 5655, 5661, 5691, 5699, 5944, 5977) 8% điểm; giao dịch khác 0,1%; tối đa 500.000 điểm/tháng (1 điểm ≈ 1đ).',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '500000.00',
+                        'fallback' => [
+                            'percent' => '0.100',
+                            'counts_cap' => true,
+                        ],
+                        'rules' => [
+                            ['category' => 'thoi-trang', 'percent' => '8.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'slug' => 'techcombank-spark-am-thuc',
+                'name' => 'Techcombank Spark – Ẩm thực 2%',
+                'sort_order' => 75,
+                'bank' => 'tcb',
+                'match' => 'spark',
+                'description' => 'Techcombank Spark — đã chọn lĩnh vực Ẩm thực (thể lệ OneU 01/05/2026–31/12/2026): nhà hàng, quán ăn, bar (MCC 5811, 5812, 5813, 5814) 2% điểm; giao dịch khác 0,1%; tối đa 500.000 điểm/tháng (1 điểm ≈ 1đ).',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '500000.00',
+                        'fallback' => [
+                            'percent' => '0.100',
+                            'counts_cap' => true,
+                        ],
+                        'rules' => [
+                            ['category' => 'am-thuc-an-uong', 'percent' => '2.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'slug' => 'techcombank-spark-online',
+                'name' => 'Techcombank Spark – Tiêu dùng Online 2%',
+                'sort_order' => 76,
+                'bank' => 'tcb',
+                'match' => 'spark',
+                'description' => 'Techcombank Spark — đã chọn lĩnh vực Tiêu dùng Online (thể lệ OneU 01/05/2026–31/12/2026): 2% điểm; giao dịch khác 0,1%; tối đa 500.000 điểm/tháng (1 điểm ≈ 1đ). "Online" xấp xỉ bằng nhóm danh mục TMĐT.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '500000.00',
+                        'fallback' => [
+                            'percent' => '0.100',
+                            'counts_cap' => true,
+                        ],
+                        'rules' => [
+                            ['combo' => 'tcb-spark-online', 'percent' => '2.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // BVBANK VISA MS.
+            // -----------------------------------------------------------------
+            // Nguồn: BVBank "Thể lệ chương trình khuyến mãi Tích điểm ngay – Nhận
+            // quà mê say" (22/09/2026 – 31/12/2026), mục 6.2.2.5; 1 điểm = 1 VNĐ.
+            // Chỉ tích điểm khi tổng doanh số từ 3 triệu/tháng. Từ 15 triệu/tháng:
+            // Shopee, TikTok Shop, Lazada 5% (tối đa 200.000 điểm); giao dịch trực
+            // tuyến khác 0,5% (tối đa 200.000 điểm); Metro Hồ Chí Minh 100% (tối đa
+            // 100.000 điểm). Dưới 15 triệu: 2% (100.000), 0,5% (100.000), Metro
+            // 100% (50.000). Giới hạn mô hình: ưu đãi Metro Hồ Chí Minh (theo đơn
+            // vị) KHÔNG cấu hình; "trực tuyến khác" xấp xỉ bằng combo TMĐT; trần
+            // bậc = tổng trần hai nhóm cấu hình.
+            [
+                'slug' => 'bvbank-visa-ms',
+                'name' => 'BVBank Visa Ms.',
+                'sort_order' => 77,
+                'bank' => 'vccb',
+                'match' => 'ms',
+                'description' => 'BVBank Visa Ms. (thể lệ 22/09/2026–31/12/2026; 1 điểm = 1đ; cần tổng chi tiêu từ 3 triệu/tháng): từ 15 triệu/tháng — Shopee, TikTok Shop, Lazada 5% (tối đa 200.000 điểm), giao dịch trực tuyến khác 0,5% (tối đa 200.000 điểm); từ 3 đến dưới 15 triệu — 2% (tối đa 100.000), 0,5% (tối đa 100.000). Ưu đãi 100% tại Metro Hồ Chí Minh không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 3 triệu',
+                        'min' => 0,
+                        'max' => 3000000,
+                        'cap' => null,
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 3 đến 15 triệu',
+                        'min' => 3000000,
+                        'max' => 15000000,
+                        'cap' => '200000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['combo' => 'bvb-ms-shopee-tiktok-lazada', 'percent' => '2.000', 'cap_cat' => 100000, 'counts_cap' => true],
+                            ['combo' => 'bvb-ms-online-khac', 'percent' => '0.500', 'cap_cat' => 100000, 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Bậc 3 – Từ 15 triệu',
+                        'min' => 15000000,
+                        'max' => null,
+                        'cap' => '400000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['combo' => 'bvb-ms-shopee-tiktok-lazada', 'percent' => '5.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                            ['combo' => 'bvb-ms-online-khac', 'percent' => '0.500', 'cap_cat' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // BVBANK JCB MS.
+            // -----------------------------------------------------------------
+            // Nguồn: cùng thể lệ BVBank (22/09/2026 – 31/12/2026), mục 6.2.2.6;
+            // 1 điểm = 1 VNĐ. Chỉ tích điểm khi tổng doanh số từ 3 triệu/tháng:
+            // Lazada, Shopee, Tiki 1% (tối đa 100.000 điểm/tháng); cửa hàng mỹ phẩm
+            // MCC 5977 2% (tối đa 200.000 điểm/tháng). Giới hạn mô hình: mỹ phẩm
+            // xấp xỉ bằng danh mục Chăm sóc sắc đẹp; trần 100.000 điểm của nhóm
+            // TMĐT áp theo TỪNG sàn (trần bậc 300.000 chặn tổng).
+            [
+                'slug' => 'bvbank-jcb-ms',
+                'name' => 'BVBank JCB Ms.',
+                'sort_order' => 78,
+                'bank' => 'vccb',
+                'match' => 'ms',
+                'description' => 'BVBank JCB Ms. (thể lệ 22/09/2026–31/12/2026; 1 điểm = 1đ; cần tổng chi tiêu từ 3 triệu/tháng): Lazada, Shopee, Tiki 1% (tối đa 100.000 điểm/tháng); cửa hàng mỹ phẩm (MCC 5977) 2% (tối đa 200.000 điểm/tháng).',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 3 triệu',
+                        'min' => 0,
+                        'max' => 3000000,
+                        'cap' => null,
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 3 triệu',
+                        'min' => 3000000,
+                        'max' => null,
+                        'cap' => '300000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['combo' => 'bvb-jcb-ms-tmdt', 'percent' => '1.000', 'cap_cat' => 100000, 'counts_cap' => true],
+                            ['combo' => 'bvb-jcb-ms-my-pham', 'percent' => '2.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // SHINHAN VISA HI-POINT (Chuẩn / Vàng / Bạch Kim)
+            // -----------------------------------------------------------------
+            // Nguồn: Shinhan "Điều khoản và điều kiện Chương trình Tích lũy Điểm
+            // thưởng Shinhan — Thẻ tín dụng Shinhan Hi-point" (PDF 07/01/2026) +
+            // trang sản phẩm 3 hạng. 1 điểm = 1 VNĐ khi đổi tiền. Điểm Đặc Biệt I:
+            // 5% tại đối tác Shinhan (Samsung Experience Store, Nguyễn Kim, Grab,
+            // Shopee, Vietnam Airlines, Agoda, Tous Les Jours, Paris Baguette), tối
+            // đa 400.000 điểm/kỳ. Điểm Đặc Biệt II: Chuẩn 1% siêu thị/cửa hàng tiện
+            // lợi; Vàng 1% + ẩm thực; Bạch Kim 2% + ẩm thực + quốc tế; tối đa
+            // 200.000 điểm/kỳ. Cả hai chỉ áp dụng khi tổng chi tiêu kỳ sao kê từ
+            // 3.000.000đ (nếu không ⇒ Điểm Cố Định). Điểm Cố Định 0,3% (Chuẩn,
+            // Vàng) / 0,4% (Bạch Kim), không giới hạn.
+            // Giới hạn mô hình: đối tác chỉ cấu hình Shopee (các đối tác khác xác
+            // định theo Merchant ID, không có danh mục riêng); trần 200.000 điểm
+            // của Điểm Đặc Biệt II áp theo TỪNG danh mục trong combo (trần bậc =
+            // 400.000 + 200.000 chặn tổng phần đặc biệt).
+            [
+                'slug' => 'shinhan-visa-hi-point-chuan',
+                'name' => 'Shinhan Visa Hi-Point – Chuẩn',
+                'sort_order' => 79,
+                'bank' => 'shbvn',
+                'match' => 'point',
+                'description' => 'Shinhan Visa Hi-Point hạng Chuẩn (1 điểm = 1đ): khi tổng chi tiêu kỳ từ 3 triệu — Shopee (đối tác Shinhan) 5% tối đa 400.000 điểm/kỳ; siêu thị, cửa hàng tiện lợi 1% tối đa 200.000 điểm/kỳ. Mọi chi tiêu khác 0,3% không giới hạn. Đối tác khác (Grab, Nguyễn Kim, Samsung, Vietnam Airlines, Agoda…) không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 3 triệu',
+                        'min' => 0,
+                        'max' => 3000000,
+                        'cap' => null,
+                        'fallback' => [
+                            'percent' => '0.300',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 3 triệu',
+                        'min' => 3000000,
+                        'max' => null,
+                        'cap' => '600000.00',
+                        'fallback' => [
+                            'percent' => '0.300',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'shopee', 'percent' => '5.000', 'cap_cat' => 400000, 'counts_cap' => true],
+                            ['combo' => 'shinhan-hi-point-sieu-thi', 'percent' => '1.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'slug' => 'shinhan-visa-hi-point-vang',
+                'name' => 'Shinhan Visa Hi-Point – Vàng',
+                'sort_order' => 80,
+                'bank' => 'shbvn',
+                'match' => 'point',
+                'description' => 'Shinhan Visa Hi-Point hạng Vàng (1 điểm = 1đ): khi tổng chi tiêu kỳ từ 3 triệu — Shopee (đối tác Shinhan) 5% tối đa 400.000 điểm/kỳ; siêu thị, cửa hàng tiện lợi, ẩm thực 1% tối đa 200.000 điểm/kỳ. Mọi chi tiêu khác 0,3% không giới hạn. Đối tác khác (Grab, Nguyễn Kim, Samsung, Vietnam Airlines, Agoda…) không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 3 triệu',
+                        'min' => 0,
+                        'max' => 3000000,
+                        'cap' => null,
+                        'fallback' => [
+                            'percent' => '0.300',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 3 triệu',
+                        'min' => 3000000,
+                        'max' => null,
+                        'cap' => '600000.00',
+                        'fallback' => [
+                            'percent' => '0.300',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'shopee', 'percent' => '5.000', 'cap_cat' => 400000, 'counts_cap' => true],
+                            ['combo' => 'shinhan-hi-point-sieu-thi-am-thuc', 'percent' => '1.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'slug' => 'shinhan-visa-hi-point-bach-kim',
+                'name' => 'Shinhan Visa Hi-Point – Bạch Kim',
+                'sort_order' => 81,
+                'bank' => 'shbvn',
+                'match' => 'point',
+                'description' => 'Shinhan Visa Hi-Point hạng Bạch Kim (1 điểm = 1đ): khi tổng chi tiêu kỳ từ 3 triệu — Shopee (đối tác Shinhan) 5% tối đa 400.000 điểm/kỳ; siêu thị, cửa hàng tiện lợi, ẩm thực, chi tiêu quốc tế 2% tối đa 200.000 điểm/kỳ. Mọi chi tiêu khác 0,4% không giới hạn. Đối tác khác (Grab, Nguyễn Kim, Samsung, Vietnam Airlines, Agoda…) không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Bậc 1 – Dưới 3 triệu',
+                        'min' => 0,
+                        'max' => 3000000,
+                        'cap' => null,
+                        'fallback' => [
+                            'percent' => '0.400',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Bậc 2 – Từ 3 triệu',
+                        'min' => 3000000,
+                        'max' => null,
+                        'cap' => '600000.00',
+                        'fallback' => [
+                            'percent' => '0.400',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'shopee', 'percent' => '5.000', 'cap_cat' => 400000, 'counts_cap' => true],
+                            ['combo' => 'shinhan-hi-point-sieu-thi-am-thuc-quoc-te', 'percent' => '2.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
         ];
 
         $rulesService = app(CategoryRuleService::class);
 
         foreach ($plans as $plan) {
+            // Chạy giới hạn theo slug (vd. chỉ seed các template mới lên DB đang dùng,
+            // không updateOrCreate lại template cũ đã được admin chỉnh).
+            if ($this->onlySlugs !== null && ! in_array($plan['slug'], $this->onlySlugs, true)) {
+                continue;
+            }
+
             $template = PolicyTemplate::updateOrCreate(
                 [
                     'scope' => PolicyTemplate::SCOPE_SYSTEM,

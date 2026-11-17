@@ -159,7 +159,7 @@
                 @empty
                     <li class="none">Thẻ chưa có mục tiêu nào — đặt mức mong muốn chi tiêu ở <a class="link" href="{{ route('credit-cards.manage') }}">Quản lý thẻ</a>.</li>
                 @endforelse
-                <li class="note">Mục tiêu của kỳ hiện tại. Hoàn tiền dự kiến tính theo mức mong muốn chi tiêu và coi như đạt đủ các điều kiện.</li>
+                <li class="note" data-testid="tx-cashback-cycle">@if ($card->usesCalendarMonthCashback())Thẻ hoàn tiền theo tháng dương lịch ({{ now()->startOfMonth()->format('d/m') }} – {{ now()->endOfMonth()->format('d/m') }}): mục tiêu và hoàn tiền dự kiến tính trên chi tiêu của tháng này.@else Mục tiêu của kỳ hiện tại (hoàn tiền theo kỳ sao kê).@endif Hoàn tiền dự kiến tính theo mức mong muốn chi tiêu và coi như đạt đủ các điều kiện.</li>
             </ul>
         </section>
 
@@ -244,6 +244,12 @@
                                 <p class="tx-note" data-field="note">{{ $row['note'] }}</p>
                             @else
                                 <p class="tx-note" data-field="note" hidden></p>
+                            @endif
+                            {{-- ⚠ MCC làm mất/giảm cashback: giải thích vì sao thấp hơn dự kiến. --}}
+                            @if (($row['mcc_warning'] ?? null) !== null)
+                                <p class="tx-note" data-testid="transaction-mcc-warning" style="color:#b45309">
+                                    <span aria-hidden="true">⚠</span> {{ $row['mcc_warning'] }}
+                                </p>
                             @endif
                         </div>
                         {{-- Cột tiền: số tiền giao dịch, dưới là tiền hoàn ("+…" xanh; "≈ …" cam khi mới là

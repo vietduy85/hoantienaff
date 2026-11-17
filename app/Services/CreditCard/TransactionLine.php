@@ -11,11 +11,19 @@ namespace App\Services\CreditCard;
  */
 final class TransactionLine
 {
+    /**
+     * Danh mục "ngoài nhóm ưu đãi theo MCC": không khớp rule danh mục/combo nào,
+     * chỉ rơi vào fallback "Các danh mục còn lại" (xem `MccEligibilityService`).
+     */
+    public const CATEGORY_OUTSIDE_MCC_GROUPS = 0;
+
     public function __construct(
         public readonly int $id,
         public readonly string $transactionDate,
         public readonly ?int $categoryId,
         public readonly string $amount,
+        // MCC thuộc danh sách loại trừ của chính sách ⇒ không hoàn, không tính vào tổng kỳ.
+        public readonly bool $mccExcluded = false,
     ) {}
 
     public function amountAsFloat(): float

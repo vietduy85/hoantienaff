@@ -5,6 +5,7 @@ namespace App\Services\CreditCard;
 use App\Models\CreditCard\Bank;
 use App\Models\CreditCard\CreditCardStatement;
 use App\Models\CreditCard\StatementPeriod;
+use App\Models\CreditCard\Transaction;
 use App\Models\CreditCard\UserCard;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -231,8 +232,13 @@ class UserCardService
             }
 
             $dueDayChanged = $card->isDirty('payment_due_day');
+            $cycleChanged = $card->isDirty(['statement_period_start', 'statement_day', 'statement_date_basis']);
 
             $card->save();
+
+            if ($cycleChanged) {
+                $this->rebucketOpenTransactions($card);
+            }
 
             if ($dueDayChanged) {
                 $this->resyncUnpaidDueDates($card);
@@ -240,6 +246,50 @@ class UserCardService
 
             return $card->refresh()->load('bank');
         });
+    }
+
+    /**
+     * Đổi chu kỳ sao kê thì kỳ cũ không còn khớp anchor: danh sách giao dịch đọc
+     * theo kỳ mới nên giao dịch nằm lại kỳ cũ bị "ẩn", trong khi chi tiêu tối
+     * thiểu đọc theo khoảng ngày vẫn cộng chúng. Chuyển giao dịch của kỳ CÒN MỞ,
+     * CHƯA THANH TOÁN sang kỳ suy ra từ anchor mới rồi tính lại cashback. Kỳ đã
+     * chốt / đã trả là lịch sử ⇒ giữ nguyên.
+     */
+    private function rebucketOpenTransactions(UserCard $card): void
+    {
+        $periods = app(StatementPeriodService::class);
+
+        $paidPeriodIds = CreditCardStatement::query()
+            ->where('user_card_id', $card->id)
+            ->where('payment_status', CreditCardStatement::PAYMENT_STATUS_PAID)
+            ->pluck('statement_period_id');
+
+        $movablePeriodIds = StatementPeriod::query()
+            ->where('user_card_id', $card->id)
+            ->open()
+            ->whereNotIn('id', $paidPeriodIds)
+            ->pluck('id');
+
+        $moved = 0;
+
+        Transaction::query()
+            ->where('user_card_id', $card->id)
+            ->where(fn ($query) => $query->whereIn('statement_period_id', $movablePeriodIds)->orWhereNull('statement_period_id'))
+            ->get()
+            ->each(function (Transaction $transaction) use ($card, $periods, &$moved): void {
+                $target = $periods->resolveForTransaction($card, $transaction);
+
+                if ($target->isFinalized() || (int) $target->id === (int) $transaction->statement_period_id) {
+                    return;
+                }
+
+                $periods->assignTransactionToPeriod($card, $transaction, $target);
+                $moved++;
+            });
+
+        if ($moved > 0) {
+            app(CashbackRecordService::class)->recalculateOpenPeriods($card);
+        }
     }
 
     /**
@@ -266,6 +316,15 @@ class UserCardService
 
                 $period->forceFill(['payment_due_date' => $due?->toDateString()])->save();
             });
+    }
+
+    /**
+     * "Xoá thẻ" phía người dùng: ẨN thẻ (soft delete). Thẻ biến mất khỏi mọi màn
+     * hình của user; giao dịch, kỳ sao kê, policy giữ nguyên để admin khôi phục.
+     */
+    public function hide(int $userId, int $userCardId): void
+    {
+        $this->findOwned($userCardId, $userId)->delete();
     }
 
     /**

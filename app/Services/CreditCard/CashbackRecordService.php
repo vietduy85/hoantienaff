@@ -56,6 +56,7 @@ class CashbackRecordService
         private readonly TierResolverService $tiers,
         private readonly CashbackCalculator $calculator,
         private readonly SpendQualificationService $qualifications,
+        private readonly MccEligibilityService $mcc,
     ) {}
 
     /**
@@ -100,7 +101,7 @@ class CashbackRecordService
                 return ['period' => $period->refresh(), 'results' => $results, 'skipped' => false];
             }
 
-            $lines = $this->toLines($transactions);
+            $lines = $this->toLines($transactions, $version);
 
             // ---- 2. Eligible spend của CẢ KỲ, KHÔNG phụ thuộc bậc ----
             $totalEligibleSpend = $this->sumEligibleSpend($lines, $version);
@@ -270,6 +271,7 @@ class CashbackRecordService
     ): void {
         $byId = $transactions->keyBy('id');
         $ruleById = collect($rules)->keyBy('id');
+        $templateId = $version->template_id === null ? null : (int) $version->template_id;
 
         foreach ($results as $result) {
             /** @var Transaction|null $transaction */
@@ -280,6 +282,13 @@ class CashbackRecordService
             }
 
             $rule = $result->ruleId !== null ? $ruleById->get($result->ruleId) : null;
+
+            // Ghi lại MCC đã làm giao dịch bị hạ về mức cơ bản — để màn hình lịch sử
+            // giải thích "vì sao cashback thấp hơn dự kiến" (`Transaction::mccWarning()`).
+            $meta = $result->meta;
+            if ($this->mcc->verdict($templateId, $transaction->mcc) === MccEligibilityService::OUTSIDE) {
+                $meta['mcc'] = ['code' => $transaction->mcc, 'verdict' => MccEligibilityService::OUTSIDE];
+            }
 
             $transaction->forceFill([
                 'policy_version_id' => $version->id,
@@ -292,7 +301,7 @@ class CashbackRecordService
                 'is_eligible' => $result->isEligible,
                 'ineligible_reason' => $result->ineligibleReason,
                 'calc_basis' => $transaction->basisDate($userCard->statement_date_basis)->toDateString(),
-                'calc_meta' => $result->meta === [] ? null : $result->meta,
+                'calc_meta' => $meta === [] ? null : $meta,
                 'calculated_at' => $result->isEligible ? now() : null,
             ])->save();
         }
@@ -352,18 +361,34 @@ class CashbackRecordService
     }
 
     /**
+     * Giao dịch có MCC được đối chiếu hồ sơ MCC của template mà version clone từ
+     * (`MccEligibilityService`): MCC loại trừ ⇒ cờ `mccExcluded`; MCC ngoài mọi nhóm
+     * ưu đãi ⇒ danh mục "ngoài nhóm" để chỉ hưởng fallback. Không có MCC ⇒ như cũ.
+     *
      * @param  Collection<int, Transaction>  $transactions
      * @return array<int, TransactionLine>
      */
-    private function toLines(Collection $transactions): array
+    private function toLines(Collection $transactions, ?PolicyVersion $version = null): array
     {
+        $templateId = $version?->template_id === null ? null : (int) $version->template_id;
+
         return $transactions
-            ->map(fn (Transaction $t): TransactionLine => new TransactionLine(
-                id: (int) $t->id,
-                transactionDate: $t->transaction_date->toDateString(),
-                categoryId: $t->category_id === null ? null : (int) $t->category_id,
-                amount: (string) $t->amount,
-            ))
+            ->map(function (Transaction $t) use ($templateId): TransactionLine {
+                $verdict = $this->mcc->verdict($templateId, $t->mcc);
+                $categoryId = $t->category_id === null ? null : (int) $t->category_id;
+
+                if ($verdict === MccEligibilityService::OUTSIDE && $categoryId !== null) {
+                    $categoryId = TransactionLine::CATEGORY_OUTSIDE_MCC_GROUPS;
+                }
+
+                return new TransactionLine(
+                    id: (int) $t->id,
+                    transactionDate: $t->transaction_date->toDateString(),
+                    categoryId: $categoryId,
+                    amount: (string) $t->amount,
+                    mccExcluded: $verdict === MccEligibilityService::EXCLUDED,
+                );
+            })
             ->all();
     }
 
@@ -404,7 +429,7 @@ class CashbackRecordService
         $total = 0.0;
 
         foreach ($lines as $line) {
-            if ($line->categoryId === null) {
+            if ($line->categoryId === null || $line->mccExcluded) {
                 continue;
             }
 

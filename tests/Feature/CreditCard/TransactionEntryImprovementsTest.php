@@ -79,6 +79,81 @@ class TransactionEntryImprovementsTest extends TestCase
         $this->assertSame(1, Transaction::query()->count());
     }
 
+    // =====================================================================
+    // Nhập bằng ẢNH có giờ phút (`captured_time`): khác giờ ⇒ không trùng,
+    // đúng giờ ⇒ chính giao dịch đó, bỏ qua. Nhập tay giữ cảnh báo như cũ.
+    // =====================================================================
+
+    #[Test]
+    public function image_rows_with_a_different_minute_are_not_duplicates(): void
+    {
+        $card = $this->makeUserCard($this->owner->id);
+        $category = $this->makeSystemCategory();
+        $payload = [
+            'transaction_date' => CarbonImmutable::now()->toDateString(),
+            'user_card_id' => $card->id,
+            'category_id' => $category->id,
+            'amount' => '45000',
+        ];
+
+        $this->actingAs($this->owner)->postJson($this->storeUrl(), $payload + ['captured_time' => '08:15'])->assertCreated();
+        // Cùng ngày, số tiền, danh mục nhưng khác giờ phút ⇒ giao dịch khác, lưu luôn.
+        $this->actingAs($this->owner)->postJson($this->storeUrl(), $payload + ['captured_time' => '12:40'])->assertCreated();
+
+        $this->assertSame(['anh@08:15', 'anh@12:40'], Transaction::query()->orderBy('id')->pluck('source_reference')->all());
+    }
+
+    #[Test]
+    public function an_image_row_with_the_same_minute_is_skipped_not_saved_twice(): void
+    {
+        $card = $this->makeUserCard($this->owner->id);
+        $category = $this->makeSystemCategory();
+        $payload = [
+            'transaction_date' => CarbonImmutable::now()->toDateString(),
+            'user_card_id' => $card->id,
+            'category_id' => $category->id,
+            'amount' => '45000',
+            'captured_time' => '08:15',
+        ];
+
+        $first = $this->actingAs($this->owner)->postJson($this->storeUrl(), $payload)->assertCreated();
+
+        $this->actingAs($this->owner)->postJson($this->storeUrl(), $payload)
+            ->assertOk()
+            ->assertJsonPath('skipped_duplicate', true)
+            ->assertJsonPath('data.id', $first->json('data.id'));
+
+        $this->assertSame(1, Transaction::query()->count());
+    }
+
+    #[Test]
+    public function without_a_minute_on_either_side_the_duplicate_warning_stays(): void
+    {
+        $card = $this->makeUserCard($this->owner->id);
+        $category = $this->makeSystemCategory();
+        $payload = [
+            'transaction_date' => CarbonImmutable::now()->toDateString(),
+            'user_card_id' => $card->id,
+            'category_id' => $category->id,
+            'amount' => '45000',
+        ];
+
+        // Đã có giao dịch NHẬP TAY (không giờ) ⇒ dòng ảnh có giờ vẫn được cảnh báo.
+        $this->actingAs($this->owner)->postJson($this->storeUrl(), $payload)->assertCreated();
+        $this->actingAs($this->owner)->postJson($this->storeUrl(), $payload + ['captured_time' => '08:15'])
+            ->assertStatus(409)->assertJsonPath('duplicate', true);
+
+        // Đã có giao dịch từ ẢNH ⇒ nhập tay (không giờ) vẫn cảnh báo như bình thường.
+        $other = array_merge($payload, ['amount' => '99000']);
+        $this->actingAs($this->owner)->postJson($this->storeUrl(), $other + ['captured_time' => '09:00'])->assertCreated();
+        $this->actingAs($this->owner)->postJson($this->storeUrl(), $other)
+            ->assertStatus(409)->assertJsonPath('duplicate', true);
+
+        // Giờ sai định dạng ⇒ 422.
+        $this->actingAs($this->owner)->postJson($this->storeUrl(), $payload + ['captured_time' => '25:99'])
+            ->assertStatus(422);
+    }
+
     #[Test]
     public function confirming_the_warning_saves_the_transaction(): void
     {

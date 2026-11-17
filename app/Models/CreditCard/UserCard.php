@@ -8,6 +8,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * UserCard — thẻ thật của user. Mỗi thẻ có policy và cấu hình kỳ sao kê RIÊNG.
@@ -53,6 +54,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class UserCard extends CreditCardModel
 {
+    // "Xoá thẻ" của user = ẩn (deleted_at): biến mất khỏi mọi truy vấn Eloquent,
+    // giao dịch/sao kê vẫn còn. Admin khôi phục bằng `withTrashed()->restore()`.
+    use SoftDeletes;
+
     public const STATUS_ACTIVE = 'active';
 
     public const STATUS_INACTIVE = 'inactive';
@@ -190,6 +195,20 @@ class UserCard extends CreditCardModel
     public function currentPolicy(): BelongsTo
     {
         return $this->belongsTo(Policy::class, 'current_policy_id');
+    }
+
+    /**
+     * Hoàn tiền của thẻ tính theo THÁNG DƯƠNG LỊCH — do admin đặt trên chính sách hệ
+     * thống mà chính sách của thẻ clone ra. Thẻ chưa có chính sách / chính sách tự tạo
+     * ⇒ theo kỳ sao kê. Nên eager-load `currentPolicy.template` khi gọi cho nhiều thẻ.
+     */
+    public function usesCalendarMonthCashback(): bool
+    {
+        if ($this->current_policy_id === null) {
+            return false;
+        }
+
+        return (bool) $this->currentPolicy?->template?->usesCalendarMonth();
     }
 
     public function statementPeriods(): HasMany

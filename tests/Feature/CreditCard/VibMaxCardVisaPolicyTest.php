@@ -57,7 +57,7 @@ class VibMaxCardVisaPolicyTest extends TestCase
     /** Danh mục hệ thống đại diện cho từng nhóm nhiều danh mục (đều có trong bộ seed gốc). */
     private const COMBO_GROUPS = [
         'vib-shopping' => ['sieu-thi-tien-loi', 'thoi-trang'],
-        'vib-travel' => ['ve-may-bay-du-lich', 'khach-san-luu-tru', 'chi-tieu-nuoc-ngoai'],
+        'vib-travel' => ['ve-may-bay-du-lich', 'khach-san-luu-tru', 'chi-tieu-nuoc-ngoai-offline'],
         'vib-online' => ['mua-sam-truc-tuyen', 'san-thuong-mai-dien-tu', 'shopee', 'tiki', 'lazada', 'tiktok'],
     ];
 
@@ -331,45 +331,32 @@ class VibMaxCardVisaPolicyTest extends TestCase
     }
 
     #[Test]
-    public function mismatched_bank_or_product_name_is_rejected_at_the_service_choke_point(): void
+    public function user_may_attach_the_template_even_when_bank_or_card_name_does_not_match(): void
     {
+        // Quyết định 16/11/2026: không chặn theo ngân hàng/tên sản phẩm — người dùng
+        // tự chọn chính sách cho thẻ của mình.
         $this->creditCardSeeder->run();
 
         $template = $this->seededTemplate(self::SLUGS['pro']);
         $effective = CarbonImmutable::parse('2026-10-01');
 
-        // Sai ngân hàng (có đúng tên sản phẩm).
         $otherBankCard = $this->makeUserCard($this->user->id, [
             'bank_id' => $this->makeBank()->id,
             'name' => 'VIB Max Card Visa',
         ]);
-
-        try {
-            $this->policies->cloneUserTemplate($otherBankCard, (int) $template->id, $effective);
-            $this->fail('Template VIB không được gắn cho thẻ ngân hàng khác.');
-        } catch (InvalidArgumentException $e) {
-            $this->assertStringContainsString('không áp dụng', $e->getMessage());
-        }
-
-        // Đúng ngân hàng nhưng tên không chứa từ khoá sản phẩm.
         $plainVibCard = $this->makeUserCard($this->user->id, [
             'bank_id' => $this->vibBank()->id,
             'name' => 'VIB Cashback Thường',
         ]);
 
-        try {
-            $this->policies->cloneUserTemplate($plainVibCard, (int) $template->id, $effective);
-            $this->fail('Template VIB Max không được gắn cho thẻ VIB không phải dòng Max Card Visa.');
-        } catch (InvalidArgumentException $e) {
-            $this->assertStringContainsString('không áp dụng', $e->getMessage());
+        foreach ([$otherBankCard, $plainVibCard] as $card) {
+            $version = $this->policies->cloneUserTemplate($card, (int) $template->id, $effective);
+            $this->assertSame((int) $version->id, (int) $card->refresh()->current_policy_id);
         }
-
-        // Cả hai thẻ đều KHÔNG có policy nào bị tạo.
-        $this->assertSame(0, Policy::query()->whereIn('user_card_id', [$otherBankCard->id, $plainVibCard->id])->count());
     }
 
     #[Test]
-    public function the_card_api_rejects_a_mismatched_template_with_422_and_creates_no_card(): void
+    public function the_card_api_accepts_a_template_whose_product_keyword_is_not_in_the_card_name(): void
     {
         $this->creditCardSeeder->run();
 
@@ -383,10 +370,10 @@ class VibMaxCardVisaPolicyTest extends TestCase
                     'effective_from' => '2026-10-01',
                 ],
             ])
-            ->assertStatus(422)
-            ->assertJsonPath('message', 'Chính sách đã chọn không áp dụng cho thẻ này (sản phẩm/ngân hàng không khớp).');
+            ->assertSuccessful();
 
-        $this->assertSame(0, UserCard::query()->count(), 'Thẻ không được để lại mồ côi khi policy bị từ chối.');
+        $this->assertSame(1, UserCard::query()->count());
+        $this->assertNotNull(UserCard::query()->first()->current_policy_id);
     }
 
     // =====================================================================

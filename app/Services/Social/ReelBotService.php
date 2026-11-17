@@ -100,7 +100,10 @@ class ReelBotService
     /** Bước bot đo (mili giây) khi đăng 1 lô; xem postBatch trong bot.mjs. */
     public const TIMING_STEPS = ['browser', 'open', 'composer', 'type', 'confirm'];
 
-    public function __construct(private readonly ReelCommentService $comments) {}
+    public function __construct(
+        private readonly ReelCommentService $comments,
+        private readonly ReelAccounts $accounts,
+    ) {}
 
     public function mode(): string
     {
@@ -133,21 +136,21 @@ class ReelBotService
 
     public function pageName(): string
     {
-        return trim((string) Setting::get(self::PAGE_KEY, ''));
+        return trim((string) $this->accounts->get(self::PAGE_KEY));
     }
 
     public function profile(): string
     {
-        $profile = (string) Setting::get(self::PROFILE_KEY, self::DEFAULT_PROFILE);
+        $profile = (string) ($this->accounts->get(self::PROFILE_KEY) ?? self::DEFAULT_PROFILE);
 
         return preg_match(self::PROFILE_PATTERN, $profile) ? $profile : self::DEFAULT_PROFILE;
     }
 
-    /** Admin đổi Page / hồ sơ trình duyệt cho bot; bot tự áp dụng ở lần hỏi việc kế tiếp. */
+    /** Admin đổi Page / hồ sơ trình duyệt cho bot (của Affiliate ID đang chạy Reels); bot tự áp dụng ở lần hỏi việc kế tiếp. */
     public function setTarget(string $pageName, string $profile): void
     {
-        Setting::set(self::PAGE_KEY, trim($pageName));
-        Setting::set(self::PROFILE_KEY, preg_match(self::PROFILE_PATTERN, $profile) ? $profile : self::DEFAULT_PROFILE);
+        $this->accounts->set(self::PAGE_KEY, trim($pageName));
+        $this->accounts->set(self::PROFILE_KEY, preg_match(self::PROFILE_PATTERN, $profile) ? $profile : self::DEFAULT_PROFILE);
     }
 
     /** Cấu hình bot cần biết (gửi kèm mỗi lần bot hỏi). */
@@ -163,7 +166,7 @@ class ReelBotService
     /** @return list<string> */
     private function warmReelUrls(): array
     {
-        return SocialReel::query()->usable()->where('platform', SocialReel::FACEBOOK)
+        return $this->accounts->reels()->usable()->where('platform', SocialReel::FACEBOOK)
             ->orderByDesc('last_comment_at')->orderBy('id')->limit(self::WARM_REELS)
             ->pluck('permalink')->filter()->values()->all();
     }
@@ -447,6 +450,11 @@ class ReelBotService
 
         if (! $this->auto()) {
             return ['action' => 'idle', 'reason' => $this->api() ? 'Đang ở chế độ API Facebook (máy chủ tự đăng).' : 'Đang ở chế độ đăng tay.', 'retry_after' => $this->pollSeconds()];
+        }
+
+        // ID mới chưa đặt Page thì bot sẽ đăng dưới Page mặc định của máy chạy bot (có thể là Page của ID khác): chặn.
+        if ($this->pageName() === '') {
+            return ['action' => 'idle', 'reason' => 'Affiliate ID đang chạy Reels chưa đặt Page cho bot (Hàng chờ Reels / Cấu hình Bot).', 'retry_after' => $this->pollSeconds()];
         }
 
         return $this->paceWait() ?? $this->claimBatch();

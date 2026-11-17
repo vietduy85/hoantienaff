@@ -25,10 +25,12 @@
             <input
                 id="original_url"
                 x-ref="urlInput"
+                data-stale-ok
                 type="url"
                 required
                 placeholder="Dán link sản phẩm..."
                 x-model="url"
+                data-track-paste="link_paste"
                 x-bind:disabled="loading"
                 @focus="$nextTick(() => $el.select())"
                 @input="onUrlInput()"
@@ -74,6 +76,7 @@
         <button
             type="button"
             @click="submit"
+            data-track="link_create_click"
             x-bind:disabled="loading"
             class="w-full h-13 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-lg shadow-emerald-200 hover:shadow-emerald-300 transition-all duration-150 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed" style="font-family: 'Inter', sans-serif"
         >
@@ -194,6 +197,7 @@
                         target="_blank"
                         rel="noopener noreferrer"
                         @click="onAddToCartClick($event)"
+                        x-bind:data-track="result.platform === 'Shopee' ? 'buy_now_shopee' : 'buy_now_other'"
                         class="flex-[0.65] h-12 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-1.5"
                     >
                         <span class="max-[390px]:text-base text-lg">🛒</span>
@@ -209,6 +213,7 @@
                                 type="button"
                                 @click="commentOnReel(p)"
                                 x-bind:disabled="!!reelBusy"
+                                x-bind:data-track="'buy_now_' + p"
                                 x-bind:class="p === 'facebook' ? 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100' : 'bg-pink-50 border-pink-200 text-pink-700 hover:bg-pink-100'"
                                 class="flex-1 h-11 rounded-xl border-2 text-sm font-semibold transition-all duration-150 disabled:opacity-60 flex items-center justify-center gap-1.5"
                             >

@@ -18,7 +18,11 @@ class ReelRefundEstimator
 
     public function __construct(private readonly CashbackCalculator $calculator) {}
 
-    /** Thiếu dữ liệu sàn/giá hoặc hệ số không hợp lệ => null (giao diện báo chưa có ước tính, không tự đặt số). */
+    /**
+     * Thiếu dữ liệu sàn/giá hoặc hệ số không hợp lệ => null (giao diện báo chưa có ước tính, không tự đặt số).
+     * Hoa hồng sàn = 0 (Shopee báo thật là 0%, chỉ có hoa hồng người bán) KHÔNG phải thiếu dữ liệu:
+     * khuyến mãi nhân vào 0 nên ước tính bằng link Shopee thường.
+     */
     public function forLink(LinkRequest $link, ?float $multiplier): ?int
     {
         if ($link->platform !== 'Shopee') {
@@ -28,7 +32,7 @@ class ReelRefundEstimator
         $platform = $link->shopee_commission;
         $price = (float) $link->product_price;
 
-        if ($multiplier === null || $multiplier <= 0 || $platform === null || (float) $platform <= 0 || $price <= 0) {
+        if ($multiplier === null || $multiplier <= 0 || $platform === null || (float) $platform < 0 || $price <= 0) {
             return null;
         }
 

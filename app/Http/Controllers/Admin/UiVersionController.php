@@ -8,6 +8,7 @@ use App\Models\SocialReel;
 use App\Services\Social\MetaGraphClient;
 use App\Services\Social\ReelCommentService;
 use App\Services\UiVersionService;
+use App\Support\StalePages;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -19,9 +20,10 @@ use Illuminate\View\View;
  */
 class UiVersionController extends Controller
 {
-    public function index(UiVersionService $ui, ReelCommentService $reels, MetaGraphClient $meta): View
+    public function index(UiVersionService $ui, ReelCommentService $reels, MetaGraphClient $meta, StalePages $stalePages): View
     {
         return view('admin.ui-version.index', [
+            'stalePages' => $stalePages->recent(),
             'mode' => $ui->mode(),
             'showFacebook' => $ui->flag(Setting::UI_V2_SHOW_FACEBOOK),
             'showInstagram' => $ui->flag(Setting::UI_V2_SHOW_INSTAGRAM),
@@ -29,7 +31,8 @@ class UiVersionController extends Controller
             'reelStatus' => collect(SocialReel::PLATFORMS)->map(fn ($label, $p) => [
                 'label' => $label,
                 'configured' => $meta->configured($p),
-                'usable' => SocialReel::query()->usable()->where('platform', $p)->count(),
+                // Reels của Affiliate ID đang chạy Reels.
+                'usable' => app(\App\Services\Social\ReelAccounts::class)->reels()->usable()->where('platform', $p)->count(),
             ]),
         ]);
     }

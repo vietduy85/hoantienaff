@@ -165,6 +165,87 @@ class CardRecommendationTest extends TestCase
         $this->assertSame(3.0, (float) $response->json('data.my_cards.0.rate'));
     }
 
+    /**
+     * Thẻ A hoàn 10% trần 500k/danh mục, thẻ B hoàn 5% không trần. Khoản 10tr:
+     * một thẻ chỉ được 500k; chia A 5tr + B 5tr được 500k + 250k = 750k.
+     */
+    #[Test]
+    public function it_splits_the_amount_across_cards_when_splittable_is_ticked(): void
+    {
+        $category = $this->makeSystemCategory();
+        $a = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ A']);
+        $b = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ B']);
+
+        $tier = [['name' => 'Bậc 1', 'min' => 0, 'max' => null]];
+        $this->makePolicyForCard($a, $tier, [['category_id' => $category->id, 'percent' => '10.000', 'cap_cat' => '500000.00']]);
+        $this->makePolicyForCard($b, $tier, [['category_id' => $category->id, 'percent' => '5.000']]);
+
+        $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.recommend', [
+            'amount' => 10000000,
+            'category_id' => $category->id,
+            'splittable' => 1,
+        ]));
+
+        $response->assertOk();
+        $response->assertJsonPath('data.scenario.splittable', true);
+        $response->assertJsonPath('data.split_plan.worthwhile', true);
+        $response->assertJsonPath('data.split_plan.total_cashback', '750000.00');
+        $response->assertJsonPath('data.split_plan.best_single_cashback', '500000.00');
+        $response->assertJsonPath('data.split_plan.gain', '250000.00');
+        $response->assertJsonPath('data.split_plan.leftover', '0.00');
+        $response->assertJsonCount(2, 'data.split_plan.parts');
+        $response->assertJsonPath('data.split_plan.parts.0.card_id', $a->id);
+        $response->assertJsonPath('data.split_plan.parts.0.amount', '5000000.00');
+        $response->assertJsonPath('data.split_plan.parts.1.card_id', $b->id);
+        $response->assertJsonPath('data.split_plan.parts.1.amount', '5000000.00');
+
+        // Bảo toàn số tiền: các phần cộng lại đúng khoản chi.
+        $sum = array_sum(array_map('floatval', array_column($response->json('data.split_plan.parts'), 'amount')));
+        $this->assertEqualsWithDelta(10000000.0, $sum, 0.01);
+    }
+
+    #[Test]
+    public function it_has_no_split_plan_unless_splittable_is_ticked(): void
+    {
+        $category = $this->makeSystemCategory();
+        $a = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ A']);
+        $this->makePolicyForCard($a, [['name' => 'Bậc 1', 'min' => 0, 'max' => null]],
+            [['category_id' => $category->id, 'percent' => '10.000', 'cap_cat' => '500000.00']]);
+
+        $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.recommend', [
+            'amount' => 10000000,
+            'category_id' => $category->id,
+        ]));
+
+        $response->assertOk();
+        $response->assertJsonPath('data.split_plan', null);
+        $response->assertJsonPath('data.scenario.splittable', false);
+    }
+
+    /** Một thẻ không trần đã tối ưu ⇒ không khuyên chia. */
+    #[Test]
+    public function it_does_not_recommend_splitting_when_one_card_is_already_best(): void
+    {
+        $category = $this->makeSystemCategory();
+        $a = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ A']);
+        $b = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ B']);
+
+        $tier = [['name' => 'Bậc 1', 'min' => 0, 'max' => null]];
+        $this->makePolicyForCard($a, $tier, [['category_id' => $category->id, 'percent' => '10.000']]);
+        $this->makePolicyForCard($b, $tier, [['category_id' => $category->id, 'percent' => '5.000']]);
+
+        $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.recommend', [
+            'amount' => 6000000,
+            'category_id' => $category->id,
+            'splittable' => 1,
+        ]));
+
+        $response->assertOk();
+        $response->assertJsonPath('data.split_plan.worthwhile', false);
+        $response->assertJsonCount(0, 'data.split_plan.parts');
+        $response->assertJsonPath('data.split_plan.best_single_card_name', 'Thẻ A');
+    }
+
     #[Test]
     public function it_hides_a_card_without_a_policy(): void
     {

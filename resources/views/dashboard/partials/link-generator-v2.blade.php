@@ -86,10 +86,12 @@
                 <input
                     id="original_url"
                     x-ref="urlInput"
+                    data-stale-ok
                     type="url"
                     required
                     placeholder="Dán link sản phẩm..."
                     x-model="url"
+                    data-track-paste="link_paste"
                     x-bind:disabled="loading"
                     @focus="$nextTick(() => $el.select())"
                     @input="onUrlInput()"
@@ -109,6 +111,7 @@
             <button
                 type="button"
                 @click="submit"
+                data-track="link_create_click"
                 x-bind:disabled="loading"
                 class="w-full h-12 bg-[#079b5b] hover:bg-[#068550] active:bg-[#067047] text-white text-base font-bold rounded-2xl shadow-md shadow-emerald-200 transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
                 style="font-family: 'Inter', sans-serif"
@@ -184,6 +187,7 @@
                         <span x-show="copied" x-cloak>✅ Đã sao chép!</span>
                     </button>
                     <a x-bind:href="result.affiliate_url" target="_blank" rel="noopener noreferrer" @click="onAddToCartClick($event)"
+                       x-bind:data-track="result.platform === 'Shopee' ? 'buy_now_shopee' : 'buy_now_other'"
                        class="flex-1 min-h-[44px] bg-[#079b5b] hover:bg-[#068550] text-white font-semibold text-sm rounded-xl transition-colors flex items-center justify-center gap-1.5">
                         🛒 Mua ngay
                     </a>
@@ -212,7 +216,7 @@
                             <span x-show="reelCopied !== p">📋 Sao chép</span>
                             <span x-show="reelCopied === p" x-cloak>✅ Đã sao chép!</span>
                         </button>
-                        <button type="button" @click="reelQuick(p)" x-bind:disabled="!!reelBusy"
+                        <button type="button" @click="reelQuick(p)" x-bind:disabled="!!reelBusy" x-bind:data-track="'buy_now_' + p"
                                 class="flex-1 min-h-[44px] bg-[#079b5b] hover:bg-[#068550] text-white font-semibold text-sm rounded-xl transition-colors disabled:opacity-60 flex items-center justify-center gap-1.5">
                             <span x-text="reelBusy === p ? 'Đang xử lý…' : '🛒 Mua ngay'"></span>
                         </button>

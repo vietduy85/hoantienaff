@@ -37,6 +37,13 @@ class PolicyTemplate extends CreditCardModel
 
     public const SYSTEM_OWNER_ID = 0;
 
+    /** Chu kỳ tính hoàn tiền (chỉ admin đổi, chỉ áp cho chính sách hệ thống). */
+    public const CYCLE_STATEMENT = 'statement';
+
+    public const CYCLE_CALENDAR_MONTH = 'calendar_month';
+
+    public const CYCLES = [self::CYCLE_STATEMENT, self::CYCLE_CALENDAR_MONTH];
+
     protected $table = 'credit_card_policy_templates';
 
     protected $fillable = [
@@ -45,6 +52,11 @@ class PolicyTemplate extends CreditCardModel
         'name',
         'slug',
         'description',
+        // "Lưu ý" (loại trừ MCC/danh mục…) và "Danh mục tuỳ chọn" — admin sửa,
+        // hiện cho người dùng khi chọn chính sách ở form thẻ.
+        'user_notice',
+        'option_hint',
+        'cashback_cycle',
         'is_builtin',
         'is_active',
         'default_version_id',
@@ -63,6 +75,15 @@ class PolicyTemplate extends CreditCardModel
             'sort_order' => 'integer',
             'applicable_bank_id' => 'integer',
         ];
+    }
+
+    /**
+     * Hoàn tiền tính theo THÁNG DƯƠNG LỊCH thay vì kỳ sao kê. Chính sách tự tạo
+     * (scope user) luôn theo kỳ sao kê — chỉ admin bật được trên chính sách hệ thống.
+     */
+    public function usesCalendarMonth(): bool
+    {
+        return $this->isSystemScope() && $this->cashback_cycle === self::CYCLE_CALENDAR_MONTH;
     }
 
     /**

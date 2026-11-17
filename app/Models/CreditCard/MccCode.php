@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Builder;
  * @property string|null $description_en
  * @property string|null $description_vi
  * @property string|null $keywords
+ * @property int|null $default_category_id
  * @property string|null $source
  * @property string $verification_status
  * @property CarbonImmutable|null $verified_at
@@ -38,6 +39,7 @@ class MccCode extends CreditCardModel
         'description_en',
         'description_vi',
         'keywords',
+        'default_category_id',
         'source',
         'verification_status',
         'verified_at',
@@ -47,8 +49,15 @@ class MccCode extends CreditCardModel
     {
         return [
             'mcc' => 'string',
+            'default_category_id' => 'integer',
             'verified_at' => 'datetime',
         ];
+    }
+
+    /** Danh mục mặc định khi người dùng chọn MCC thay cho danh mục ("Gợi ý thẻ"). */
+    public function defaultCategory(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Category::class, 'default_category_id');
     }
 
     public function isVerified(): bool

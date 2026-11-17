@@ -279,6 +279,64 @@ class SystemPolicySearchTest extends TestCase
     }
 
     // =====================================================================
+    // Thống kê tổng + theo ngân hàng, lọc `?bank=`
+    // =====================================================================
+
+    #[Test]
+    public function stats_count_all_templates_per_bank_regardless_of_search(): void
+    {
+        $this->makeBank('Quốc tế', 'VIB');
+        $vib = Bank::query()->where('short_name', 'VIB')->firstOrFail();
+        $this->makeSystemTemplate(['name' => 'VIB One Card Gold', 'applicable_bank_id' => $vib->id]);
+        $this->makeSystemTemplate(['name' => 'VIB One Card Platinum', 'applicable_bank_id' => $vib->id]);
+        // Template cũ chưa gắn ngân hàng: quy theo tên khi thống kê.
+        $this->makeSystemTemplate(['name' => 'Shinhan Supreme Visa']);
+        $this->makeSystemTemplate(['name' => 'Cashback phổ thông']);
+
+        $response = $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card-policies.index', ['q' => 'Gold']))
+            ->assertOk();
+
+        $html = $response->getContent();
+        $this->assertMatchesRegularExpression('/data-testid="policy-total"[^>]*>4</', $html);
+        // VIB + Shinhan; nhóm "Chung" không tính là ngân hàng.
+        $this->assertMatchesRegularExpression('/data-testid="policy-bank-count"[^>]*>2</', $html);
+        $this->assertMatchesRegularExpression('/data-testid="policy-bank-vib".*?>\s*VIB <span[^>]*>2</s', $html);
+        $this->assertMatchesRegularExpression('/data-testid="policy-bank-shbvn".*?>\s*Shinhan <span[^>]*>1</s', $html);
+        $response->assertSee('Chung (không theo ngân hàng)');
+    }
+
+    #[Test]
+    public function bank_filter_shows_only_that_banks_templates_and_combines_with_search(): void
+    {
+        $this->makeBank('Quốc tế', 'VIB');
+        $vib = Bank::query()->where('short_name', 'VIB')->firstOrFail();
+        $this->makeSystemTemplate(['name' => 'VIB One Card Gold', 'applicable_bank_id' => $vib->id]);
+        $this->makeSystemTemplate(['name' => 'VIB One Card Platinum', 'applicable_bank_id' => $vib->id]);
+        $this->makeSystemTemplate(['name' => 'Shinhan Supreme Visa']);
+
+        $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card-policies.index', ['bank' => 'vib']))
+            ->assertOk()
+            ->assertSee('VIB One Card Gold')
+            ->assertSee('VIB One Card Platinum')
+            ->assertDontSee('Shinhan Supreme Visa');
+
+        $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card-policies.index', ['bank' => 'shbvn']))
+            ->assertOk()
+            ->assertSee('Shinhan Supreme Visa')
+            ->assertDontSee('VIB One Card Gold');
+
+        $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card-policies.index', ['bank' => 'vib', 'q' => 'Platinum']))
+            ->assertOk()
+            ->assertSee('VIB One Card Platinum')
+            ->assertDontSee('VIB One Card Gold')
+            ->assertSee('name="bank" value="vib"', false);
+    }
+
+    // =====================================================================
     // Phân quyền không bị nới lỏng bởi tham số tìm kiếm
     // =====================================================================
 

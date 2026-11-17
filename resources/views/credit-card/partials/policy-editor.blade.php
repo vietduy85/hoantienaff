@@ -364,6 +364,13 @@
                                            class="mt-1 block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-gray-50 disabled:text-gray-500">
                                 </div>
                                 <div class="min-w-0">
+                                    <label class="block text-sm font-medium text-gray-700" :for="`cc-r${ti}-${ri}-min-tx`">Giao dịch tối thiểu</label>
+                                    <x-credit-card.money-input id-expr="`cc-r${ti}-${ri}-min-tx`" expr="rule.min_transaction_amount"
+                                        disabled-expr="{{ $p }}viewMode"
+                                        class="mt-1 block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-gray-50 disabled:text-gray-500" />
+                                    <p class="mt-1 text-xs text-gray-500">Chỉ hoàn cho giao dịch từ số tiền này. Để trống = mọi giao dịch.</p>
+                                </div>
+                                <div class="min-w-0">
                                     <label class="block text-sm font-medium text-gray-700" :for="`cc-r${ti}-${ri}-cap-tx`">Hoàn tối đa / giao dịch</label>
                                     <x-credit-card.money-input id-expr="`cc-r${ti}-${ri}-cap-tx`" expr="rule.max_cashback_per_transaction"
                                         disabled-expr="{{ $p }}viewMode"

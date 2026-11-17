@@ -62,6 +62,7 @@ class UpdateTransactionRequest extends FormRequest
             // Sửa tay cũng là chi tiêu ⇒ số dương, khớp `StoreTransactionRequest`.
             'amount' => ['sometimes', 'required', 'numeric', 'gt:0'],
             'merchant' => ['sometimes', 'nullable', 'string', 'max:191'],
+            'mcc' => ['sometimes', 'nullable', 'regex:/^\d{4}$/'],
             'note' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ];
     }
@@ -74,6 +75,7 @@ class UpdateTransactionRequest extends FormRequest
             'posted_date.date_format' => 'Ngày ghi nhận phải có định dạng Y-m-d.',
             'amount.gt' => 'Số tiền giao dịch phải lớn hơn 0.',
             'amount.numeric' => 'Số tiền không hợp lệ.',
+            'mcc.regex' => 'MCC phải gồm đúng 4 chữ số.',
         ];
     }
 
@@ -84,7 +86,7 @@ class UpdateTransactionRequest extends FormRequest
     {
         $payload = [];
 
-        foreach (['category_id', 'transaction_date', 'posted_date', 'amount', 'merchant', 'note'] as $field) {
+        foreach (['category_id', 'transaction_date', 'posted_date', 'amount', 'merchant', 'mcc', 'note'] as $field) {
             if ($this->has($field)) {
                 $payload[$field] = $this->input($field);
             }

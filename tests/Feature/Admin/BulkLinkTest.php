@@ -110,6 +110,14 @@ class BulkLinkTest extends TestCase
         $this->actingAs($this->admin)->get(route('admin.bulk-links.index'))->assertSee('Tạo link hàng loạt');
     }
 
+    public function test_pasting_converts_and_copies_by_default_with_an_opt_out(): void
+    {
+        $this->actingAs($this->admin)->get(route('admin.bulk-links.index'))
+            ->assertSee('@paste="onPaste()"', false)
+            ->assertSee('data-testid="bulk-auto-paste"', false)
+            ->assertSee('Dán vào là tự chuyển đổi và sao chép');
+    }
+
     // ─── Chuyển đổi Shopee ──────────────────────────────────────
 
     public function test_returns_the_whole_text_with_only_the_product_link_replaced(): void

@@ -191,6 +191,22 @@
                           placeholder="Ví dụ: cà phê, xăng…"
                           class="w-full rounded-xl border-gray-300 text-base px-4 py-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500"></textarea>
             </div>
+
+            {{-- MCC: tuỳ chọn. Có MCC thì cashback đối chiếu hồ sơ MCC của thẻ (mã bị
+                 loại trừ ⇒ không hoàn; ngoài nhóm ưu đãi ⇒ mức cơ bản). Trống ⇒ tính
+                 theo danh mục như cũ. --}}
+            <div class="space-y-1.5">
+                <label for="tx-mcc" class="block text-sm font-semibold text-gray-700">
+                    MCC <span class="font-normal text-gray-400">(không bắt buộc, 4 số trên sao kê/SMS)</span>
+                </label>
+                <input id="tx-mcc" type="text" inputmode="numeric" maxlength="4" pattern="\d{4}"
+                       x-model="form.mcc" data-testid="tx-mcc-input"
+                       placeholder="Ví dụ: 5262"
+                       class="w-full rounded-xl border-gray-300 text-base px-4 py-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                <p class="text-xs text-red-600" x-show="fieldErrors.mcc" x-cloak x-text="fieldErrors.mcc"></p>
+                {{-- Lưu ý chính sách của THẺ ĐANG CHỌN (loại trừ MCC, danh mục…). --}}
+                <x-credit-card.notice-button card="form.user_card_id" />
+            </div>
         </div>{{-- /vùng cuộn --}}
 
         {{-- Thanh hành động dính đáy: nút to, chạm bằng ngón cái, luôn thấy
@@ -307,8 +323,10 @@
                      :class="{ 'border-emerald-300 bg-emerald-50': row.status === 'saved', 'border-amber-300 bg-amber-50': row.status === 'duplicate', 'border-red-300 bg-red-50': row.status === 'error', 'border-gray-200': row.status === 'draft' }"
                      data-testid="ai-row">
                     <div class="flex items-center justify-between">
-                        <span class="text-xs font-semibold text-gray-500" x-text="'Giao dịch ' + (index + 1)"></span>
-                        <span x-show="row.status === 'saved'" class="text-xs font-bold text-emerald-700">✓ Đã lưu</span>
+                        {{-- Giờ phút đọc từ ảnh: khác giờ thì không bị coi là trùng khi lưu. --}}
+                        <span class="text-xs font-semibold text-gray-500" x-text="'Giao dịch ' + (index + 1) + (row.time ? ' · ' + row.time : '')"></span>
+                        <span x-show="row.status === 'saved' && ! row.skipped" class="text-xs font-bold text-emerald-700">✓ Đã lưu</span>
+                        <span x-show="row.status === 'saved' && row.skipped" x-cloak class="text-xs font-bold text-gray-500" data-testid="ai-row-skipped">Đã có · bỏ qua</span>
                         <button type="button" x-show="row.status !== 'saved'" @click="aiRemoveRow(row.key)"
                                 class="text-xs font-semibold text-red-600 px-2 py-1">Bỏ dòng</button>
                     </div>

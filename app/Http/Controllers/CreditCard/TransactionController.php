@@ -71,6 +71,18 @@ class TransactionController extends Controller
         // tính lại tập trùng mỗi lần nên không "tin" cảnh báo cũ.
         $duplicates = $this->transactions->findDuplicates($card, $payload);
 
+        // Nhập bằng ảnh: đã có giao dịch ĐÚNG ngày + giờ phút + số tiền + danh mục ⇒ chính
+        // giao dịch đó (ảnh nhập lại / ảnh chồng lấn) — bỏ qua, không lưu lần hai.
+        $sameMinute = $this->transactions->sameMinuteDuplicate($duplicates, $payload);
+
+        if ($sameMinute !== null) {
+            return response()->json([
+                'data' => $this->present($sameMinute),
+                'save_intent' => $request->saveIntent(),
+                'skipped_duplicate' => true,
+            ]);
+        }
+
         if ($duplicates->isNotEmpty()) {
             $token = $this->transactions->duplicateToken($card, $payload, $duplicates);
             $ack = $request->duplicateAck();
@@ -143,6 +155,7 @@ class TransactionController extends Controller
             'posted_date' => $t->posted_date?->toDateString(),
             'amount' => (float) $t->amount,
             'merchant' => $t->merchant,
+            'mcc' => $t->mcc,
             'note' => $t->note,
             'source' => $t->source,
             'category' => $t->category === null ? null : [
@@ -167,6 +180,8 @@ class TransactionController extends Controller
             'cashback_percent' => $t->cashback_percent_snapshot === null ? null : (float) $t->cashback_percent_snapshot,
             'is_eligible' => $t->is_eligible,
             'ineligible_reason' => $t->ineligible_reason,
+            // ⚠ MCC làm mất/giảm cashback (lịch sử giao dịch hiện kèm lý do).
+            'mcc_warning' => $t->mccWarning(),
         ];
     }
 }

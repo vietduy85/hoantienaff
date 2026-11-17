@@ -53,6 +53,7 @@ class GeminiUsageRecorder
             $log = GeminiUsageLog::create([
                 'user_id' => $userId,
                 'kind' => $kind,
+                'feature' => $feature,
                 'rows_count' => min($rowsCount, 65535),
             ] + $this->pricing->compute($usage, $kind));
         } catch (Throwable $e) {

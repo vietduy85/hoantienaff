@@ -1000,6 +1000,151 @@ return [
     ],
 
     // =====================================================================
+    // HSBC Live+ — "Terms and Conditions of HSBC Live+ Credit Card"
+    // (hiệu lực 06/03/2026), Addendum Table 1 (trang 5/6)
+    // =====================================================================
+    'hsbc-live-plus' => [
+        'source_doc' => 'hsbc-live-plus-terms-en',
+        'source_page' => '5',
+        'rows' => [
+            'Ăn uống (Food & Beverage)' => [
+                [
+                    'pct' => 6,
+                    'cap' => 200000,
+                    'cap_period' => 'tháng',
+                    'cap_unit' => 'VND',
+                    'cond' => '6%; hoàn thêm 2% (tổng 8%) khi Chủ Thẻ có Tài Khoản Nhận Lương và Giao Dịch Lương Chuyển Khoản Hợp Lệ từ 10.000.000đ/tháng. Trần 200.000đ/tháng (theo tháng dương lịch), dùng chung với nhóm Mua sắm.',
+                ],
+            ],
+            'Mua sắm (Shopping)' => [
+                [
+                    'pct' => 6,
+                    'cap' => 200000,
+                    'cap_period' => 'tháng',
+                    'cap_unit' => 'VND',
+                    'cond' => '6%; hoàn thêm 2% (tổng 8%) khi Chủ Thẻ có Tài Khoản Nhận Lương và Giao Dịch Lương Chuyển Khoản Hợp Lệ từ 10.000.000đ/tháng. Trần 200.000đ/tháng (theo tháng dương lịch), dùng chung với nhóm Ăn uống.',
+                ],
+            ],
+            'Giải trí (Entertainment)' => [
+                [
+                    'pct' => 1,
+                    'cond' => 'Hoàn 1% cho giao dịch thuộc danh mục Giải trí; không giới hạn số tiền hoàn.',
+                ],
+            ],
+            'Khác' => [
+                [
+                    'pct' => 0.3,
+                    'cond' => 'Mọi Giao Dịch Hợp Lệ khác không thuộc các danh mục nêu trên: hoàn 0,3%. Tài liệu không liệt kê mã MCC cho nhóm này.',
+                ],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // ACB Visa Signature / Privilege Visa Signature — thể lệ 01/04/2026–31/03/2027
+    // (tích điểm ACB Rewards, 01 điểm = 01 VND)
+    // =====================================================================
+    'acb-visa-signature' => [
+        'source_page' => '1',
+        'rows' => [
+            'Nhà hàng, địa điểm ăn uống' => [
+                ['pct' => 5, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Mỗi 1.000 VND chi tiêu tích lũy 50 điểm ACB Rewards; tối đa 500.000 điểm/tháng (dùng chung với vé máy bay, khách sạn, đại lý du lịch).'],
+            ],
+            'Đại lý du lịch' => [
+                ['pct' => 5, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Mỗi 1.000 VND chi tiêu tích lũy 50 điểm ACB Rewards; tối đa 500.000 điểm/tháng (dùng chung).'],
+            ],
+            'Vé máy bay' => [
+                ['pct' => 5, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Mỗi 1.000 VND chi tiêu tích lũy 50 điểm ACB Rewards; tối đa 500.000 điểm/tháng (dùng chung).'],
+            ],
+            'Phòng khách sạn' => [
+                ['pct' => 5, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Mỗi 1.000 VND chi tiêu tích lũy 50 điểm ACB Rewards; tối đa 500.000 điểm/tháng (dùng chung).'],
+            ],
+            'Chi tiêu khác' => [
+                ['pct' => 1, 'cond' => 'Mỗi 1.000 VND chi tiêu tích lũy 10 điểm ACB Rewards; không giới hạn điểm tích.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // MB JCB Classic / Gold / Modern Youth — thông báo 02/10/2026 (từ 09/10/2026)
+    // =====================================================================
+    'mb-jcb-classic-gold' => [
+        'source_page' => '1',
+        'rows' => [
+            'Dịch vụ trả phí hàng kỳ: Google Store, Apple Billing, công cụ AI' => [
+                ['pct' => 10, 'min' => 500000, 'cap' => 100000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'VND', 'cond' => 'Khi doanh số giao dịch lĩnh vực khác từ 500.000 VNĐ trở lên. Tổng hoàn hai nhóm tối đa 200.000 VNĐ/kỳ sao kê.'],
+            ],
+            'Di chuyển: Grab, Green SM, Be Group' => [
+                ['pct' => 10, 'min' => 500000, 'cap' => 100000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'VND', 'cond' => 'Khi doanh số giao dịch lĩnh vực khác từ 500.000 VNĐ trở lên. Tổng hoàn hai nhóm tối đa 200.000 VNĐ/kỳ sao kê.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // Techcombank Everyday — thể lệ OneU (PDF 12/09/2026), 01/05/2026–31/12/2026
+    // =====================================================================
+    'techcombank-everyday' => [
+        'source_page' => '5',
+        'rows' => [
+            'Tiêu dùng online quốc tế' => [
+                ['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Giao dịch từ 200.000 VNĐ. Trần 500.000 điểm/tháng. Tổng chi tiêu hợp lệ từ 15 triệu/tháng: thưởng thêm đúng số điểm đã tích (trần 500.000 điểm; từ 30 triệu: 700.000 điểm).'],
+            ],
+            'Tiêu dùng online nội địa' => [
+                ['pct' => 5, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Giao dịch từ 200.000 VNĐ. Trần 500.000 điểm/tháng. Tổng chi tiêu hợp lệ từ 15 triệu/tháng: thưởng thêm đúng số điểm đã tích (trần 500.000 điểm; từ 30 triệu: 700.000 điểm).'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // Techcombank Visa Signature — thể lệ OneU (PDF 12/09/2026), 01/07/2026–31/12/2026
+    // =====================================================================
+    'techcombank-visa-signature' => [
+        'source_page' => '8',
+        'rows' => [
+            'Nhà hàng, địa điểm ăn uống' => [
+                ['pct' => 5, 'cap' => 2000000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Điểm hoàn tiền 5% (10% với nhà hàng thuộc danh sách chọn). Trần điểm hoàn tiền 2.000.000/tháng (Priority/Private 3.000.000).'],
+                ['pct' => 10, 'cap' => 2000000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Chỉ áp dụng cho nhà hàng thuộc danh sách chọn của Techcombank. Trần điểm hoàn tiền 2.000.000/tháng (Priority/Private 3.000.000).'],
+            ],
+            'Du lịch' => [
+                ['pct' => 3, 'cap' => 2000000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Điểm hoàn tiền 3%; dùng chung trần điểm hoàn tiền hàng tháng.'],
+            ],
+            'Khách sạn' => [
+                ['pct' => 3, 'cap' => 2000000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Điểm hoàn tiền 3%; dùng chung trần điểm hoàn tiền hàng tháng.'],
+            ],
+            'Giáo dục (thưởng thêm 2%)' => [
+                ['pct' => 2, 'min' => 100000000, 'cap' => 2000000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'type' => 'bonus', 'cond' => 'Thưởng thêm (U-Point) khi chi tiêu từ 100 triệu/tháng, giao dịch từ 30 triệu.'],
+            ],
+            'Bảo hiểm (thưởng thêm 2%)' => [
+                ['pct' => 2, 'min' => 100000000, 'cap' => 2000000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'type' => 'bonus', 'cond' => 'Thưởng thêm (U-Point) khi chi tiêu từ 100 triệu/tháng, giao dịch từ 30 triệu.'],
+            ],
+            'Mua sắm (thưởng thêm 2%)' => [
+                ['pct' => 2, 'min' => 50000000, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'type' => 'bonus', 'cond' => 'Thưởng thêm (U-Point) cho mua sắm trực tiếp ở nước ngoài khi chi tiêu từ 50 triệu/tháng (từ 100 triệu: trần 2 triệu điểm).'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // VietinBank Visa Platinum Cashback — CTKM 01/09/2026–31/12/2026
+    // =====================================================================
+    'vietinbank-visa-platinum-cashback' => [
+        'source_page' => '1',
+        'rows' => [
+            'Siêu thị' => [
+                ['pct' => 6, 'min' => 5000000, 'cap' => 300000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Khi tổng doanh số chi tiêu tích lũy trong tháng từ 5.000.000 VNĐ. Tối đa mức hoàn 1 tháng: 350.000 VNĐ/khách hàng.'],
+            ],
+            'Thanh toán trực tuyến (online)' => [
+                ['pct' => 3, 'min' => 5000000, 'cap' => 300000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Hình thức giao dịch thanh toán trực tuyến. Tổng doanh số tháng từ 5.000.000 VNĐ. Tối đa mức hoàn 1 tháng: 350.000 VNĐ/khách hàng.'],
+            ],
+            'Bảo hiểm (combo An tâm tài chính)' => [
+                ['pct' => 5, 'min' => 5000000, 'cap' => 350000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Combo "An tâm tài chính"; chi thưởng theo combo có giá trị hoàn cao nhất trong tháng. Tổng doanh số tháng từ 5.000.000 VNĐ.'],
+            ],
+            'Chi tiêu khác' => [
+                ['pct' => 0.1, 'min' => 5000000, 'cond' => 'Hoàn 0,1% cho các giao dịch chi tiêu khác; tổng doanh số tháng từ 5.000.000 VNĐ.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
     // #15 — MB JCB Platinum
     // =====================================================================
     'mb-jcb-platinum' => [
@@ -1477,6 +1622,206 @@ return [
                     'exc' => 'Số tiền hoàn tối đa 100.000đ/kỳ sao kê và tối đa 300.000đ/Khách hàng. Đây là hoàn tiền, không phải điểm thưởng.',
                 ],
             ],
+        ],
+    ],
+
+    // =====================================================================
+    // Sacombank Tiki Platinum — "Điều kiện và điều khoản hoàn tiền thẻ tín dụng
+    // Sacombank Tiki Platinum"
+    // =====================================================================
+    'sacombank-tiki-platinum' => [
+        'source_page' => 'Mục 1',
+        'rows' => [
+            'Tiki, Ticketbox (thanh toán online)' => [
+                ['pct' => 15, 'cap' => 600000, 'cap_period' => 'kỳ TBGD', 'cap_unit' => 'VND', 'cond' => 'Trong 180 ngày kể từ ngày kích hoạt thẻ. Thanh toán online trên website/ứng dụng Tiki, Ticketbox (không gồm thanh toán hóa đơn tại Tiki). Trần chung 600.000đ/kỳ.'],
+                ['pct' => 10, 'cap' => 600000, 'cap_period' => 'kỳ TBGD', 'cap_unit' => 'VND', 'cond' => 'Từ ngày thứ 181 đến khi thẻ được thanh lý. Trần chung 600.000đ/kỳ.'],
+            ],
+            'Thanh toán online tại đơn vị khác' => [
+                ['pct' => 3, 'cap' => 600000, 'cap_period' => 'kỳ TBGD', 'cap_unit' => 'VND', 'cond' => 'Thanh toán online tại ĐVCNT khác (không phải Tiki và MCC đặc biệt). Trần chung 600.000đ/kỳ.'],
+            ],
+            'Giao dịch khác' => [
+                ['pct' => 0.5, 'cap' => 600000, 'cap_period' => 'kỳ TBGD', 'cap_unit' => 'VND', 'cond' => 'Các giao dịch còn lại (gồm MCC đặc biệt). Trần chung 600.000đ/kỳ; tối thiểu 10.000đ/kỳ.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // OCB iGen Mastercard Platinum — Thể lệ bản 1.9 (01/06/2026–31/05/2027)
+    // =====================================================================
+    'ocb-igen-mastercard-platinum' => [
+        'source_page' => 'Mục 8',
+        'rows' => [
+            'Thương mại điện tử: Shopee, TikTok Shop' => [
+                ['pct' => 7, 'min' => 5000000, 'max' => 30000000, 'cap' => 350000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu từ 5 đến dưới 30 triệu/tháng; tổng hoàn tối đa 500.000đ/tháng.'],
+                ['pct' => 12, 'min' => 30000000, 'cap' => 700000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu từ 30 triệu/tháng; tổng hoàn tối đa 1.000.000đ/tháng.'],
+            ],
+            'Giao dịch qua Apple Pay, Google Pay' => [
+                ['pct' => 3, 'min' => 5000000, 'max' => 30000000, 'cap' => 150000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu từ 5 đến dưới 30 triệu/tháng; tổng hoàn tối đa 500.000đ/tháng.'],
+                ['pct' => 3, 'min' => 30000000, 'cap' => 300000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu từ 30 triệu/tháng; tổng hoàn tối đa 1.000.000đ/tháng.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // OCB Mastercard Lifestyle — Thể lệ cập nhật 11/11/2026 (01/06/2026–31/05/2027)
+    // =====================================================================
+    'ocb-mastercard-lifestyle' => [
+        'source_page' => 'Mục 8, Phụ lục MCC',
+        'rows' => [
+            'Giải trí' => [
+                ['pct' => 7, 'max' => 30000000, 'cap' => 600000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu dưới 30 triệu/tháng; cần ≥7 giao dịch hợp lệ/tháng; tổng hoàn tối đa 700.000đ/tháng.'],
+                ['pct' => 15, 'min' => 30000000, 'cap' => 1200000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu từ 30 triệu/tháng; cần ≥7 giao dịch hợp lệ/tháng; tổng hoàn tối đa 1.500.000đ/tháng.'],
+            ],
+            'Làm đẹp & Chăm sóc cá nhân — Spa, Gym, Pilates' => [
+                ['pct' => 3, 'max' => 30000000, 'cap' => 150000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu dưới 30 triệu/tháng; trần dùng chung nhóm Làm đẹp & Chăm sóc cá nhân; cần ≥7 giao dịch hợp lệ/tháng.'],
+                ['pct' => 7, 'min' => 30000000, 'cap' => 300000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu từ 30 triệu/tháng; trần dùng chung nhóm Làm đẹp & Chăm sóc cá nhân; cần ≥7 giao dịch hợp lệ/tháng.'],
+            ],
+            'Làm đẹp & Chăm sóc cá nhân — Mua sắm thời trang, mỹ phẩm' => [
+                ['pct' => 3, 'max' => 30000000, 'cap' => 150000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu dưới 30 triệu/tháng; trần dùng chung nhóm Làm đẹp & Chăm sóc cá nhân; cần ≥7 giao dịch hợp lệ/tháng.'],
+                ['pct' => 7, 'min' => 30000000, 'cap' => 300000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng chi tiêu từ 30 triệu/tháng; trần dùng chung nhóm Làm đẹp & Chăm sóc cá nhân; cần ≥7 giao dịch hợp lệ/tháng.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // BVBank Visa Ms. / JCB Ms. — Thể lệ "Tích điểm ngay – Nhận quà mê say"
+    // (22/09/2026–31/12/2026), mục 6.2.2.5–6.2.2.6
+    // =====================================================================
+    'bvbank-visa-ms' => [
+        'source_page' => 'Mục 6.2.2.5',
+        'rows' => [
+            'Shopee, TikTok Shop, Lazada' => [
+                ['pct' => 2, 'min' => 3000000, 'max' => 15000000, 'cap' => 100000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Tổng doanh số từ 3 đến dưới 15 triệu/tháng.'],
+                ['pct' => 5, 'min' => 15000000, 'cap' => 200000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Tổng doanh số từ 15 triệu/tháng.'],
+            ],
+            'Giao dịch trực tuyến khác' => [
+                ['pct' => 0.5, 'min' => 3000000, 'max' => 15000000, 'cap' => 100000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Tổng doanh số từ 3 đến dưới 15 triệu/tháng.'],
+                ['pct' => 0.5, 'min' => 15000000, 'cap' => 200000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Tổng doanh số từ 15 triệu/tháng.'],
+            ],
+            'Metro Hồ Chí Minh' => [
+                ['pct' => 100, 'min' => 3000000, 'max' => 15000000, 'cap' => 50000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Tổng doanh số từ 3 đến dưới 15 triệu/tháng.'],
+                ['pct' => 100, 'min' => 15000000, 'cap' => 100000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Tổng doanh số từ 15 triệu/tháng.'],
+            ],
+        ],
+    ],
+    'bvbank-jcb-ms' => [
+        'source_page' => 'Mục 6.2.2.6',
+        'rows' => [
+            'Lazada, Shopee, Tiki' => [
+                ['pct' => 1, 'min' => 3000000, 'cap' => 100000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Chỉ tích điểm khi tổng doanh số từ 3 triệu/tháng.'],
+            ],
+            'Cửa hàng mỹ phẩm' => [
+                ['pct' => 2, 'min' => 3000000, 'cap' => 200000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Chỉ tích điểm khi tổng doanh số từ 3 triệu/tháng.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // Shinhan Visa Hi-Point — T&C chương trình tích điểm (PDF 07/01/2026), mục 2
+    // =====================================================================
+    'shinhan-visa-hi-point-chuan' => [
+        'source_page' => 'Mục 2',
+        'rows' => [
+            'Đối tác Shinhan (Điểm Đặc Biệt I)' => [
+                ['pct' => 5, 'min' => 3000000, 'cap' => 400000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Tổng chi tiêu kỳ sao kê từ 3.000.000đ.'],
+            ],
+            'Siêu thị, cửa hàng tiện lợi (Điểm Đặc Biệt II)' => [
+                ['pct' => 1, 'min' => 3000000, 'cap' => 200000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Tổng chi tiêu kỳ sao kê từ 3.000.000đ.'],
+            ],
+            'Mọi chi tiêu khác (Điểm Cố Định)' => [
+                ['pct' => 0.3, 'cond' => 'Không giới hạn điểm, không yêu cầu chi tiêu tối thiểu.'],
+            ],
+        ],
+    ],
+    'shinhan-visa-hi-point-vang' => [
+        'source_page' => 'Mục 2',
+        'rows' => [
+            'Đối tác Shinhan (Điểm Đặc Biệt I)' => [
+                ['pct' => 5, 'min' => 3000000, 'cap' => 400000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Tổng chi tiêu kỳ sao kê từ 3.000.000đ.'],
+            ],
+            'Siêu thị, cửa hàng tiện lợi (Điểm Đặc Biệt II)' => [
+                ['pct' => 1, 'min' => 3000000, 'cap' => 200000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Tổng chi tiêu kỳ sao kê từ 3.000.000đ; trần dùng chung với ẩm thực.'],
+            ],
+            'Nhà hàng ăn uống (Điểm Đặc Biệt II)' => [
+                ['pct' => 1, 'min' => 3000000, 'cap' => 200000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Tổng chi tiêu kỳ sao kê từ 3.000.000đ; trần dùng chung với siêu thị.'],
+            ],
+            'Mọi chi tiêu khác (Điểm Cố Định)' => [
+                ['pct' => 0.3, 'cond' => 'Không giới hạn điểm, không yêu cầu chi tiêu tối thiểu.'],
+            ],
+        ],
+    ],
+    'shinhan-visa-hi-point-bach-kim' => [
+        'source_page' => 'Mục 2',
+        'rows' => [
+            'Đối tác Shinhan (Điểm Đặc Biệt I)' => [
+                ['pct' => 5, 'min' => 3000000, 'cap' => 400000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Tổng chi tiêu kỳ sao kê từ 3.000.000đ.'],
+            ],
+            'Siêu thị, cửa hàng tiện lợi (Điểm Đặc Biệt II)' => [
+                ['pct' => 2, 'min' => 3000000, 'cap' => 200000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Tổng chi tiêu kỳ sao kê từ 3.000.000đ; trần dùng chung với ẩm thực, quốc tế.'],
+            ],
+            'Nhà hàng ăn uống (Điểm Đặc Biệt II)' => [
+                ['pct' => 2, 'min' => 3000000, 'cap' => 200000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Tổng chi tiêu kỳ sao kê từ 3.000.000đ; trần dùng chung.'],
+            ],
+            'Chi tiêu quốc tế (Điểm Đặc Biệt II)' => [
+                ['pct' => 2, 'min' => 3000000, 'cap' => 200000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Thanh toán bằng ngoại tệ; tổng chi tiêu kỳ sao kê từ 3.000.000đ; trần dùng chung.'],
+            ],
+            'Mọi chi tiêu khác (Điểm Cố Định)' => [
+                ['pct' => 0.4, 'cond' => 'Không giới hạn điểm, không yêu cầu chi tiêu tối thiểu.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // Techcombank Spark — thể lệ OneU (PDF 12/09/2026), 01/05/2026–31/12/2026;
+    // DS MCC Spark (15/10/2026). Bốn template (mỗi lựa chọn lĩnh vực) dùng chung
+    // dữ liệu; `product_name` gộp kết quả "Tra cứu MCC" về một sản phẩm.
+    // =====================================================================
+    'techcombank-spark-du-lich' => [
+        'source_page' => '8',
+        'product_name' => 'Techcombank Spark',
+        'rows' => [
+            'Du lịch' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Du lịch (đổi tối đa 1 lần/ngày). Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Thời trang' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Thời trang. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Giải trí' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Giải trí. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Nhà hàng (Ẩm thực)' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Ẩm thực. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Tiêu dùng Online' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Tiêu dùng Online. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Giao dịch khác' => [['pct' => 0.1, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Lĩnh vực không được chọn và giao dịch khác. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+        ],
+    ],
+    'techcombank-spark-thoi-trang' => [
+        'source_page' => '8',
+        'product_name' => 'Techcombank Spark',
+        'rows' => [
+            'Du lịch' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Du lịch (đổi tối đa 1 lần/ngày). Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Thời trang' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Thời trang. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Giải trí' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Giải trí. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Nhà hàng (Ẩm thực)' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Ẩm thực. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Tiêu dùng Online' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Tiêu dùng Online. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Giao dịch khác' => [['pct' => 0.1, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Lĩnh vực không được chọn và giao dịch khác. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+        ],
+    ],
+    'techcombank-spark-am-thuc' => [
+        'source_page' => '8',
+        'product_name' => 'Techcombank Spark',
+        'rows' => [
+            'Du lịch' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Du lịch (đổi tối đa 1 lần/ngày). Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Thời trang' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Thời trang. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Giải trí' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Giải trí. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Nhà hàng (Ẩm thực)' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Ẩm thực. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Tiêu dùng Online' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Tiêu dùng Online. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Giao dịch khác' => [['pct' => 0.1, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Lĩnh vực không được chọn và giao dịch khác. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+        ],
+    ],
+    'techcombank-spark-online' => [
+        'source_page' => '8',
+        'product_name' => 'Techcombank Spark',
+        'rows' => [
+            'Du lịch' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Du lịch (đổi tối đa 1 lần/ngày). Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Thời trang' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Thời trang. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Giải trí' => [['pct' => 8, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Giải trí. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Nhà hàng (Ẩm thực)' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Ẩm thực. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Tiêu dùng Online' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Khi khách hàng chọn lĩnh vực Tiêu dùng Online. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
+            'Giao dịch khác' => [['pct' => 0.1, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Lĩnh vực không được chọn và giao dịch khác. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
         ],
     ],
 ];

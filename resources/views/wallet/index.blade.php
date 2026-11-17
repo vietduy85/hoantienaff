@@ -92,7 +92,7 @@
                         </div>
 
                         @if ($hasBankInfo)
-                            <button type="button" @click="showWithdraw = true"
+                            <button type="button" @click="showWithdraw = true" data-track="wallet_withdraw_click"
                                     class="relative w-full h-12 inline-flex items-center justify-center gap-2 rounded-xl bg-white text-emerald-700 font-bold text-sm shadow-sm hover:bg-emerald-50 active:bg-emerald-100 transition-colors">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg>
                                 Rút tiền

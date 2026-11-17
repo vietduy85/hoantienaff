@@ -21,15 +21,13 @@ class AffiliateJobController extends Controller
 
     public function jobs(Request $request): JsonResponse
     {
-        if (app()->isLocal()) {
-            Log::debug('[ENTER jobs] token='.$request->query('token', '(none)').' ip='.$request->ip().' ua='.substr($request->userAgent() ?? 'unknown', 0, 80));
-        }
-
+        // KHÔNG log token (bí mật) và KHÔNG log mỗi lượt gọi: extension hỏi ~1 lần/giây
+        // nên dòng log "[ENTER jobs]" cũ ghi ~83.000 dòng/ngày kèm token nguyên văn.
         $token = $request->query('token');
         $expected = config('services.affiliate_extension.token');
         if ($token !== $expected) {
             if (app()->isLocal()) {
-                Log::debug('[ENTER jobs] UNAUTHORIZED: token provided='.substr($token ?? 'null', 0, 20).' expected='.substr($expected ?? 'null', 0, 20));
+                Log::debug('[ENTER jobs] UNAUTHORIZED ip='.$request->ip().' ua='.substr($request->userAgent() ?? 'unknown', 0, 80));
             }
 
             return response()->json(['error' => 'Unauthorized'], 401);
@@ -51,7 +49,8 @@ class AffiliateJobController extends Controller
                 ->update(['status' => 'processing']);
         }
 
-        if (app()->isLocal()) {
+        // Chỉ log khi THỰC SỰ giao việc (tránh một dòng log mỗi giây khi không có job).
+        if (app()->isLocal() && $jobs->isNotEmpty()) {
             Log::debug('[RETURN jobs] count='.$jobs->count().' ids='.$jobs->pluck('id')->implode(','));
         }
 

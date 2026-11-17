@@ -247,7 +247,9 @@ class GeminiTransactionExtractor
             ." (không chắc thì '".self::UNKNOWN."'). "
             .'Số tiền là số nguyên VNĐ dương (không dấu chấm, không đơn vị). '
             .($image
-                ? 'Mỗi giao dịch một dòng, đúng dạng: ngày|số tiền|thẻ|danh mục|cửa hàng '
+                ? 'Nếu ảnh có GIỜ PHÚT của giao dịch thì ghi ngày dạng YYYY-MM-DD HH:MM (24 giờ, đúng giờ phút trên ảnh), '
+                    .'không thấy giờ thì chỉ YYYY-MM-DD. '
+                    .'Mỗi giao dịch một dòng, đúng dạng: ngày|số tiền|thẻ|danh mục|cửa hàng '
                     .'(cửa hàng = tên nơi chi tiêu/nội dung giao dịch ghi trên ảnh, ngắn gọn, để rỗng nếu không thấy; '
                     .'không giải thích, không tiêu đề).'
                 : 'Mỗi giao dịch một dòng, đúng dạng: ngày|số tiền|thẻ|danh mục (không giải thích, không tiêu đề).');
@@ -262,7 +264,7 @@ class GeminiTransactionExtractor
      * @param  array<int, string>  $cards
      * @param  array<int, string>  $categories
      * @param  list<array{key: string, category_id: int}>  $keywordRules
-     * @return array{rows: list<array{date: string, amount: int, card_id: ?int, category_id: ?int}>, warnings: list<string>}
+     * @return array{rows: list<array{date: string, time: ?string, amount: int, card_id: ?int, category_id: ?int}>, warnings: list<string>}
      */
     public function parse(string $text, CarbonImmutable $today, array $cards, array $categories, array $keywordRules = []): array
     {
@@ -301,17 +303,26 @@ class GeminiTransactionExtractor
                 continue;
             }
 
+            // Ảnh có thể kèm giờ phút: "YYYY-MM-DD HH:MM". Giờ sai ⇒ bỏ giờ, giữ ngày.
+            $time = null;
+            if (preg_match('/^(\d{4}-\d{2}-\d{2})[ T]+(\d{1,2})[:hH](\d{2})(?::\d{2})?$/', $rawDate, $m)) {
+                $rawDate = $m[1];
+                $time = ((int) $m[2] < 24 && (int) $m[3] < 60) ? sprintf('%02d:%02d', (int) $m[2], (int) $m[3]) : null;
+            }
+
             $date = $today->toDateString();
             if ($rawDate !== '') {
                 if ($this->validDate($rawDate)) {
                     $date = $rawDate;
                 } else {
                     $warnings[] = "Dòng {$n}: ngày không hợp lệ, dùng hôm nay.";
+                    $time = null;
                 }
             }
 
             $rows[] = [
                 'date' => $date,
+                'time' => $time,
                 'amount' => $amount,
                 'card_id' => $cardIds[$this->key($rawCard)] ?? $this->looseCardMatch($rawCard, $cards),
                 'category_id' => $this->applyKeywordRules($merchant, $keywordRules)
@@ -319,7 +330,45 @@ class GeminiTransactionExtractor
             ];
         }
 
-        return ['rows' => $rows, 'warnings' => $warnings];
+        return $this->dropSameMinuteRepeats($rows, $warnings);
+    }
+
+    /**
+     * Nhiều ảnh chụp chồng lên nhau hay lặp lại cùng một giao dịch. Dòng có GIỜ PHÚT trùng hệt
+     * (cùng ngày + giờ phút + số tiền + thẻ) với dòng trước là MỘT giao dịch ⇒ bỏ, kèm cảnh
+     * báo. Dòng không có giờ không bị bỏ ở đây (để bước cảnh báo trùng khi lưu xử lý).
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @param  list<string>  $warnings
+     * @return array{rows: list<array<string, mixed>>, warnings: list<string>}
+     */
+    private function dropSameMinuteRepeats(array $rows, array $warnings): array
+    {
+        $seen = [];
+        $kept = [];
+        $dropped = 0;
+
+        foreach ($rows as $row) {
+            if ($row['time'] !== null) {
+                $key = implode('|', [$row['date'], $row['time'], $row['amount'], $row['card_id'] ?? '']);
+
+                if (isset($seen[$key])) {
+                    $dropped++;
+
+                    continue;
+                }
+
+                $seen[$key] = true;
+            }
+
+            $kept[] = $row;
+        }
+
+        if ($dropped > 0) {
+            $warnings[] = "Đã bỏ {$dropped} giao dịch lặp lại ở nhiều ảnh (cùng ngày giờ, số tiền, thẻ).";
+        }
+
+        return ['rows' => $kept, 'warnings' => $warnings];
     }
 
     /**

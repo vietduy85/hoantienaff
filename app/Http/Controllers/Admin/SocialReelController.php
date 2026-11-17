@@ -10,6 +10,7 @@ use App\Rules\HttpUrl;
 use App\Services\Social\MetaConfig;
 use App\Services\Social\MetaGraphClient;
 use App\Services\Social\MetaTokenExchanger;
+use App\Services\Social\ReelAccounts;
 use App\Services\Social\ReelBotService;
 use App\Services\Social\ReelCommentService;
 use App\Services\UiVersionService;
@@ -30,22 +31,23 @@ class SocialReelController extends Controller
 
     private const SCAN_SESSION_KEY = 'reel_scan';
 
-    public function index(MetaGraphClient $meta, MetaConfig $config): View
+    public function index(MetaGraphClient $meta, MetaConfig $config, ReelAccounts $accounts): View
     {
         $comments = SocialReelComment::query()->with(['reel', 'user', 'linkRequest'])->latest('id')->limit(100)->get();
 
         return view('admin.social-reels.index', [
-            'reels' => SocialReel::query()->orderByDesc('id')->get(),
+            // Kho Reels của Affiliate ID đang chạy.
+            'reels' => $accounts->reels()->orderByDesc('id')->get(),
             'comments' => $comments,
             'waitStats' => $this->waitStats($comments),
             'botPage' => app(ReelBotService::class)->pageName(),
             'pickMode' => app(ReelCommentService::class)->pickMode(),
             'pickMax' => app(ReelCommentService::class)->pickMax(),
-            'pickCounts' => app(ReelCommentService::class)->pickCounts(),
+            'quotaUsed' => app(ReelCommentService::class)->quotaUsed(),
             'enabled' => $config->enabled(),
             'multipliers' => [
-                SocialReel::FACEBOOK => (string) Setting::get(Setting::REEL_MULTIPLIER_FACEBOOK, ''),
-                SocialReel::INSTAGRAM => (string) Setting::get(Setting::REEL_MULTIPLIER_INSTAGRAM, ''),
+                SocialReel::FACEBOOK => (string) $accounts->get(Setting::REEL_MULTIPLIER_FACEBOOK),
+                SocialReel::INSTAGRAM => (string) $accounts->get(Setting::REEL_MULTIPLIER_INSTAGRAM),
             ],
             'config' => $config,
             'canEditApi' => (bool) auth()->user()?->hasRole('Admin'),
@@ -97,7 +99,7 @@ class SocialReelController extends Controller
             'botState' => $bot->state(),
             'botLog' => $bot->todayLog(),
             'apiPage' => app(MetaConfig::class)->tokenInfo()['page_name'] ?? null,
-            'testReels' => SocialReel::query()->usable()->where('platform', SocialReel::FACEBOOK)->orderByDesc('id')->get(['id', 'title', 'permalink']),
+            'testReels' => app(ReelAccounts::class)->reels()->usable()->where('platform', SocialReel::FACEBOOK)->orderByDesc('id')->get(['id', 'title', 'permalink']),
             'canEditBot' => (bool) auth()->user()?->hasRole('Admin'),
             'template' => $service->template(),
             'templatePreview' => $service->renderBatch([
@@ -227,8 +229,8 @@ class SocialReelController extends Controller
                 'text' => ['required', 'string', 'max:200', 'regex:/^[^\r\n]+$/u'],
             ], ['text.regex' => 'Nội dung comment thử chỉ một dòng.']);
 
-            // Chỉ Reels đang dùng được trong Kho (không nhận link tuỳ ý).
-            $reel = SocialReel::query()->usable()->where('platform', SocialReel::FACEBOOK)->find($data['reel_id']);
+            // Chỉ Reels đang dùng được trong Kho của ID đang chạy (không nhận link tuỳ ý).
+            $reel = app(ReelAccounts::class)->reels()->usable()->where('platform', SocialReel::FACEBOOK)->find($data['reel_id']);
             if ($reel === null) {
                 return back()->with('error', 'Reels không có trong Kho hoặc đang tạm dừng.');
             }
@@ -284,7 +286,7 @@ class SocialReelController extends Controller
     }
 
     /** Lưu hệ số khuyến mãi (gấp X lần tỉ lệ Shopee) để giao diện 2 tính số tiền hoàn ước tính. Để trống = chưa có khuyến mãi. */
-    public function updatePromo(Request $request): RedirectResponse
+    public function updatePromo(Request $request, ReelAccounts $accounts): RedirectResponse
     {
         $rules = ['nullable', 'string', 'regex:/^\d{1,2}([.,]\d{1,2})?$/'];
         $validated = $request->validate([
@@ -300,10 +302,28 @@ class SocialReelController extends Controller
             Setting::REEL_MULTIPLIER_INSTAGRAM => 'multiplier_instagram',
         ] as $key => $field) {
             $value = str_replace(',', '.', trim((string) ($validated[$field] ?? '')));
-            Setting::set($key, (float) $value > 0 ? $value : '');
+            $accounts->set($key, (float) $value > 0 ? $value : '');
         }
 
-        return redirect()->route('admin.social-reels.index')->with('success', 'Đã lưu khuyến mãi Facebook/Instagram.');
+        return redirect()->route('admin.social-reels.index')->with('success', 'Đã lưu khuyến mãi Facebook/Instagram cho Affiliate ID đang chạy.');
+    }
+
+    /**
+     * Chuyển Affiliate ID chạy Reels: link Facebook/Instagram tạo từ giờ mang ID này; Kho Reels, Page + hồ sơ bot,
+     * hệ số khuyến mãi và token API chuyển sang bộ của ID này. Comment đang chờ vẫn đăng lên Reels đã chọn. Chỉ Admin.
+     */
+    public function switchAccount(Request $request, ReelAccounts $accounts): RedirectResponse
+    {
+        $validated = $request->validate(['account_id' => ['required', 'integer']]);
+        $account = $accounts->choices()->firstWhere('id', (int) $validated['account_id']);
+
+        if ($account === null) {
+            return back()->with('error', 'Affiliate ID không hợp lệ hoặc đang tắt.');
+        }
+
+        $accounts->switchTo($account);
+
+        return back()->with('success', 'Đã chuyển Reels sang Affiliate ID "'.$account->name.'". Link Facebook/Instagram tạo từ giờ dùng ID này; bot tự đổi Page/hồ sơ trong vài giây.');
     }
 
     /** Lưu API Facebook / Instagram (chỉ Admin; token mã hoá, để trống = giữ nguyên). */
@@ -444,7 +464,7 @@ class SocialReelController extends Controller
             }
 
             // Reels lấy từ chính Page/IG đã kết nối nên đánh dấu đã xác minh.
-            SocialReel::create([
+            SocialReel::create(app(ReelAccounts::class)->newReelAttributes() + [
                 'platform' => $item['platform'],
                 'media_id' => $item['media_id'],
                 'permalink' => mb_substr($item['permalink'], 0, 500),
@@ -539,7 +559,7 @@ class SocialReelController extends Controller
             'keywords' => 'từ khoá',
         ]);
 
-        $reel = SocialReel::create($validated + [
+        $reel = SocialReel::create($validated + app(ReelAccounts::class)->newReelAttributes() + [
             'is_active' => true,
             'created_by' => $request->user()->id,
         ]);
@@ -590,7 +610,7 @@ class SocialReelController extends Controller
                 continue;
             }
 
-            $reel = SocialReel::create([
+            $reel = SocialReel::create(app(ReelAccounts::class)->newReelAttributes() + [
                 'platform' => $platform,
                 'permalink' => $url,
                 'keywords' => $keywords !== '' ? $keywords : null,

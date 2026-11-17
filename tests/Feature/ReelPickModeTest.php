@@ -8,6 +8,7 @@ use App\Models\SocialReelComment;
 use App\Models\User;
 use App\Services\Social\ReelCommentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -85,37 +86,95 @@ class ReelPickModeTest extends TestCase
         $this->assertSame([$b->id, $b->id], $this->enqueue(2), 'cân bằng dựa vào số lần đã đăng, không dùng hạn mức');
     }
 
-    public function test_sequential_fills_each_reel_up_to_limit_then_moves_on_and_wraps(): void
+    public function test_sequential_fills_each_reel_up_to_quota_then_stops(): void
     {
         [$a, $b, $c] = [$this->reel(), $this->reel(), $this->reel()];
         $this->pick('sequential', 2);
 
-        $this->assertSame([$a->id, $a->id, $b->id, $b->id, $c->id, $c->id, $a->id], $this->enqueue(7));
-        $this->assertSame([$a->id => 1], app(ReelCommentService::class)->pickCounts(), 'Reels đầu nhận link đầu của vòng mới');
+        $this->assertSame([$a->id, $a->id, $b->id, $b->id, $c->id, $c->id, null], $this->enqueue(7), 'hết quota thì không quay vòng');
+        $this->assertSame([$a->id => 2, $b->id => 2, $c->id => 2], app(ReelCommentService::class)->quotaUsed());
     }
 
-    public function test_random_never_exceeds_limit_within_a_round(): void
+    public function test_random_never_exceeds_quota(): void
     {
         [$a, $b, $c] = [$this->reel(), $this->reel(), $this->reel()];
         $this->pick('random', 3);
 
-        $picked = $this->enqueue(9);
+        $picked = $this->enqueue(10);
 
         $this->assertSame(
             [$a->id => 3, $b->id => 3, $c->id => 3],
-            collect($picked)->countBy()->sortKeys()->all(),
-            'mỗi Reels đúng hạn mức trong 1 vòng, dù thứ tự ngẫu nhiên',
+            collect($picked)->filter()->countBy()->sortKeys()->all(),
+            'mỗi Reels đúng quota, dù thứ tự ngẫu nhiên',
         );
+        $this->assertNull($picked[9], 'link thứ 10: mọi Reels đã hết quota');
+    }
+
+    public function test_balanced_mode_also_respects_quota(): void
+    {
+        [$a, $b] = [$this->reel(), $this->reel()];
+        $this->pick('balanced', 1);
+
+        $this->assertEqualsCanonicalizing([$a->id, $b->id], array_slice($this->enqueue(2), 0, 2));
+        $this->assertSame([null], $this->enqueue(1));
     }
 
     public function test_keyword_reel_wins_and_general_reels_are_used_otherwise(): void
     {
         $general = $this->reel();
         $special = $this->reel('nồi chiên');
-        $this->pick('sequential', 1);
+        $this->pick('sequential', 2);
 
         $this->assertSame([$special->id, $special->id], $this->enqueue(2, 'Nồi chiên không dầu'), 'khớp từ khoá thì dùng Reels từ khoá');
+        $this->assertSame([$general->id], $this->enqueue(1, 'Nồi chiên 5L'), 'Reels từ khoá hết quota thì dùng Reels chung');
         $this->assertSame([$general->id], $this->enqueue(1, 'Áo thun'), 'không khớp thì dùng Reels chung');
+    }
+
+    public function test_test_and_failed_comments_do_not_count_and_changing_quota_reclassifies(): void
+    {
+        [$a, $b] = [$this->reel(), $this->reel()];
+        $this->pick('sequential', 2);
+        $this->enqueue(2);
+        $this->assertSame([$a->id => 2], app(ReelCommentService::class)->quotaUsed());
+
+        SocialReelComment::create(['social_reel_id' => $b->id, 'user_id' => User::factory()->create()->id, 'platform' => 'facebook', 'message' => 'x', 'status' => SocialReelComment::PUBLISHED, 'is_test' => true]);
+        SocialReelComment::where('social_reel_id', $a->id)->first()->update(['status' => SocialReelComment::FAILED]);
+        $this->assertSame([$a->id => 1], app(ReelCommentService::class)->quotaUsed(), 'comment thử / lỗi không tính');
+
+        $this->assertSame([$a->id, $b->id], $this->enqueue(2));
+
+        // A=2, B=1. Giảm quota xuống 1: cả hai hết quota; tăng lên 3: dùng lại A trước.
+        $this->pick('sequential', 1);
+        $this->assertSame([null], $this->enqueue(1));
+        $this->pick('sequential', 3);
+        $this->assertSame([$a->id], $this->enqueue(1));
+    }
+
+    public function test_admin_page_splits_in_use_and_quota_full_reels(): void
+    {
+        [$a, $b] = [$this->reel(), $this->reel()];
+        $this->pick('sequential', 1);
+        $this->enqueue(1);
+        Role::findOrCreate('Admin', 'web');
+        $admin = User::factory()->create();
+        $admin->assignRole('Admin');
+
+        $html = $this->actingAs($admin)->get(route('admin.social-reels.index'))->assertOk()
+            ->assertSee('data-testid="reel-quota-full-title"', false)
+            ->assertSee('Kho Reels tạm ngưng do đủ quota')
+            ->assertSee('1/1')
+            ->getContent();
+
+        $inUse = Str::between($html, 'data-testid="reel-list-title"', 'data-testid="reel-quota-full-title"');
+        $quotaFull = Str::between($html, 'data-testid="reel-quota-full-title"', '100 comment gần nhất');
+        $this->assertStringContainsString($b->permalink, $inUse, 'B còn quota nằm ở kho đang dùng');
+        $this->assertStringNotContainsString($a->permalink, $inUse);
+        $this->assertStringContainsString($a->permalink, $quotaFull, 'A hết quota nằm ở kho tạm ngưng');
+        $this->assertStringNotContainsString($b->permalink, $quotaFull);
+
+        $this->pick('sequential', 5);
+        $this->actingAs($admin)->get(route('admin.social-reels.index'))->assertOk()
+            ->assertDontSee('data-testid="reel-quota-full-title"', false);
     }
 
     public function test_keywords_match_without_case_or_accents_and_admin_can_edit_them(): void
@@ -148,11 +207,11 @@ class ReelPickModeTest extends TestCase
         for ($i = 0; $i < 5; $i++) {
             $this->assertSame($a->id, $service->previewForLink($link, 'facebook')['reel_id']);
         }
-        $this->assertSame([], $service->pickCounts(), 'xem trước không tính');
+        $this->assertSame([], $service->quotaUsed(), 'xem trước không tính');
 
         $service->commentForLink($link, 'facebook');
         $service->commentForLink($link, 'facebook');
-        $this->assertSame([$a->id => 1], $service->pickCounts(), 'cùng link bấm lại không tính thêm');
+        $this->assertSame([$a->id => 1], $service->quotaUsed(), 'cùng link bấm lại không tính thêm');
         $this->assertSame(1, SocialReelComment::count());
     }
 
@@ -160,7 +219,7 @@ class ReelPickModeTest extends TestCase
     {
         [$a, $b] = [$this->reel(), $this->reel()];
         $a->update(['is_active' => false]);
-        $this->pick('sequential', 2);
+        $this->pick('sequential', 3);
 
         $this->assertSame([$b->id, $b->id, $b->id], $this->enqueue(3));
     }

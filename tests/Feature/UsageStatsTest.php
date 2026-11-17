@@ -1,0 +1,181 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\UsageEvent;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+class UsageStatsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+        foreach (['Admin', 'Operator', 'Member'] as $role) {
+            Role::create(['name' => $role]);
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    private function userWithRole(?string $role = null): User
+    {
+        $user = User::factory()->create();
+        if ($role) {
+            $user->assignRole($role);
+        }
+
+        return $user;
+    }
+
+    private function event(User $user, string $event, string $at): void
+    {
+        UsageEvent::create(['user_id' => $user->id, 'event' => $event, 'occurred_at' => $at]);
+    }
+
+    public function test_store_saves_known_events_and_ignores_unknown_ones(): void
+    {
+        Carbon::setTestNow('2026-11-13 10:00:00');
+        $user = $this->userWithRole();
+
+        $this->actingAs($user)
+            ->postJson(route('usage-events.store'), ['events' => ['link_paste', 'buy_now_shopee', 'hack<script>', 'visit']])
+            ->assertNoContent();
+
+        $this->assertSame(
+            ['buy_now_shopee', 'link_paste', 'visit'],
+            UsageEvent::where('user_id', $user->id)->orderBy('event')->pluck('event')->all()
+        );
+        $this->assertSame('2026-11-13 10:00:00', UsageEvent::first()->occurred_at->toDateTimeString());
+    }
+
+    public function test_store_records_device_type_from_user_agent(): void
+    {
+        $user = $this->userWithRole();
+        $agents = [
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' => 'mobile',
+            'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36' => 'mobile',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36' => 'pc',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15' => 'pc',
+        ];
+
+        foreach ($agents as $agent => $expected) {
+            UsageEvent::query()->delete();
+            $this->actingAs($user)
+                ->withHeader('User-Agent', $agent)
+                ->postJson(route('usage-events.store'), ['events' => ['visit']])
+                ->assertNoContent();
+            $this->assertSame($expected, UsageEvent::first()->device, $agent);
+        }
+
+        $this->assertNull(\App\Support\UsageEvents::deviceFromUserAgent(''));
+    }
+
+    public function test_store_requires_login_and_limits_batch_size(): void
+    {
+        $this->postJson(route('usage-events.store'), ['events' => ['link_paste']])->assertUnauthorized();
+
+        $this->actingAs($this->userWithRole())
+            ->postJson(route('usage-events.store'), ['events' => array_fill(0, 51, 'link_paste')])
+            ->assertUnprocessable();
+
+        $this->assertSame(0, UsageEvent::count());
+    }
+
+    public function test_layout_prints_tracker_meta_only_for_logged_in_users_and_view_event_by_route(): void
+    {
+        $user = $this->userWithRole();
+
+        $html = $this->actingAs($user)->get(route('wallet.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('name="usage-track" content="'.route('usage-events.store').'"', $html);
+        $this->assertStringContainsString('<meta name="usage-view" content="wallet_view">', $html);
+    }
+
+    public function test_admin_and_operator_can_view_stats_but_members_cannot(): void
+    {
+        $this->actingAs($this->userWithRole('Admin'))->get(route('admin.usage-stats.index'))->assertOk();
+        $this->actingAs($this->userWithRole('Operator'))->get(route('admin.usage-stats.index'))->assertOk();
+        $this->actingAs($this->userWithRole('Member'))->get(route('admin.usage-stats.index'))->assertForbidden();
+    }
+
+    public function test_stats_count_visitors_and_clicks_per_event_within_the_selected_range(): void
+    {
+        Carbon::setTestNow('2026-11-13 10:00:00');
+        $admin = $this->userWithRole('Admin');
+        $a = $this->userWithRole();
+        $b = $this->userWithRole();
+
+        $this->event($a, 'visit', '2026-11-13 08:00:00');
+        $this->event($a, 'link_paste', '2026-11-13 08:01:00');
+        $this->event($a, 'link_paste', '2026-11-13 08:02:00');
+        $this->event($b, 'link_paste', '2026-11-12 23:59:59');
+        $this->event($b, 'buy_now_facebook', '2026-11-12 21:00:00');
+        // Ngoài khoảng 7 ngày (07/11 → 13/11).
+        $this->event($b, 'link_paste', '2026-11-06 23:59:59');
+
+        $response = $this->actingAs($admin)->get(route('admin.usage-stats.index', ['range' => '7']))->assertOk();
+
+        $response->assertViewHas('visitors', 2);
+        $response->assertViewHas('clicks', 4);
+        $groups = $response->viewData('groups');
+        $paste = collect($groups['Tạo link'])->firstWhere('key', 'link_paste');
+        $this->assertSame(['total' => 3, 'users' => 2], ['total' => $paste['total'], 'users' => $paste['users']]);
+        $this->assertSame(1, collect($groups['Tạo link'])->firstWhere('key', 'buy_now_facebook')['total']);
+
+        $daily = collect($response->viewData('daily'))->keyBy('day');
+        $this->assertCount(7, $daily);
+        $this->assertSame(['users' => 1, 'total' => 2], ['users' => $daily['2026-11-13']['users'], 'total' => $daily['2026-11-13']['total']]);
+        $this->assertSame(['users' => 1, 'total' => 2], ['users' => $daily['2026-11-12']['users'], 'total' => $daily['2026-11-12']['total']]);
+
+        $today = $this->actingAs($admin)->get(route('admin.usage-stats.index', ['range' => 'today']))->assertOk();
+        $today->assertViewHas('visitors', 1);
+        $today->assertViewHas('clicks', 2);
+    }
+
+    public function test_daily_breakdown_for_one_event_and_custom_range(): void
+    {
+        Carbon::setTestNow('2026-11-13 10:00:00');
+        $admin = $this->userWithRole('Admin');
+        $a = $this->userWithRole();
+
+        $this->event($a, 'cc_ai_image', '2026-11-01 09:00:00');
+        $this->event($a, 'cc_ai_image', '2026-11-01 09:05:00');
+        $this->event($a, 'cc_tx_saved', '2026-11-01 09:06:00');
+
+        $response = $this->actingAs($admin)->get(route('admin.usage-stats.index', [
+            'range' => 'custom', 'from' => '2026-11-01', 'to' => '2026-11-02', 'event' => 'cc_ai_image',
+        ]))->assertOk();
+
+        $daily = collect($response->viewData('daily'))->keyBy('day');
+        $this->assertSame(['2026-11-01', '2026-11-02'], $daily->keys()->all());
+        $this->assertSame(2, $daily['2026-11-01']['total']);
+        $this->assertSame(1, $daily['2026-11-01']['users']);
+        $response->assertSee('Theo ngày: Nhập giao dịch bằng ảnh');
+    }
+
+    public function test_prune_removes_events_older_than_sixty_days(): void
+    {
+        Carbon::setTestNow('2026-11-13 10:00:00');
+        $a = $this->userWithRole();
+
+        $this->event($a, 'visit', '2026-09-13 23:59:59');
+        $this->event($a, 'visit', '2026-09-14 00:00:00');
+
+        Artisan::call('model:prune', ['--model' => [UsageEvent::class]]);
+
+        $this->assertSame(['2026-09-14 00:00:00'], UsageEvent::pluck('occurred_at')->map->toDateTimeString()->all());
+    }
+}

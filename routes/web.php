@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\AffiliateAccountController;
 use App\Http\Controllers\Admin\AffiliateConfigController;
 use App\Http\Controllers\Admin\AffiliateDetectRuleController;
 use App\Http\Controllers\Admin\AffiliateShortLinkController;
+use App\Http\Controllers\Admin\CreditCard\MccCodeAdminController;
 use App\Http\Controllers\Admin\CreditCard\PolicyMccAdminController;
 use App\Http\Controllers\Admin\CreditCard\SpendQualificationAdminController;
 use App\Http\Controllers\Admin\CreditCard\SpendQualificationTemplateApiController;
@@ -91,9 +92,15 @@ Route::get('/debug/set-cookie', [CookieDebugController::class, 'setCookie']);
 
 Route::get('/check-username', CheckUsernameController::class);
 
+// Thống kê truy cập: trình duyệt gửi lô sự kiện (gom ~10 giây / khi rời trang) — xem resources/js/usage-tracker.js.
+Route::post('/usage-events', [App\Http\Controllers\UsageEventController::class, 'store'])
+    ->middleware(['auth', 'throttle:60,1'])
+    ->name('usage-events.store');
+
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard')->middleware('forensic');
-    Route::post('/link-requests', [DashboardController::class, 'store'])->name('link-requests.store')->middleware('forensic');
+    Route::post('/link-requests', [DashboardController::class, 'store'])->name('link-requests.store')
+        ->middleware(['forensic', \App\Http\Middleware\RejectStalePage::class]);
     Route::post('/link-requests/{linkRequest}/toggle-pin', [DashboardController::class, 'togglePin'])->name('link-requests.toggle-pin');
     // Comment link hoàn tiền lên Reels của Page/IG HoanTien (tắt mặc định: services.meta.reels_enabled).
     Route::get('/link-requests/{linkRequest}/reel-preview', [App\Http\Controllers\SocialReelCommentController::class, 'preview'])
@@ -119,10 +126,23 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // khi POST bị 419 (session/rotation tạo token mới). GET nên không bị CSRF
     // middleware chặn. Không regenerate session/token, không logout, không cache.
     Route::get('/csrf-token', function () {
+        // Trang chủ (mọi phiên bản) gọi khi mở / quay lại tab: ghi nhận user đang mở trang cũ để Admin nhắc.
+        if (request()->ajax()) {
+            app(\App\Support\StalePages::class)->observe(request(), \App\Support\StalePages::SOURCE_OPEN);
+        }
+
         return response()->json([
             'token' => request()->session()->token(),
         ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     })->name('csrf-token');
+
+    // Mã phiên bản trang hiện tại (giao diện + bản build), để tab mở lâu biết mình đã cũ và tự tải lại.
+    Route::get('/ui-build', function (\App\Services\UiVersionService $ui) {
+        app(\App\Support\StalePages::class)->observe(request(), \App\Support\StalePages::SOURCE_OPEN);
+
+        return response()->json(['build' => $ui->buildFor(request()->user())])
+            ->header('Cache-Control', 'no-store, private');
+    })->name('ui-build');
 
     // TEMPORARY controlled-test tool for the T2 V2 CSRF self-recovery proof
     // (Phase 1 approved). POST-only; auth; flag-gated; user_id=5 only;
@@ -224,6 +244,8 @@ Route::middleware('auth')->group(function () {
             Route::patch('/the/{userCard}', [UserCardController::class, 'update'])->name('cards.update');
             // Đóng thẻ, KHÔNG xoá cứng (dữ liệu lịch sử phải còn).
             Route::delete('/the/{userCard}', [UserCardController::class, 'destroy'])->name('cards.destroy');
+            // Xoá thẻ khỏi tài khoản = ẨN (soft delete), dữ liệu lịch sử vẫn giữ.
+            Route::delete('/the/{userCard}/an', [UserCardController::class, 'hide'])->name('cards.hide');
 
             // Bộ chi tiêu theo danh mục đã lưu (tab Tối ưu bộ thẻ).
             Route::get('/chi-tieu-da-luu', [SpendingProfileController::class, 'index'])->name('spending-profiles.index');
@@ -560,6 +582,10 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->middleware('permission:withdrawals.view')
         ->name('finance.index');
 
+    Route::get('/thong-ke-truy-cap', [App\Http\Controllers\Admin\UsageStatsController::class, 'index'])
+        ->middleware('role:Admin|Operator')
+        ->name('usage-stats.index');
+
     Route::get('/referrals/statistics', [ReferralController::class, 'statistics'])
         ->middleware('permission:users.view')
         ->name('referrals.statistics');
@@ -634,6 +660,9 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         Route::post('/social-reels/bot/token', [App\Http\Controllers\Admin\SocialReelController::class, 'botToken'])
             ->middleware(['role:Admin', 'throttle:5,1'])
             ->name('social-reels.bot-token');
+        Route::put('/social-reels/account', [App\Http\Controllers\Admin\SocialReelController::class, 'switchAccount'])
+            ->middleware('role:Admin')
+            ->name('social-reels.account');
         Route::put('/social-reels/pick', [App\Http\Controllers\Admin\SocialReelController::class, 'updatePick'])
             ->middleware('role:Admin')
             ->name('social-reels.pick');
@@ -686,6 +715,11 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     // === Quản trị "Chính sách hoàn tiền hệ thống" (Credit Card) ===
     // Trang Blade đổ dữ liệu; mọi ghi (tạo mới / đổi version / sửa metadata) gọi
     // JSON API bên dưới qua fetch — giống kiến trúc trang + JSON API của module user.
+    // Người dùng thẻ tín dụng: số thẻ + số giao dịch đã nhập của từng người (chỉ Admin).
+    Route::get('/credit-card/users', [App\Http\Controllers\Admin\CreditCard\CreditCardUserAdminController::class, 'index'])
+        ->middleware('role:Admin')
+        ->name('credit-card.users.index');
+
     Route::get('/credit-card/policies', [SystemPolicyAdminController::class, 'index'])
         ->middleware('permission:credit-cards.view')
         ->name('credit-card-policies.index');
@@ -850,6 +884,18 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->whereNumber('profile')
         ->middleware('permission:credit-cards.manage')
         ->name('credit-card.mcc.update');
+
+    // === "Mã MCC & danh mục": bảng mã MCC + danh mục mặc định (Gợi ý thẻ theo MCC) ===
+    Route::get('/credit-card/mcc-codes', [MccCodeAdminController::class, 'index'])
+        ->middleware('permission:credit-cards.view')
+        ->name('credit-card.mcc-codes.index');
+    Route::post('/credit-card/mcc-codes', [MccCodeAdminController::class, 'store'])
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.mcc-codes.store');
+    Route::patch('/credit-card/mcc-codes/{mccCode}', [MccCodeAdminController::class, 'update'])
+        ->whereNumber('mccCode')
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.mcc-codes.update');
 });
 
 // Static pages - explicit routes

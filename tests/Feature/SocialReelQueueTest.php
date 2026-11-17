@@ -165,6 +165,7 @@ class SocialReelQueueTest extends TestCase
     {
         // Gọi service trực tiếp (route giới hạn 10 lần bấm/phút).
         $service = app(\App\Services\Social\ReelCommentService::class);
+        $service->configurePick('balanced', 20); // quota đủ cho 12 link vào cùng 1 Reels
         for ($i = 0; $i < 12; $i++) {
             $service->commentForLink($this->link(), 'facebook');
         }

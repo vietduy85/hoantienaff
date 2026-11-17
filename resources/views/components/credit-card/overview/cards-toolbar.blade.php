@@ -23,6 +23,8 @@
         ['key' => 'stmt', 'testid' => 'toggle-stmt', 'label' => 'Sao kê kỳ trước'],
         ['key' => 'time', 'testid' => 'toggle-time', 'label' => 'Thời gian chi tiêu'],
         ['key' => 'tip', 'testid' => 'toggle-tip', 'label' => 'Gợi ý hành động'],
+        // Nút "Lưu ý" cam dưới "còn N ngày" — mặc định TẮT (xem ccDefaultDisplay).
+        ['key' => 'notice', 'testid' => 'toggle-notice', 'label' => 'Lưu ý chính sách'],
     ];
     $ccTabs = [
         ['id' => 'all', 'label' => 'Tất cả'],
@@ -81,7 +83,7 @@
     @foreach ($ccDisplayOptions as $option)
         <label class="opt">
             <input type="checkbox" x-model="display.{{ $option['key'] }}" @change="persistDisplay()"
-                   data-testid="{{ $option['testid'] }}" checked>
+                   data-testid="{{ $option['testid'] }}" @checked($option['key'] !== 'notice')>
             <span>{{ $option['label'] }}</span>
         </label>
     @endforeach

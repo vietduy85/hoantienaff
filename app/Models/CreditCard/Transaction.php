@@ -63,6 +63,9 @@ class Transaction extends CreditCardModel
 
     public const REASON_QUALIFICATION_NOT_MET = 'qualification_not_met';
 
+    // MCC của giao dịch nằm trong danh sách loại trừ của hồ sơ MCC chính sách.
+    public const REASON_MCC_EXCLUDED = 'mcc_excluded';
+
     protected $table = 'credit_card_transactions';
 
     protected $fillable = [
@@ -70,6 +73,7 @@ class Transaction extends CreditCardModel
         'statement_period_id',
         'category_id',
         'merchant',
+        'mcc',
         'amount',
         'note',
         'transaction_date',
@@ -107,6 +111,23 @@ class Transaction extends CreditCardModel
             'calc_meta' => 'array',
             'calculated_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Câu giải thích khi MCC làm giao dịch mất hoặc giảm cashback (hiện ⚠ ở lịch
+     * sử giao dịch / sao kê). `null` = MCC không ảnh hưởng.
+     */
+    public function mccWarning(): ?string
+    {
+        if ($this->ineligible_reason === self::REASON_MCC_EXCLUDED) {
+            return 'MCC '.$this->mcc.' thuộc danh sách loại trừ của thẻ — giao dịch không được hoàn tiền.';
+        }
+
+        if (($this->calc_meta['mcc']['verdict'] ?? null) === 'outside') {
+            return 'MCC '.$this->mcc.' không thuộc nhóm ưu đãi của thẻ — chỉ hưởng mức hoàn cơ bản.';
+        }
+
+        return null;
     }
 
     public function userCard(): BelongsTo

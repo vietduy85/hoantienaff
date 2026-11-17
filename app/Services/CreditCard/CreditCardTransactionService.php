@@ -39,6 +39,9 @@ use LogicException;
  */
 class CreditCardTransactionService
 {
+    /** Tiền tố `source_reference` của giao dịch nhập bằng ảnh có giờ phút ("anh@14:35"). */
+    public const CAPTURED_TIME_PREFIX = 'anh@';
+
     public function __construct(
         private readonly StatementPeriodService $periods,
         private readonly CashbackRecordService $records,
@@ -84,7 +87,8 @@ class CreditCardTransactionService
             ->whereKey($transactionId)
             ->first();
 
-        if ($transaction === null || (int) $transaction->userCard->user_id !== $userId) {
+        // `userCard` null khi thẻ đã bị ẩn (soft delete) ⇒ coi như không tồn tại.
+        if ($transaction === null || (int) $transaction->userCard?->user_id !== $userId) {
             throw new InvalidArgumentException('Giao dịch không tồn tại hoặc không thuộc về bạn.');
         }
 
@@ -111,9 +115,11 @@ class CreditCardTransactionService
                 'posted_date' => $this->parseOptionalDate($attributes['posted_date'] ?? null, 'posted_date'),
                 'amount' => $this->normalizeAmount($attributes['amount']),
                 'merchant' => $this->nullableTrim($attributes['merchant'] ?? null),
+                'mcc' => MccEligibilityService::normalize($attributes['mcc'] ?? null),
                 'note' => $this->nullableTrim($attributes['note'] ?? null),
                 'source' => Transaction::SOURCE_MANUAL,
-                'source_reference' => null,
+                // Nhập bằng ảnh có giờ phút ⇒ ghi lại để lần sau phân biệt trùng theo giờ.
+                'source_reference' => self::capturedTimeReference($attributes['captured_time'] ?? null),
             ]);
 
             // Gắn kỳ + tính cashback qua pipeline chuẩn.
@@ -159,6 +165,10 @@ class CreditCardTransactionService
 
             if (array_key_exists('merchant', $attributes)) {
                 $transaction->merchant = $this->nullableTrim($attributes['merchant']);
+            }
+
+            if (array_key_exists('mcc', $attributes)) {
+                $transaction->mcc = MccEligibilityService::normalize($attributes['mcc']);
             }
 
             if (array_key_exists('note', $attributes)) {
@@ -265,8 +275,9 @@ class CreditCardTransactionService
         $date = $this->parseDate($attributes['transaction_date'], 'transaction_date')->toDateString();
         $amount = $this->normalizeAmount($attributes['amount']);
         $categoryId = $this->comparableCategoryId($attributes['category_id'] ?? null);
+        $timeReference = self::capturedTimeReference($attributes['captured_time'] ?? null);
 
-        return Transaction::query()
+        $candidates = Transaction::query()
             ->where('user_card_id', $userCard->id)
             ->whereDate('transaction_date', $date)
             ->where('amount', $amount)
@@ -279,6 +290,46 @@ class CreditCardTransactionService
             ->orderByDesc('id')
             ->limit(10)
             ->get();
+
+        // Nhập bằng ảnh có giờ phút: giao dịch đã có mang giờ phút KHÁC là hai giao dịch khác
+        // nhau ⇒ không coi là trùng. Giao dịch không có giờ (nhập tay) vẫn cảnh báo như cũ.
+        if ($timeReference === null) {
+            return $candidates;
+        }
+
+        return $candidates
+            ->filter(fn (Transaction $t): bool => ! self::isCapturedTimeReference($t->source_reference)
+                || $t->source_reference === $timeReference)
+            ->values();
+    }
+
+    /**
+     * Trong tập nghi trùng, giao dịch ghi ĐÚNG giờ phút của dòng đang nhập bằng ảnh — tức chính
+     * giao dịch đó đã được nhập từ ảnh trước. Luồng ảnh bỏ qua dòng này thay vì lưu lần hai.
+     *
+     * @param  Collection<int, Transaction>  $duplicates
+     * @param  array<string, mixed>  $attributes
+     */
+    public function sameMinuteDuplicate(Collection $duplicates, array $attributes): ?Transaction
+    {
+        $timeReference = self::capturedTimeReference($attributes['captured_time'] ?? null);
+
+        return $timeReference === null
+            ? null
+            : $duplicates->first(fn (Transaction $t): bool => $t->source_reference === $timeReference);
+    }
+
+    /** Giờ phút từ ảnh lưu ở `source_reference` dạng "anh@HH:MM"; null khi không có giờ. */
+    public static function capturedTimeReference(?string $time): ?string
+    {
+        return $time !== null && preg_match('/^\d{2}:\d{2}$/', $time) === 1
+            ? self::CAPTURED_TIME_PREFIX.$time
+            : null;
+    }
+
+    private static function isCapturedTimeReference(?string $reference): bool
+    {
+        return $reference !== null && str_starts_with($reference, self::CAPTURED_TIME_PREFIX);
     }
 
     /**

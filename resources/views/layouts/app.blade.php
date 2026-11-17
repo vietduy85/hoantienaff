@@ -4,6 +4,16 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="csrf-token" content="{{ csrf_token() }}">
+        @auth
+            {{-- Thống kê truy cập (resources/js/usage-tracker.js): chỉ người đã đăng nhập. --}}
+            <meta name="usage-track" content="{{ route('usage-events.store') }}" data-user="{{ auth()->id() }}">
+            @if ($usageView = \App\Support\UsageEvents::viewEventFor(request()->route()?->getName()))
+                <meta name="usage-view" content="{{ $usageView }}">
+            @endif
+            {{-- Tab cũ tự tải lại khi giao diện/bản build đã đổi (resources/js/stale-tab.js). --}}
+            <meta name="ui-build" content="{{ app(\App\Services\UiVersionService::class)->buildFor(auth()->user()) }}"
+                  data-url="{{ route('ui-build') }}" data-rendered="{{ now()->timestamp }}">
+        @endauth
 
         @include('components.pwa-meta')
 

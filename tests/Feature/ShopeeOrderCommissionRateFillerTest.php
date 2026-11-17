@@ -136,6 +136,111 @@ class ShopeeOrderCommissionRateFillerTest extends TestCase
         $this->assertSame(0.0, (float) $order->fresh()->shopee_commission_rate);
     }
 
+    public function test_commission_far_above_listed_matching_x3_updates_platform_rate_to_x3(): void
+    {
+        $user = User::factory()->create();
+        // Thực nhận 15,5% (11.718 / 75.600); niêm yết Sàn 2,5% + Xtra 8% = 10,5% → Sàn ×3 = 7,5% khớp.
+        $order = $this->order($user, ['order_amount' => 75600, 'total_order_commission' => 11718]);
+        $this->cache($order->item_id, 0.025, 0.08);
+
+        $result = app(ShopeeOrderCommissionRateFiller::class)->fill();
+
+        $this->assertSame(1, $result['applied']);
+        $fresh = $order->fresh();
+        $this->assertSame(7.5, (float) $fresh->shopee_commission_rate);
+        $this->assertSame(8.0, (float) $fresh->seller_commission_rate);
+        $this->assertSame('cache*3', $fresh->commission_rate_source);
+        $this->assertSame('exact', $fresh->commission_rate_confidence);
+        // Chỉ cập nhật tỉ lệ, tiền không đổi.
+        $this->assertSame(11718.0, (float) $fresh->total_order_commission);
+    }
+
+    public function test_commission_matching_x2_updates_platform_rate_to_x2(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, ['order_amount' => 100000, 'total_order_commission' => 10000]); // 10% = 2,5%×2 + 5%
+        $this->cache($order->item_id, 0.025, 0.05);
+
+        app(ShopeeOrderCommissionRateFiller::class)->fill();
+
+        $fresh = $order->fresh();
+        $this->assertSame(5.0, (float) $fresh->shopee_commission_rate);
+        $this->assertSame('cache*2', $fresh->commission_rate_source);
+        $this->assertSame('exact', $fresh->commission_rate_confidence);
+    }
+
+    public function test_commission_above_listed_that_matches_no_multiplier_stays_a_plain_estimate(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, ['order_amount' => 100000, 'total_order_commission' => 12000]); // 12%: ×2 = 10%, ×3 = 12,5%
+        $this->cache($order->item_id, 0.025, 0.05);
+
+        app(ShopeeOrderCommissionRateFiller::class)->fill();
+
+        $fresh = $order->fresh();
+        $this->assertSame(2.5, (float) $fresh->shopee_commission_rate);
+        $this->assertSame('estimate', $fresh->commission_rate_confidence);
+        $this->assertStringNotContainsString('*', (string) $fresh->commission_rate_source);
+    }
+
+    public function test_existing_estimate_row_is_upgraded_when_x3_matches_and_dry_run_changes_nothing(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, [
+            'order_amount' => 75600, 'total_order_commission' => 11718,
+            'shopee_commission_rate' => 2.5, 'seller_commission_rate' => 8.0,
+            'commission_rate_source' => 'product-data', 'commission_rate_confidence' => 'estimate',
+        ]);
+        $this->cache($order->item_id, 0.025, 0.08);
+
+        $dry = app(ShopeeOrderCommissionRateFiller::class)->fill(false);
+        $this->assertSame('propose', $dry['rows'][0]['action']);
+        $this->assertSame(7.5, $dry['rows'][0]['shopee']);
+        $this->assertSame(2.5, (float) $order->fresh()->shopee_commission_rate);
+
+        app(ShopeeOrderCommissionRateFiller::class)->fill();
+        $this->assertSame(7.5, (float) $order->fresh()->shopee_commission_rate);
+        $this->assertSame('exact', $order->fresh()->commission_rate_confidence);
+
+        // Đã exact thì lần đồng bộ sau không xử lý lại.
+        $again = app(ShopeeOrderCommissionRateFiller::class)->fill();
+        $this->assertSame(0, $again['scope']);
+    }
+
+    public function test_x3_is_matched_against_the_stored_rate_when_current_product_data_has_drifted(): void
+    {
+        $user = User::factory()->create();
+        // Không có snapshot/cache, Product Data lỗi; tỉ lệ đã lưu (Sàn 2,5% + Xtra 8%) cho đúng ×3 = 15,5%.
+        $order = $this->order($user, [
+            'order_amount' => 75600, 'total_order_commission' => 11718,
+            'shopee_commission_rate' => 2.5, 'seller_commission_rate' => 8.0,
+            'commission_rate_source' => 'product-data', 'commission_rate_confidence' => 'estimate',
+        ]);
+
+        app(ShopeeOrderCommissionRateFiller::class)->fill();
+
+        $fresh = $order->fresh();
+        $this->assertSame(7.5, (float) $fresh->shopee_commission_rate);
+        $this->assertSame(8.0, (float) $fresh->seller_commission_rate);
+        $this->assertSame('product-data*3', $fresh->commission_rate_source);
+        $this->assertSame('exact', $fresh->commission_rate_confidence);
+    }
+
+    public function test_stored_rate_that_matches_no_multiplier_is_left_alone(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, [
+            'order_amount' => 100000, 'total_order_commission' => 12000,
+            'shopee_commission_rate' => 2.5, 'seller_commission_rate' => 5.0,
+            'commission_rate_source' => 'product-data', 'commission_rate_confidence' => 'estimate',
+        ]);
+
+        app(ShopeeOrderCommissionRateFiller::class)->fill();
+
+        $this->assertSame(2.5, (float) $order->fresh()->shopee_commission_rate);
+        $this->assertSame('product-data', $order->fresh()->commission_rate_source);
+    }
+
     private function order(User $user, array $overrides = []): AffiliateOrderItem
     {
         return AffiliateOrderItem::factory()->create(array_merge([

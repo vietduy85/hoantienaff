@@ -78,7 +78,7 @@ class CreditCardOverviewPageService
 
         $cards = UserCard::query()
             ->ownedBy($userId)
-            ->with(['bank', 'currentPolicy'])
+            ->with(['bank', 'currentPolicy.template'])
             ->ordered()
             ->get();
 
@@ -136,6 +136,7 @@ class CreditCardOverviewPageService
             $spendingTime[(int) $card->id] ?? null,
             $latestStatements[(int) $card->id] ?? null,
             $userId,
+            $today,
         ))->values();
 
         $dueItems = $this->dueItems($cards, $latestStatements);
@@ -186,7 +187,7 @@ class CreditCardOverviewPageService
      * @param  array<string, mixed>|null  $statement
      * @return array<string, mixed>
      */
-    private function cardPayload(UserCard $card, array $metrics, ?array $time, ?array $statement, int $userId): array
+    private function cardPayload(UserCard $card, array $metrics, ?array $time, ?array $statement, int $userId, CarbonImmutable $today): array
     {
         $name = $card->name ?: 'Thẻ tín dụng';
         $payment = $statement['payment'] ?? null;
@@ -210,7 +211,11 @@ class CreditCardOverviewPageService
         $tierMax = ($quota['has_tier_cashback_max'] ?? false) ? Decimal::money($quota['tier_cashback_max']) : null;
         $quotas = array_map(fn (array $rule): array => $this->quotaPayload($rule), $quota['rules'] ?? []);
         $special = $this->specialPayload($metrics['spend_qualification'] ?? null);
-        $policyRows = $this->policyRows($spent, $hasMinimum ? Decimal::money($metrics['minimum_spend'] ?? '0') : null, $special);
+        // Chu kỳ tính hoàn tiền do admin đặt trên chính sách — số "Đã chi" / "Cashback dự
+        // kiến" / quota ở trên đã lấy theo đúng khoảng này (`cashbackBoundaries()`).
+        $calendarMonth = $card->usesCalendarMonthCashback();
+        [$cycleStart, $cycleEnd] = $this->periods->cashbackBoundaries($card, $today);
+        $policyRows = $this->policyRows($spent, $hasMinimum ? Decimal::money($metrics['minimum_spend'] ?? '0') : null, $special, $calendarMonth);
 
         // ---- Bộ lọc của thanh tab (chỉ để HIỂN THỊ, không đổi số tiền nào) ----
         // Cần chi thêm: còn hạn chi tiêu, chưa chạm trần cashback, và còn điều kiện của thẻ
@@ -281,6 +286,12 @@ class CreditCardOverviewPageService
                 // Trần cashback của thẻ còn bao nhiêu; null = thẻ không có trần.
                 'cap_left' => $tierMax === null ? null : Decimal::clampZero(Decimal::subtract($tierMax, $expected)),
             ],
+            // Hoàn tiền tính theo tháng dương lịch hay kỳ sao kê (chỉ admin đổi).
+            'cashback_cycle' => [
+                'calendar_month' => $calendarMonth,
+                'label' => ($calendarMonth ? 'Theo tháng dương lịch' : 'Theo kỳ sao kê')
+                    .' · '.$cycleStart->format('d/m').' – '.$cycleEnd->format('d/m'),
+            ],
             'quotas' => $quotas,
             'special' => $special,
             // "Điều kiện của thẻ" — lấy từ Chính sách hoàn tiền: chi tiêu tối thiểu của
@@ -297,12 +308,12 @@ class CreditCardOverviewPageService
      * @param  array{conditions: list<array<string, mixed>>}|null  $special
      * @return list<array{label: string, spent: string, target: string, met: bool, short: string, sub: string}>
      */
-    private function policyRows(string $spent, ?string $minSpend, ?array $special): array
+    private function policyRows(string $spent, ?string $minSpend, ?array $special, bool $calendarMonth = false): array
     {
         $rows = [];
 
         if ($minSpend !== null && Decimal::isPositive($minSpend)) {
-            $rows[] = ['label' => 'Chi tiêu tối thiểu', 'spent' => $spent, 'target' => $minSpend, 'sub' => 'Tổng chi kỳ này '];
+            $rows[] = ['label' => 'Chi tiêu tối thiểu', 'spent' => $spent, 'target' => $minSpend, 'sub' => $calendarMonth ? 'Tổng chi tháng này ' : 'Tổng chi kỳ này '];
         }
 
         foreach ($special['conditions'] ?? [] as $condition) {

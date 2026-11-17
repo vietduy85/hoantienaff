@@ -47,6 +47,8 @@ class CashbackCalculator
 
     public const REASON_NO_TIER = 'no_matching_tier';
 
+    public const REASON_MCC_EXCLUDED = 'mcc_excluded';
+
     /**
      * Rule đã resolve (dạng mảng, đã hydrate từ DB) cho một danh mục trong một tier.
      *
@@ -292,6 +294,12 @@ class CashbackCalculator
      */
     private function evaluate(TransactionLine $line, array $rules): array
     {
+        // MCC bị chính sách loại trừ: không hoàn, không vào tổng kỳ (quyết định
+        // ở tầng DB — `MccEligibilityService`; calculator chỉ đọc cờ).
+        if ($line->mccExcluded) {
+            return ['is_eligible' => false, 'reason' => self::REASON_MCC_EXCLUDED];
+        }
+
         if ($line->categoryId === null) {
             return ['is_eligible' => false, 'reason' => self::REASON_NO_CATEGORY];
         }

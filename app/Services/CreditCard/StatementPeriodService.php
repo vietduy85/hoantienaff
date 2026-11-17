@@ -326,6 +326,26 @@ class StatementPeriodService
     }
 
     /**
+     * Khoảng tính HOÀN TIỀN hiện tại — chỉ tính toán, không tạo bản ghi.
+     *
+     * Chính sách của thẻ đặt "tháng dương lịch" ⇒ [01, cuối tháng] của hôm nay; còn lại
+     * = kỳ sao kê hiện tại. Chỉ dùng cho số HIỂN THỊ (Cashback dự kiến, quota, gợi ý thẻ);
+     * kỳ sao kê, hạn thanh toán và snapshot của engine vẫn theo `currentBoundaries()`.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    public function cashbackBoundaries(UserCard $userCard, ?CarbonInterface $today = null): array
+    {
+        if (! $userCard->usesCalendarMonthCashback()) {
+            return $this->currentBoundaries($userCard, $today);
+        }
+
+        $today = $today ? CarbonImmutable::instance($today) : CarbonImmutable::now();
+
+        return [$today->startOfMonth()->startOfDay(), $today->endOfMonth()->startOfDay()];
+    }
+
+    /**
      * `$date` có nằm trong kỳ sao kê HIỆN TẠI của thẻ không.
      *
      * ---------------------------------------------------------------------------

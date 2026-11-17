@@ -3,6 +3,7 @@
 namespace Tests\Feature\CreditCard;
 
 use App\Models\CreditCard\Category;
+use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\PolicyTierCategory;
 use App\Models\CreditCard\StatementPeriod;
 use App\Models\CreditCard\Transaction;
@@ -530,9 +531,115 @@ class OverviewExpectedCashbackTest extends TestCase
         $this->assertSame('250000.00', $this->cardNumber($card->id, 'expected_cashback'));
     }
 
+    /**
+     * Thẻ chưa đặt mục tiêu mà bậc DUY NHẤT bắt đầu từ 15.000.000 (Shinhan Supreme
+     * "Trên 15 triệu"): không có bậc phủ 0 ⇒ lấy bậc theo CHI TIÊU THỰC TẾ. Trước đây
+     * ra 0đ dù đã chi đủ ngưỡng, lệch với trang Sao kê.
+     */
+    #[Test]
+    public function without_a_tier_for_the_goal_the_tier_follows_actual_spend(): void
+    {
+        $electronics = $this->category('Điện máy');
+        $card = $this->thresholdOnlyCard($electronics);
+
+        $this->seedTransaction($card, self::LATER, $electronics, '9000000.00');
+        // Chưa đủ 15.000.000 ⇒ chưa có bậc nào ⇒ 0.
+        $this->assertSame('0.00', $this->cardNumber($card->id, 'expected_cashback'));
+        $this->assertNull($this->overview()['cards'][$card->id]['quota']['tier_id']);
+
+        $this->seedTransaction($card, self::LATER, $electronics, '6100000.00');
+        // 15.100.000 × 12% = 1.812.000 → kẹp trần danh mục 1.000.000.
+        $metrics = $this->overview()['cards'][$card->id];
+        $this->assertSame('1000000.00', Decimal::money($metrics['expected_cashback']));
+        $this->assertSame('1000000.00', Decimal::money($metrics['quota']['tier_cashback_max']));
+    }
+
+    /** Mục tiêu thấp hơn ngưỡng bậc thấp nhất cũng xử như trên: theo chi tiêu thực tế. */
+    #[Test]
+    public function a_goal_below_the_lowest_tier_also_follows_actual_spend(): void
+    {
+        $electronics = $this->category('Điện máy');
+        $card = $this->thresholdOnlyCard($electronics, '10000000');
+
+        $this->seedTransaction($card, self::LATER, $electronics, '16000000.00');
+
+        $this->assertSame('1000000.00', $this->cardNumber($card->id, 'expected_cashback'));
+    }
+
+    // =====================================================================
+    // CHU KỲ HOÀN TIỀN: tháng dương lịch (admin đặt trên chính sách hệ thống)
+    // =====================================================================
+
+    /**
+     * Thẻ sao kê ngày 15 ⇒ kỳ hiện tại 16/09 → 15/10. Chính sách hệ thống đặt "tháng dương
+     * lịch" ⇒ chi tiêu / cashback dự kiến / quota chỉ tính 01/10 → 31/10: giao dịch 20/09
+     * (cùng kỳ sao kê nhưng khác tháng) không được cộng. Đổi về kỳ sao kê ⇒ cộng lại.
+     */
+    #[Test]
+    public function a_calendar_month_policy_counts_only_this_month(): void
+    {
+        $insurance = $this->category('Bảo hiểm');
+        $card = $this->noGoalCard(15, [['category' => $insurance, 'percent' => '10.000']]);
+        $template = $this->makeSystemTemplate(['cashback_cycle' => PolicyTemplate::CYCLE_CALENDAR_MONTH]);
+        $card->currentPolicy->forceFill(['template_id' => $template->id])->save();
+
+        $this->seedTransaction($card, '2026-09-20', $insurance, '3000000.00');
+        $this->seedTransaction($card, self::LATER, $insurance, '2000000.00');
+
+        $this->assertSame(
+            ['2026-10-01', '2026-10-31'],
+            array_map(fn ($d) => $d->toDateString(), $this->periods->cashbackBoundaries($card->fresh())),
+        );
+        $this->assertSame('2000000.00', $this->cardNumber($card->id, 'spent'));
+        $this->assertSame('200000.00', $this->cardNumber($card->id, 'expected_cashback'));
+
+        $template->forceFill(['cashback_cycle' => PolicyTemplate::CYCLE_STATEMENT])->save();
+
+        $this->assertSame('5000000.00', $this->cardNumber($card->id, 'spent'));
+        $this->assertSame('500000.00', $this->cardNumber($card->id, 'expected_cashback'));
+    }
+
+    /** Chính sách tự tạo (scope user) luôn theo kỳ sao kê, kể cả khi cột bị đặt khác. */
+    #[Test]
+    public function a_self_made_policy_always_follows_the_statement_period(): void
+    {
+        $insurance = $this->category('Bảo hiểm');
+        $card = $this->noGoalCard(15, [['category' => $insurance, 'percent' => '10.000']]);
+        $template = $this->makeSystemTemplate([
+            'scope' => PolicyTemplate::SCOPE_USER,
+            'owner_user_id' => $this->owner->id,
+            'cashback_cycle' => PolicyTemplate::CYCLE_CALENDAR_MONTH,
+        ]);
+        $card->currentPolicy->forceFill(['template_id' => $template->id])->save();
+
+        $this->seedTransaction($card, '2026-09-20', $insurance, '3000000.00');
+
+        $this->assertFalse($card->fresh()->usesCalendarMonthCashback());
+        $this->assertSame('300000.00', $this->cardNumber($card->id, 'expected_cashback'));
+    }
+
     // =====================================================================
     // Fixture
     // =====================================================================
+
+    /** Một bậc duy nhất từ 15.000.000: danh mục 12%, trần danh mục + trần kỳ 1.000.000. */
+    private function thresholdOnlyCard(Category $category, ?string $desiredSpend = null): UserCard
+    {
+        $card = $this->makeUserCard($this->owner->id, array_filter([
+            'name' => 'Shinhan Supreme',
+            'statement_day' => 15,
+            'payment_due_day' => 5,
+            'desired_spend' => $desiredSpend,
+        ], fn ($value): bool => $value !== null));
+
+        $this->makePolicyForCard(
+            $card,
+            [['name' => 'Trên 15 triệu', 'min' => 15000000, 'max' => null, 'cap_period' => 1000000]],
+            [['category_id' => $category->id, 'percent' => '12.000', 'cap_cat' => 1000000]],
+        );
+
+        return $card;
+    }
 
     private function category(string $name): Category
     {

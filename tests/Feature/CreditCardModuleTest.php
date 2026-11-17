@@ -134,6 +134,8 @@ class CreditCardModuleTest extends TestCase
             'credit-cards.api.cards.store',
             'credit-cards.api.cards.update',
             'credit-cards.api.cards.destroy',
+            // "Xoá thẻ" trong form Sửa = ẩn thẻ (soft delete).
+            'credit-cards.api.cards.hide',
             'credit-cards.api.cards.reorder',
             // API danh mục (Phase 1B)
             'credit-cards.api.categories.index',

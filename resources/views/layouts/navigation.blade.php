@@ -29,6 +29,7 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->hasRole('Admin') ? ['Giao diện trang chủ', 'admin.ui-version.index', 'admin.ui-version.*'] : null,
             $navUser->hasRole('Admin') ? ['Link cào xu (đơn thời trang)', 'admin.shopee-fashion-alert-config.index', 'admin.shopee-fashion-alert-config.*'] : null,
             $navUser->hasRole('Admin') ? ['Chi phí AI (Gemini)', 'admin.gemini-pricing.index', 'admin.gemini-pricing.*'] : null,
+            $navUser->hasRole(['Admin', 'Operator']) ? ['Thống kê truy cập', 'admin.usage-stats.index', 'admin.usage-stats.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tin tức khuyến mãi', 'admin.promotion-news.index', 'admin.promotion-news.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Thông báo trang chủ', 'admin.announcements.index', 'admin.announcements.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Kho Reels (comment link)', 'admin.social-reels.index', 'admin.social-reels.index'] : null,
@@ -42,20 +43,59 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->can('users.view') ? ['Quản lý người dùng', 'admin.users.index', 'admin.users.*'] : null,
             $navUser->can('users.view') ? ['Thống kê giới thiệu', 'admin.referrals.statistics', 'admin.referrals.*'] : null,
         ])),
-        'Thẻ tín dụng' => $navUser->can('credit-cards.view') ? [
+        'Thẻ tín dụng' => $navUser->can('credit-cards.view') ? array_values(array_filter([
+            $navUser->hasRole('Admin') ? ['Người dùng thẻ tín dụng', 'admin.credit-card.users.index', 'admin.credit-card.users.*'] : null,
             ['Chính sách hoàn tiền', 'admin.credit-card-policies.index', 'admin.credit-card-policies.*'],
             ['Danh mục hệ thống', 'admin.credit-card.system-categories.index', 'admin.credit-card.system-categories.*'],
             ['Combo danh mục', 'admin.credit-card.system-combos.index', 'admin.credit-card.system-combos.*'],
             ['Mẫu điều kiện hoàn tiền đặc biệt', 'admin.credit-card.spend-qualifications.index', 'admin.credit-card.spend-qualifications.*'],
             ['Quản lý MCC', 'admin.credit-card.mcc.index', 'admin.credit-card.mcc.*'],
-        ] : [],
+            ['Mã MCC & danh mục', 'admin.credit-card.mcc-codes.index', 'admin.credit-card.mcc-codes.*'],
+        ])) : [],
     ]);
     $navIsAdmin = request()->routeIs('admin.*');
     // Giao diện 2 (xem App\Services\UiVersionService): header + thanh dưới + sheet "Thêm" của mobile.
     $navUiNew = app(\App\Services\UiVersionService::class)->isNew($navUser);
+
+    // Menu tài khoản v2 (góc phải header): icon SVG nét mảnh + danh sách ô chức năng.
+    $amIcons = [
+        'user' => 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8z',
+        'wallet' => 'M3 7a2 2 0 0 1 2-2h14v4 M3 7v10a2 2 0 0 0 2 2h16V9H5a2 2 0 0 1-2-2z M17 14h.01',
+        'users' => 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
+        'search' => 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M21 21l-4.35-4.35',
+        'book' => 'M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z',
+        'headset' => 'M3 18v-6a9 9 0 0 1 18 0v6 M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z',
+        'tag' => 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z M7 7h.01',
+        'news' => 'M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2 M18 14h-8 M15 18h-5 M10 6h8v4h-8z',
+        'plane' => 'M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z',
+        'grid' => 'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',
+        'bag' => 'M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z M3 6h18 M16 10a4 4 0 0 1-8 0',
+        'card' => 'M3 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M1 10h22',
+        'shield' => 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+        'logout' => 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4 M16 17l5-5-5-5 M21 12H9',
+        'chevR' => 'M9 18l6-6-6-6',
+        'chevD' => 'M6 9l6 6 6-6',
+        'ext' => 'M7 17L17 7 M8 7h9v9',
+        'check' => 'M20 6L9 17l-5-5',
+    ];
+    $amSvg = fn (string $key, int $size = 18, $stroke = 2) => '<svg width="'.$size.'" height="'.$size.'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'.$stroke.'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'.$amIcons[$key].'"/></svg>';
+    // [nhãn, mô tả, route, mẫu route đang mở, icon]
+    $amAccountTiles = [
+        ['Tài khoản', 'Thông tin, bảo mật', 'profile.edit', 'profile.*', 'user'],
+        ['Ví tiền', 'Số dư, rút tiền', 'wallet.index', 'wallet.*', 'wallet'],
+        ['Giới thiệu bạn bè', 'Nhận thưởng', 'referrals.index', 'referrals.index', 'users'],
+        ['Tra cứu đơn hàng', 'Kiểm tra hoa hồng', 'orders.index', 'orders.*', 'search'],
+        ['Hướng dẫn', 'Cách dùng, FAQ', 'guide.index', 'guide.*', 'book'],
+    ];
+    $amNameWords = preg_split('/\s+/u', trim((string) ($navUser->name ?? '')), -1, PREG_SPLIT_NO_EMPTY);
+    $amInitials = mb_strtoupper(implode('', array_map(fn ($w) => mb_substr($w, 0, 1), array_slice($amNameWords, -2)))) ?: 'U';
+    $amAdminCount = collect($navAdminGroups)->sum(fn ($items) => count($items));
+    $amInCard = request()->routeIs('credit-cards.*');
 @endphp
 
-<nav x-data="{ open: false, showMore: false, showSupport: false, showTravel: false }" class="bg-white border-b border-gray-100" style="padding-top: env(safe-area-inset-top, 0px);">
+<nav x-data="{ open: false, showMore: false, showSupport: false, showTravel: false, accOpen: false, accTravel: false }"
+     x-effect="document.body.style.overflow = (accOpen && window.innerWidth < 640) ? 'hidden' : ''"
+     @keydown.escape.window="accOpen = false" class="bg-white border-b border-gray-100" style="padding-top: env(safe-area-inset-top, 0px);">
     <!-- Primary Navigation Menu -->
     <div class="max-w-[105rem] mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex justify-between h-14 sm:h-16">
@@ -183,74 +223,164 @@ $travelPlatforms = collect(config('travel.platforms'))
                 </button>
             </div>
 
-            <!-- Quản trị (gom theo module) + menu cá nhân -->
-            <div class="hidden sm:flex sm:items-center sm:ms-6 gap-1">
-                @if ($navAdminGroups)
-                    <x-dropdown align="right" width="w-[min(44rem,calc(100vw-2rem))]" contentClasses="p-4 bg-white">
-                        <x-slot name="trigger">
-                            <button data-testid="nav-admin-trigger" class="inline-flex items-center gap-1 px-3 py-2 text-sm leading-4 font-semibold rounded-md {{ $navIsAdmin ? 'text-emerald-700 bg-emerald-50' : 'text-gray-600 hover:text-gray-800' }} focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition">
-                                Quản trị
-                                <svg class="fill-current h-4 w-4" viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
-                            </button>
-                        </x-slot>
-                        <x-slot name="content">
-                            <div class="grid gap-x-6 gap-y-4" style="grid-template-columns: repeat({{ count($navAdminGroups) }}, minmax(0, 1fr));" data-testid="nav-admin-menu">
-                                @foreach ($navAdminGroups as $group => $items)
-                                    <div class="min-w-0">
-                                        <div class="px-2 pb-1.5 text-xs font-semibold text-gray-400">{{ $group }}</div>
-                                        @foreach ($items as [$label, $route, $pattern])
-                                            <a href="{{ route($route) }}" class="block rounded-md px-2 py-1.5 text-sm {{ request()->routeIs($pattern) ? 'bg-emerald-50 text-emerald-700 font-semibold' : 'text-gray-700 hover:bg-gray-100' }}">{{ $label }}</a>
-                                        @endforeach
-                                    </div>
-                                @endforeach
-                            </div>
-                        </x-slot>
-                    </x-dropdown>
-                @endif
-
-                <x-dropdown align="right" width="48">
-                    <x-slot name="trigger">
-                        <button class="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-gray-500 bg-white hover:text-gray-700 focus:outline-none transition ease-in-out duration-150">
-                            <div>{{ Auth::user()->name }}</div>
-                            <div class="ms-1">
-                                <svg class="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
-                                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
-                                </svg>
-                            </div>
-                        </button>
-                    </x-slot>
-
-                    <x-slot name="content">
-                        @foreach ($navAccountItems as [$label, $route])
-                            <x-dropdown-link :href="route($route)">{{ $label }}</x-dropdown-link>
-                        @endforeach
-                        <form method="POST" action="{{ route('logout') }}" class="border-t border-gray-100 mt-1 pt-1">
-                            @csrf
-                            <x-dropdown-link :href="route('logout')" onclick="event.preventDefault(); this.closest('form').submit();">
-                                {{ __('Đăng xuất') }}
-                            </x-dropdown-link>
-                        </form>
-                    </x-slot>
-                </x-dropdown>
-            </div>
-
-            <!-- Mobile: avatar mở "Thêm" -->
-            <div class="flex items-center sm:hidden">
+            {{-- Menu tài khoản v2: PC = nút avatar + tên mở panel 460px; Mobile = avatar tròn mở panel gần full màn hình.
+                 Gồm cả khối Quản trị (theo quyền) và Đăng xuất, thay cho dropdown Quản trị/tài khoản cũ. --}}
+            <div class="flex items-center sm:ms-6 gap-1">
                 @if ($navUiNew)
-                    <a href="{{ route('dashboard') }}" class="relative inline-flex items-center justify-center w-11 h-11 text-gray-700" aria-label="Thông báo{{ $shopeeFashionBadgeCount > 0 ? ' ('.$shopeeFashionBadgeCount.' đơn cần xử lý)' : '' }}">
+                    <a href="{{ route('dashboard') }}" class="sm:hidden relative inline-flex items-center justify-center w-11 h-11 text-gray-700" aria-label="Thông báo{{ $shopeeFashionBadgeCount > 0 ? ' ('.$shopeeFashionBadgeCount.' đơn cần xử lý)' : '' }}">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/></svg>
                         @if ($shopeeFashionBadgeCount > 0 || $pendingWithdrawCount > 0)
                             <span class="absolute top-2 right-2.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-white"></span>
                         @endif
                     </a>
-                    <button @click="showMore = true" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#079b5b] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" aria-label="Tài khoản và chức năng khác">
-                        <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 100-9 4.5 4.5 0 000 9zm-8 8.25a8 8 0 0116 0 .75.75 0 01-.75.75H4.75a.75.75 0 01-.75-.75z"/></svg>
-                    </button>
-                @else
-                <button @click="showMore = true" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-emerald-700 text-white font-bold text-lg focus:outline-none" aria-label="Thêm">
-                    {{ $navUserInitial }}
-                </button>
                 @endif
+
+                <div class="am-wrap" data-testid="account-menu" @click.outside="accOpen = false">
+                    {{-- PC: nút avatar + tên. --}}
+                    <div class="hidden sm:block">
+                        <button type="button" class="am-btn" data-testid="account-menu-trigger"
+                                @click="accOpen = !accOpen"
+                                :aria-expanded="accOpen ? 'true' : 'false'"
+                                :aria-label="accOpen ? 'Đóng menu tài khoản' : 'Mở menu tài khoản'"
+                                aria-haspopup="true" aria-controls="am-panel" aria-expanded="false" aria-label="Mở menu tài khoản">
+                            <span class="am-avatar-sm">
+                                <span class="am-ini">{{ $amInitials }}</span>
+                                <svg class="am-x" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18 M6 6l12 12"/></svg>
+                            </span>
+                            <span class="am-name">{{ $navUser->name }}</span>
+                            <svg class="am-caret" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                        </button>
+                    </div>
+                    {{-- Mobile: nút tròn dựng bằng class Tailwind (cùng kiểu nút avatar cũ) để luôn đúng hình tròn 44px. --}}
+                    <button type="button" class="sm:hidden inline-flex shrink-0 items-center justify-center w-11 h-11 rounded-full bg-[#079b5b] text-white font-bold text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" data-testid="account-menu-trigger-mobile"
+                            @click="accOpen = !accOpen" :aria-expanded="accOpen ? true : false" aria-haspopup="true" aria-controls="am-panel" aria-expanded="false" aria-label="Tài khoản">
+                        <span x-show="!accOpen">{{ $amInitials }}</span>
+                        <svg x-show="accOpen" x-cloak style="display:none" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18 M6 6l12 12"/></svg>
+                    </button>
+
+                    {{-- Nền tối chỉ hiện ở mobile (CSS ẩn ở PC); bấm vào để đóng. --}}
+                    <button type="button" class="am-backdrop" :class="{ 'am-open': accOpen }" x-show="accOpen" x-cloak @click="accOpen = false" aria-label="Đóng menu tài khoản" tabindex="-1"></button>
+
+                    <div id="am-panel" class="am-panel" role="dialog" aria-label="Menu tài khoản" x-show="accOpen" x-cloak
+                         x-transition:enter="transition ease-out duration-150"
+                         x-transition:enter-start="opacity-0 scale-95"
+                         x-transition:enter-end="opacity-100 scale-100"
+                         x-transition:leave="transition ease-in duration-100"
+                         x-transition:leave-start="opacity-100"
+                         x-transition:leave-end="opacity-0"
+                         style="display: none;">
+                        <div class="am-top">
+                            <a class="am-user" href="{{ route('profile.edit') }}">
+                                <span class="am-p-avatar">{{ $amInitials }}</span>
+                                <span class="am-user-t">
+                                    <span class="am-p-name">{{ $navUser->name }}</span>
+                                    <span class="am-p-email">{{ $navUser->email }}</span>
+                                </span>
+                                <span class="am-go">Hồ sơ {!! $amSvg('chevR', 16) !!}</span>
+                            </a>
+                            @if ($amAdminCount > 0)
+                                <details class="am-admin" data-testid="nav-admin-menu" @if ($navIsAdmin) open @endif
+                                         x-init="try { if (localStorage.getItem('accAdminOpen') === '1') $el.open = true } catch (e) {}"
+                                         @toggle="try { localStorage.setItem('accAdminOpen', $el.open ? '1' : '0') } catch (e) {}">
+                                    <summary data-testid="nav-admin-trigger">
+                                        <span class="am-admin-ic">{!! $amSvg('shield', 17) !!}</span>
+                                        <span style="font-weight:600;flex:1">Quản trị</span>
+                                        <span class="am-pill am-gray" style="font-size:12px">{{ $amAdminCount }} mục</span>
+                                        <span class="am-admin-caret">{!! $amSvg('chevD') !!}</span>
+                                    </summary>
+                                    <div class="am-admin-cols" style="--am-cols: {{ count($navAdminGroups) }}">
+                                        @foreach ($navAdminGroups as $group => $items)
+                                            <div class="am-admin-col">
+                                                <div class="am-admin-group">{{ $group }}</div>
+                                                @foreach ($items as [$label, $route, $pattern])
+                                                    <a href="{{ route($route) }}" @if (request()->routeIs($pattern)) aria-current="page" @endif>{{ $label }}</a>
+                                                @endforeach
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </details>
+                            @endif
+                            <div class="am-apps" role="group" aria-label="Chuyển ứng dụng">
+                                <a class="am-app {{ $amInCard ? '' : 'am-on' }}" href="{{ route('dashboard') }}" @if (! $amInCard) aria-current="page" @endif>
+                                    <span class="am-app-head">
+                                        <span class="am-app-ic am-green">{!! $amSvg('bag') !!}</span>
+                                        @if (! $amInCard)
+                                            <span class="am-pill am-green">{!! $amSvg('check', 11, 3) !!}Đang dùng</span>
+                                        @else
+                                            <span style="color:var(--text-4)">{!! $amSvg('ext') !!}</span>
+                                        @endif
+                                    </span>
+                                    <span class="am-app-t"><span class="am-app-name">Hoàn Tiền AFF</span><span class="am-app-sub">Mua sắm hoàn tiền</span></span>
+                                </a>
+                                <a class="am-app {{ $amInCard ? 'am-on' : '' }}" href="https://hoantien.xyz/thetindung" @if ($amInCard) aria-current="page" @endif>
+                                    <span class="am-app-head">
+                                        <span class="am-app-ic am-blue">{!! $amSvg('card') !!}</span>
+                                        @if ($amInCard)
+                                            <span class="am-pill am-green">{!! $amSvg('check', 11, 3) !!}Đang dùng</span>
+                                        @else
+                                            <span style="color:var(--text-4)">{!! $amSvg('ext') !!}</span>
+                                        @endif
+                                    </span>
+                                    <span class="am-app-t"><span class="am-app-name">Thẻ tín dụng</span><span class="am-app-sub">Tối ưu hoàn tiền thẻ</span></span>
+                                </a>
+                            </div>
+                        </div>
+
+                        <div class="am-sec">
+                            <div class="am-sec-h">Tài khoản &amp; tiện ích</div>
+                            <div class="am-grid2">
+                                @foreach ($amAccountTiles as [$label, $sub, $route, $pattern, $icon])
+                                    <a class="am-tile am-acc" href="{{ route($route) }}" @if (request()->routeIs($pattern)) aria-current="page" @endif>
+                                        <span class="am-chip">{!! $amSvg($icon) !!}</span>
+                                        <span class="am-tile-t"><span class="am-tile-title">{{ $label }}</span><span class="am-tile-sub">{{ $sub }}</span></span>
+                                    </a>
+                                @endforeach
+                                <button type="button" class="am-tile am-acc" @click="accOpen = false; showSupport = true">
+                                    <span class="am-chip">{!! $amSvg('headset') !!}</span>
+                                    <span class="am-tile-t"><span class="am-tile-title">Hỗ trợ</span><span class="am-tile-sub">Zalo, email</span></span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="am-sec">
+                            <div class="am-sec-h">Các tiện ích khác</div>
+                            <div class="am-grid4">
+                                <a class="am-tile am-util" href="{{ route('price-comparison.index') }}" @if (request()->routeIs('price-comparison.*')) aria-current="page" @endif>
+                                    <span class="am-chip">{!! $amSvg('tag') !!}</span><span class="am-util-t">So sánh giá</span>
+                                </a>
+                                <a class="am-tile am-util" href="{{ route('promotion-news.index') }}" @if (request()->routeIs('promotion-news.*')) aria-current="page" @endif>
+                                    <span class="am-chip">{!! $amSvg('news') !!}</span><span class="am-util-t">Tin tức KM</span>
+                                </a>
+                                @if ($travelPlatforms->isNotEmpty())
+                                    <button type="button" class="am-tile am-util" @click="accTravel = !accTravel" :aria-expanded="accTravel ? 'true' : 'false'" aria-expanded="false" aria-controls="am-travel">
+                                        <span class="am-chip">{!! $amSvg('plane') !!}</span><span class="am-util-t">Đặt vé,<br>khách sạn</span>
+                                    </button>
+                                @endif
+                                <button type="button" class="am-tile am-util am-soon" aria-disabled="true" title="Đang phát triển" @click.prevent>
+                                    <span class="am-chip">{!! $amSvg('grid') !!}</span><span class="am-util-t">Xem thêm</span><span class="am-pill am-gray am-xs">Sắp có</span>
+                                </button>
+                            </div>
+                            @if ($travelPlatforms->isNotEmpty())
+                                <div id="am-travel" class="am-travel" x-show="accTravel" x-cloak style="display: none;">
+                                    @foreach ($travelPlatforms as $platform)
+                                        <a href="{{ $platform['url'] }}" target="_blank" rel="noopener noreferrer">
+                                            <span>{{ $platform['name'] }}</span>
+                                            <span style="color:var(--text-4)">{!! $amSvg('ext', 16) !!}</span>
+                                        </a>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
+
+                        <div class="am-foot">
+                            <form method="POST" action="{{ route('logout') }}">
+                                @csrf
+                                <button type="submit" class="am-logout">{!! $amSvg('logout') !!}Đăng xuất</button>
+                            </form>
+                            <span class="am-domain">hoantien.xyz</span>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -297,63 +427,118 @@ $travelPlatforms = collect(config('travel.platforms'))
     </x-bottom-sheet>
     </div>
 
-    {{-- Bottom Sheet: Hỗ trợ --}}
-    <x-bottom-sheet show="showSupport" title="Hỗ trợ">
-        {{-- Zalo cá nhân --}}
-        <div class="bg-gray-50 rounded-2xl p-4 space-y-3">
-            <div class="flex items-center gap-2">
-                <span class="text-lg" aria-hidden="true">💬</span>
-                <span class="font-semibold text-gray-800 text-sm">Zalo hỗ trợ</span>
+    {{-- Bottom Sheet: Hỗ trợ khách hàng --}}
+    <x-bottom-sheet show="showSupport">
+        <div class="flex items-start gap-3" data-testid="support-sheet-head">
+            <span class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">{!! $amSvg('headset', 28) !!}</span>
+            <div class="min-w-0 flex-1">
+                <h3 class="text-xl font-extrabold leading-tight text-gray-900">Hỗ trợ khách hàng</h3>
+                <p class="mt-0.5 text-sm text-gray-500">Giải đáp thắc mắc • Hướng dẫn • Góp ý</p>
             </div>
-            <p class="text-sm text-gray-500 font-mono tracking-wide">090***990</p>
-            <a href="https://zalo.me/0908505990"
-               target="_blank" rel="noopener noreferrer"
-               class="inline-flex items-center justify-center w-full h-11 bg-blue-500 hover:bg-blue-600 active:bg-blue-700 text-white font-semibold text-sm rounded-xl transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
+            <button type="button" @click="showSupport = false" class="-mr-1 -mt-1 rounded-full p-1.5 text-gray-400 hover:text-gray-600" aria-label="Đóng">
+                <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+            <a href="{{ route('guide.show', 'cau-hoi-thuong-gap') }}" class="flex flex-col items-center gap-2 rounded-2xl bg-emerald-50 px-1.5 py-4 text-center text-[13px] font-bold leading-tight text-gray-900">
+                <span class="text-emerald-600">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M9.7 9.5a2.4 2.4 0 1 1 3.4 2.2c-.7.4-1.1.9-1.1 1.6 M12 16.2h.01"/></svg>
+                </span>
+                <span>Câu hỏi thường gặp (FAQ)</span>
+            </a>
+            <a href="{{ route('guide.index') }}" class="flex flex-col items-center gap-2 rounded-2xl bg-sky-50 px-1.5 py-4 text-center text-[13px] font-bold leading-tight text-gray-900">
+                <span class="text-sky-600">{!! $amSvg('book', 30, 1.8) !!}</span>
+                <span>Hướng dẫn sử dụng</span>
+            </a>
+            <a href="mailto:tintuctonghop101@gmail.com?subject={{ rawurlencode('Góp ý / báo lỗi HoanTien.xyz') }}" class="flex flex-col items-center gap-2 rounded-2xl bg-violet-50 px-1.5 py-4 text-center text-[13px] font-bold leading-tight text-gray-900">
+                <span class="text-violet-600">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1v3l3.5-3H17a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/><path d="M7.5 7.5h7 M7.5 11h4 M21 8v10a2 2 0 0 1-2 2h-1"/></svg>
+                </span>
+                <span>Góp ý &amp; báo lỗi</span>
+            </a>
+        </div>
+
+        <div class="border-t border-gray-100 pt-4">
+            <h4 class="text-lg font-extrabold text-gray-900">Liên hệ nhanh với chúng tôi</h4>
+        </div>
+
+        {{-- Zalo cá nhân --}}
+        <div class="space-y-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
+            <div class="flex items-center gap-3">
+                <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sm font-extrabold text-blue-600">Zalo</span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-base font-bold text-gray-900">Hỗ trợ qua Zalo</p>
+                    <p class="text-sm text-gray-500">Phản hồi nhanh trong giờ làm việc</p>
+                </div>
+                <span class="text-gray-400">{!! $amSvg('chevR', 20) !!}</span>
+            </div>
+            <a href="https://zalo.me/0908505990" target="_blank" rel="noopener noreferrer"
+               class="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-300"
                aria-label="Mở Zalo hỗ trợ">
-                Mở Zalo
+                <span class="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-blue-600">Zalo</span>
+                Mở Zalo hỗ trợ
             </a>
         </div>
 
         {{-- Nhóm Zalo --}}
-        <div class="bg-gray-50 rounded-2xl p-4 space-y-3">
-            <div class="flex items-center gap-2">
-                <span class="text-lg" aria-hidden="true">👥</span>
-                <span class="font-semibold text-gray-800 text-sm">Nhóm Săn Voucher, Deal Hot Shopee</span>
+        <div class="space-y-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
+            <div class="flex items-start gap-3">
+                <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-600">{!! $amSvg('users', 26) !!}</span>
+                <div class="min-w-0 flex-1 space-y-1.5">
+                    <p class="text-base font-bold leading-snug text-gray-900">Nhóm Săn Voucher, Deal Hot Shopee</p>
+                    <ul class="space-y-1 text-sm text-gray-600">
+                        @foreach (['Voucher Shopee mới nhất', 'Mã giảm giá hấp dẫn', 'Deal Hot mỗi ngày', 'Thông báo cập nhật HoanTien.xyz'] as $perk)
+                            <li class="flex items-center gap-2">
+                                <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">{!! $amSvg('check', 12, 3) !!}</span>{{ $perk }}
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
+                <span class="text-gray-400">{!! $amSvg('chevR', 20) !!}</span>
             </div>
-            <div class="text-sm text-gray-500 leading-relaxed space-y-1">
-                <p>Tham gia nhóm để nhận:</p>
-                <ul class="list-disc list-inside space-y-0.5">
-                    <li>Voucher Shopee mới nhất</li>
-                    <li>Mã giảm giá</li>
-                    <li>Deal Hot mỗi ngày</li>
-                    <li>Thông báo cập nhật HoanTien.xyz</li>
-                </ul>
-            </div>
-            <a href="https://zalo.me/g/zrlr2wd7pxkeqnjjfyus"
-               target="_blank" rel="noopener noreferrer"
-               class="inline-flex items-center justify-center w-full h-11 bg-blue-500 hover:bg-blue-600 active:bg-blue-700 text-white font-semibold text-sm rounded-xl transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
+            <a href="https://zalo.me/g/zrlr2wd7pxkeqnjjfyus" target="_blank" rel="noopener noreferrer"
+               class="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 text-sm font-bold text-white shadow-sm transition-colors hover:bg-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-300"
                aria-label="Tham gia nhóm Zalo">
-                Tham gia nhóm
+                {!! $amSvg('users', 18) !!}Tham gia nhóm
             </a>
         </div>
 
         {{-- Email --}}
-        <div class="bg-gray-50 rounded-2xl p-4 space-y-3">
-            <div class="flex items-center gap-2">
-                <span class="text-lg" aria-hidden="true">📧</span>
-                <span class="font-semibold text-gray-800 text-sm">Email</span>
+        <div class="space-y-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
+            <div class="flex items-center gap-3">
+                <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-500">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+                </span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-base font-bold text-gray-900">Hỗ trợ qua Email</p>
+                    <p class="text-sm text-gray-500">Gửi yêu cầu, thắc mắc chi tiết</p>
+                    <p class="select-all break-all text-xs text-gray-400">tintuctonghop101@gmail.com</p>
+                </div>
+                <span class="text-gray-400">{!! $amSvg('chevR', 20) !!}</span>
             </div>
-            <p class="text-sm text-gray-500 select-all">tintuctonghop101@gmail.com</p>
             <a href="mailto:tintuctonghop101@gmail.com"
-               class="inline-flex items-center justify-center w-full h-11 bg-blue-500 hover:bg-blue-600 active:bg-blue-700 text-white font-semibold text-sm rounded-xl transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
+               class="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-blue-500 bg-white text-sm font-bold text-blue-600 transition-colors hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-300"
                aria-label="Gửi Email">
-                Gửi Email
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Gửi Email
             </a>
         </div>
 
+        {{-- Giờ hỗ trợ --}}
+        <div class="flex items-center gap-3 rounded-2xl bg-emerald-50 px-4 py-3.5">
+            <span class="text-emerald-600">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </span>
+            <div class="min-w-0 flex-1">
+                <p class="text-base font-bold text-emerald-700">Thời gian hỗ trợ</p>
+                <p class="text-sm text-gray-600">Thứ 2 – Chủ nhật: 08:00 – 22:00</p>
+            </div>
+            <span class="text-emerald-500">{!! $amSvg('headset', 40, 1.6) !!}</span>
+        </div>
+
         {{-- Thông điệp --}}
-        <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4">
-            <p class="text-xs sm:text-sm text-amber-800 leading-relaxed">
+        <div class="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+            <p class="text-xs leading-relaxed text-amber-800 sm:text-sm">
                 🎁 Mua Shopee qua HoanTien.xyz để được hoàn lại từ 50%–70% hoa hồng Affiliate (tùy từng sản phẩm và chính sách áp dụng). Nếu đã mua sắm, đừng bỏ lỡ khoản tiền hoàn dành cho bạn!
             </p>
         </div>

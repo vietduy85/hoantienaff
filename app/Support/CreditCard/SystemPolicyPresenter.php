@@ -25,22 +25,26 @@ class SystemPolicyPresenter
     public function template(PolicyTemplate $template, bool $withDetails = false): array
     {
         // Bản version "đang phát hành cho user mới" = DEFAULT, fallback về current.
-        $blueprint = $template->defaultBlueprint();
+        $blueprint = $this->presentedBlueprint($template);
 
         $data = [
             'id' => $template->id,
             'name' => $template->name,
             'description' => $template->description,
+            'user_notice' => $template->user_notice,
+            'option_hint' => $template->option_hint,
+            'cashback_cycle' => $template->cashback_cycle ?? PolicyTemplate::CYCLE_STATEMENT,
             'scope' => $template->scope,
             'is_system' => $template->isSystemScope(),
             'is_builtin' => (bool) $template->is_builtin,
             'is_active' => (bool) $template->is_active,
             'default_version_id' => $template->default_version_id,
-            'default_version_no' => $template->default_version_id === null
-                ? null
-                : $this->safeBlueprint($template, $template->default_version_id)?->version_no,
+            'default_version_no' => $this->defaultVersionNo($template),
             'version_no' => $blueprint?->version_no,
-            'blueprint_count' => $template->blueprints()->count(),
+            // Trang danh sách eager-load `blueprints` ⇒ đếm trong bộ nhớ.
+            'blueprint_count' => $template->relationLoaded('blueprints')
+                ? $template->blueprints->count()
+                : $template->blueprints()->count(),
             'tiers_count' => $blueprint === null ? 0 : $this->countTiers($blueprint),
             'categories_count' => $blueprint === null ? 0 : $this->countCategories($blueprint),
             'effective_from' => $blueprint?->effective_from?->toDateString(),
@@ -107,6 +111,50 @@ class SystemPolicyPresenter
     /**
      * Version mặc định có còn tồn tại trong blueprint của template không.
      */
+    /**
+     * Số version của blueprint MẶC ĐỊNH, chỉ khi `default_version_id` trỏ đúng blueprint
+     * của chính template. Dùng lại relation `defaultVersion` đã nạp (trang danh sách
+     * eager-load) thay vì query thêm cho mỗi template.
+     */
+    private function defaultVersionNo(PolicyTemplate $template): ?int
+    {
+        if ($template->default_version_id === null) {
+            return null;
+        }
+
+        // `blueprints` chỉ gồm blueprint của CHÍNH template (user_card_id NULL) ⇒ khớp
+        // id là đủ điều kiện như `safeBlueprint()`.
+        if ($template->relationLoaded('blueprints')) {
+            return $template->blueprints->firstWhere('id', (int) $template->default_version_id)?->version_no;
+        }
+
+        return $this->safeBlueprint($template, (int) $template->default_version_id)?->version_no;
+    }
+
+    /**
+     * Cùng ngữ nghĩa `PolicyTemplate::defaultBlueprint()` (default hợp lệ, không thì
+     * version ACTIVE cao nhất) nhưng chọn trong `blueprints` đã eager-load nếu có —
+     * tránh 1 query/template ở trang danh sách.
+     */
+    private function presentedBlueprint(PolicyTemplate $template): ?Policy
+    {
+        if (! $template->relationLoaded('blueprints')) {
+            return $template->defaultBlueprint();
+        }
+
+        $blueprints = $template->blueprints;
+
+        if ($template->default_version_id !== null
+            && ($default = $blueprints->firstWhere('id', (int) $template->default_version_id)) !== null) {
+            return $default;
+        }
+
+        return $blueprints
+            ->where('status', Policy::STATUS_ACTIVE)
+            ->sortByDesc('version_no')
+            ->first();
+    }
+
     private function safeBlueprint(PolicyTemplate $template, int $defaultVersionId): ?Policy
     {
         return PolicyVersion::query()
@@ -224,11 +272,22 @@ class SystemPolicyPresenter
 
     private function countTiers(Policy $blueprint): int
     {
-        return $blueprint->tiers()->count();
+        return $blueprint->relationLoaded('tiers') ? $blueprint->tiers->count() : $blueprint->tiers()->count();
     }
 
     private function countCategories(Policy $blueprint): int
     {
+        // Đã eager-load `tiers.tierCategoryRules` (trang danh sách) ⇒ đếm trong bộ nhớ,
+        // cùng ngữ nghĩa COUNT(DISTINCT category_id) (bỏ NULL của fallback/combo).
+        if ($blueprint->relationLoaded('tiers')
+            && $blueprint->tiers->every(fn (PolicyTier $tier) => $tier->relationLoaded('tierCategoryRules'))) {
+            return $blueprint->tiers
+                ->flatMap(fn (PolicyTier $tier) => $tier->tierCategoryRules->pluck('category_id'))
+                ->filter(fn ($id) => $id !== null)
+                ->unique()
+                ->count();
+        }
+
         return (int) PolicyTierCategory::query()
             ->whereIn('tier_id', PolicyTier::query()->where('policy_id', $blueprint->id)->select('id'))
             ->distinct()

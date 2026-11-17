@@ -6,6 +6,7 @@ use App\Models\AffiliateOrderItem;
 use App\Models\PushSubscription;
 use App\Models\User;
 use App\Services\AddLiveTag\ShopeeApiSyncService;
+use App\Services\AddLiveTag\ShopeeInvalidCommissionAlert;
 use App\Services\Push\WebPushSender;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -177,5 +178,22 @@ class ShopeeInvalidCommissionTest extends TestCase
             ->assertOk()
             ->assertSee('Không hợp lệ')
             ->assertSee('không tính hoa hồng cho đơn này');
+    }
+
+    public function test_screen_lists_only_invalid_orders_from_last_7_days(): void
+    {
+        foreach (['SP-IN' => '2026-10-28 08:00:00', 'SP-OUT' => '2026-10-27 20:00:00'] as $orderId => $orderedAt) {
+            AffiliateOrderItem::factory()->create([
+                'platform' => 'Shopee',
+                'order_id' => $orderId,
+                'affiliate_status' => AffiliateOrderItem::STATUS_CANCELLED,
+                'commission_status' => 'Chưa chốt',
+                'ordered_at' => $orderedAt,
+            ]);
+        }
+
+        $orders = app(ShopeeInvalidCommissionAlert::class)->recent();
+
+        $this->assertSame(['SP-IN'], $orders->pluck('order_id')->all());
     }
 }

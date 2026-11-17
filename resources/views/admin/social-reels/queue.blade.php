@@ -18,6 +18,8 @@
             <div class="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700">{{ $errors->first() }}</div>
         @endif
 
+        @include('admin.social-reels.partials.account-switcher')
+
         @if (session('bot_token'))
             <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm space-y-2" data-testid="bot-token">
                 <p class="font-semibold text-amber-800">Mã bot (chỉ hiện lần này, không gửi cho ai):</p>

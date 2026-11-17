@@ -24,6 +24,8 @@
             </div>
         @endif
 
+        @include('admin.social-reels.partials.account-switcher')
+
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 text-sm space-y-1.5" data-testid="reels-status">
             <p>
                 Tính năng trên trang chủ:
@@ -359,18 +361,12 @@
                 Khi khách bấm "Mua ngay", hệ thống chọn 1 Reels đang bật trong Kho: ưu tiên Reels có từ khoá khớp tên sản phẩm, không khớp thì dùng Reels chung (không từ khoá). Trong nhóm đó:
             </p>
             <ul class="text-xs text-gray-500 space-y-0.5 list-disc list-inside">
-                <li><b>Cân bằng:</b> chọn Reels ít được dùng nhất, lâu chưa comment nhất (mặc định cũ, không dùng hạn mức).</li>
-                <li><b>Ngẫu nhiên:</b> chọn ngẫu nhiên trong các Reels còn hạn mức.</li>
-                <li><b>Lần lượt:</b> dồn vào Reels đầu tiên cho đến khi đủ hạn mức rồi sang Reels kế tiếp; hết một vòng thì quay lại từ đầu.</li>
+                <li><b>Cân bằng:</b> chọn Reels ít được dùng nhất, lâu chưa comment nhất.</li>
+                <li><b>Ngẫu nhiên:</b> chọn ngẫu nhiên trong các Reels còn quota.</li>
+                <li><b>Lần lượt:</b> dồn vào Reels đầu tiên cho đến khi hết quota rồi sang Reels kế tiếp.</li>
             </ul>
-            <p class="text-gray-700">Hiện đang dùng: <b data-testid="pick-current">{{ $pickLabels[$pickMode] }}</b>@if ($pickMode !== 'balanced'), tối đa <b>{{ $pickMax }}</b> comment mỗi Reels rồi chuyển Reels khác @endif</p>
-            @if ($pickMode !== 'balanced' && $reels->where('is_active', true)->isNotEmpty())
-                <p class="text-xs text-gray-500">Vòng hiện tại:
-                    @foreach ($reels->where('is_active', true) as $r)
-                        <span class="inline-block mr-2">Reels #{{ $r->id }}: <b>{{ min($pickCounts[$r->id] ?? 0, $pickMax) }}/{{ $pickMax }}</b></span>
-                    @endforeach
-                </p>
-            @endif
+            <p class="text-gray-700">Hiện đang dùng: <b data-testid="pick-current">{{ $pickLabels[$pickMode] }}</b>, quota tối đa <b>{{ $pickMax }}</b> comment mỗi Reels.</p>
+            <p class="text-xs text-gray-500">Reels đủ quota chuyển sang kho <b>Tạm ngưng do đủ quota</b> và không được chọn nữa. Tính comment đang chờ, đang đăng và đã đăng (không tính comment thử, comment lỗi).</p>
 
             @if ($canEditApi)
                 <form method="POST" action="{{ route('admin.social-reels.pick') }}" class="flex flex-wrap items-end gap-3">
@@ -385,23 +381,35 @@
                         </select>
                     </label>
                     <label class="space-y-1">
-                        <span class="block text-xs text-gray-500">Tối đa comment / Reels rồi chuyển Reels khác</span>
+                        <span class="block text-xs text-gray-500">Quota tối đa comment / Reels</span>
                         <input type="number" name="max" min="1" max="{{ \App\Services\Social\ReelCommentService::MAX_PICK_MAX }}" value="{{ $pickMax }}" class="w-24 rounded-lg border-gray-200 text-sm">
                     </label>
                     <button type="submit" class="px-3 py-2 rounded-xl bg-gray-800 text-white text-sm font-semibold hover:bg-gray-900">Lưu</button>
                 </form>
-                <p class="text-xs text-gray-400">Lưu sẽ bắt đầu một vòng đếm mới. Hạn mức áp dụng cho Ngẫu nhiên và Lần lượt.</p>
+                <p class="text-xs text-gray-400">Quota áp dụng cho mọi cách chọn. Đổi quota thì kho "đang dùng" và "hết quota" được phân loại lại ngay.</p>
             @else
                 <p class="text-xs text-gray-500">Chỉ Admin được đổi cách chọn Reels.</p>
             @endif
         </div>
 
-        {{-- Danh sách --}}
-        <h3 class="font-semibold text-gray-800 px-1" data-testid="reel-list-title">
-            🎬 Kho Reels hiện tại
-            <span class="ml-1 text-xs font-medium text-gray-500">({{ $reels->count() }} Reels, {{ $reels->where('is_active', true)->count() }} đang bật)</span>
+        {{-- Danh sách: kho đang dùng và kho tạm ngưng do đủ quota (phân loại theo quota hiện tại) --}}
+        @php
+            [$quotaFullReels, $inUseReels] = $reels->partition(fn ($r) => ($quotaUsed[$r->id] ?? 0) >= $pickMax);
+            $reelGroups = [
+                ['testid' => 'reel-list-title', 'title' => '🎬 Kho Reels đang dùng', 'items' => $inUseReels, 'empty' => $reels->isEmpty() ? 'Chưa có Reels nào trong kho.' : 'Không còn Reels nào còn quota: tăng quota hoặc thêm Reels mới.'],
+                ['testid' => 'reel-quota-full-title', 'title' => '⛔ Kho Reels tạm ngưng do đủ quota', 'items' => $quotaFullReels, 'empty' => null],
+            ];
+        @endphp
+        @foreach ($reelGroups as $group)
+        @continue($group['empty'] === null && $group['items']->isEmpty())
+        <h3 class="font-semibold text-gray-800 px-1" data-testid="{{ $group['testid'] }}">
+            {{ $group['title'] }}
+            <span class="ml-1 text-xs font-medium text-gray-500">({{ $group['items']->count() }} Reels, {{ $group['items']->where('is_active', true)->count() }} đang bật)</span>
         </h3>
-        @forelse ($reels as $reel)
+        @forelse ($group['items'] as $reel)
+            @php
+                $reelUsed = $quotaUsed[$reel->id] ?? 0;
+            @endphp
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-2" data-testid="reel-row">
                 <div class="flex flex-wrap items-center gap-2 text-sm">
                     <span class="px-2 py-0.5 rounded-full text-xs font-medium {{ $reel->platform === SocialReel::FACEBOOK ? 'bg-sky-100 text-sky-800' : 'bg-pink-100 text-pink-800' }}">{{ $reel->platformLabel() }}</span>
@@ -413,12 +421,16 @@
                     @unless ($reel->is_active)
                         <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Tạm dừng</span>
                     @endunless
+                    @if ($reelUsed >= $pickMax)
+                        <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700" data-testid="reel-quota-full">Hết quota</span>
+                    @endif
                     <b class="text-gray-800">{{ $reel->title ?: 'Reels #'.$reel->id }}</b>
                 </div>
                 <a href="{{ $reel->permalink }}" target="_blank" rel="noopener noreferrer" class="block text-xs text-sky-700 break-all hover:underline">{{ $reel->permalink }}</a>
                 <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
                     <span>Từ khoá: <b class="text-gray-700">{{ $reel->keywords ?: 'Reels chung' }}</b></span>
                     <span>💬 <b class="text-gray-700">{{ number_format($reel->usage_count, 0, ',', '.') }}</b> comment</span>
+                    <span data-testid="reel-quota">Quota: <b class="{{ $reelUsed >= $pickMax ? 'text-red-700' : 'text-gray-700' }}">{{ $reelUsed }}/{{ $pickMax }}</b></span>
                     @if ($reel->last_comment_at)
                         <span>Lần cuối: {{ $reel->last_comment_at->format('d/m H:i') }}</span>
                     @endif
@@ -470,8 +482,9 @@
                 </div>
             </div>
         @empty
-            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 text-center text-gray-400 text-sm">Chưa có Reels nào trong kho.</div>
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 text-center text-gray-400 text-sm">{{ $group['empty'] }}</div>
         @endforelse
+        @endforeach
 
         {{-- Lịch sử comment --}}
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">

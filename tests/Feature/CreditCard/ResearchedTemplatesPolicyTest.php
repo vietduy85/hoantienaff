@@ -77,7 +77,8 @@ class ResearchedTemplatesPolicyTest extends TestCase
                     'rules' => [
                         ['cat' => 've-may-bay-du-lich', 'percent' => '20.000', 'counts_cap' => true],
                         ['cat' => 'khach-san-luu-tru', 'percent' => '20.000', 'counts_cap' => true],
-                        ['cat' => 'chi-tieu-nuoc-ngoai', 'percent' => '10.000', 'counts_cap' => true],
+                        ['cat' => 'chi-tieu-nuoc-ngoai-offline', 'percent' => '10.000', 'counts_cap' => true],
+                        ['cat' => 'chi-tieu-nuoc-ngoai', 'percent' => '5.000', 'counts_cap' => true],
                     ],
                 ],
             ],
@@ -159,7 +160,7 @@ class ResearchedTemplatesPolicyTest extends TestCase
         'shinhan-365-cashback-platinum' => [
             'bank' => 'shbvn',
             'name' => 'Shinhan 365 Cashback Platinum',
-            'match' => '365 cashback',
+            'match' => '365',
             'tiers' => [
                 [
                     'name' => 'Bậc 1 – Dưới 3 triệu',
@@ -177,7 +178,7 @@ class ResearchedTemplatesPolicyTest extends TestCase
                     'fallback' => ['percent' => '0.400', 'counts_cap' => false, 'min_tx' => null],
                     'rules' => [
                         ['cat' => 'sieu-thi-tien-loi', 'percent' => '10.000', 'counts_cap' => true],
-                        ['cat' => 'chi-tieu-nuoc-ngoai', 'percent' => '3.000', 'counts_cap' => false, 'cap_cat' => 200000],
+                        ['cat' => 'chi-tieu-nuoc-ngoai-offline', 'percent' => '3.000', 'counts_cap' => false, 'cap_cat' => 200000],
                     ],
                 ],
             ],
@@ -384,6 +385,445 @@ class ResearchedTemplatesPolicyTest extends TestCase
                 ],
             ],
         ],
+        'hsbc-live-plus' => [
+            'bank' => 'hsbc',
+            'name' => 'HSBC Live+',
+            'match' => 'live+',
+            'tiers' => [
+                [
+                    'name' => 'Toàn bộ chi tiêu hợp lệ',
+                    'min' => 0,
+                    'max' => null,
+                    'cap' => '200000.00',
+                    'fallback' => ['percent' => '0.300', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        // Engine xếp rule danh mục trước, rule combo sau.
+                        ['cat' => 'ung-dung-so-dich-vu-giai-tri', 'percent' => '1.000'],
+                        ['combo' => 'hsbc-live-plus-an-uong-mua-sam', 'percent' => '6.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'acb-visa-signature' => [
+            'bank' => 'acb',
+            'name' => 'ACB Visa Signature',
+            'match' => 'visa signature',
+            'tiers' => [
+                [
+                    'name' => 'Toàn bộ chi tiêu hợp lệ',
+                    'min' => 0,
+                    'max' => null,
+                    'cap' => '500000.00',
+                    'fallback' => ['percent' => '1.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['combo' => 'acb-visa-signature-uu-dai', 'percent' => '5.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'mb-jcb-classic-gold' => [
+            'bank' => 'mb',
+            'name' => 'MB JCB Gold / Classic / Modern Youth',
+            'match' => 'jcb gold',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 500.000đ',
+                    'min' => 0,
+                    'max' => 500000,
+                    'cap' => null,
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 500.000đ',
+                    'min' => 500000,
+                    'max' => null,
+                    'cap' => '200000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'ung-dung-so-dich-vu-giai-tri', 'percent' => '10.000', 'cap_cat' => 100000, 'counts_cap' => true],
+                        ['cat' => 'goi-xe-di-chuyen', 'percent' => '10.000', 'cap_cat' => 100000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'techcombank-everyday' => [
+            'bank' => 'tcb',
+            'name' => 'Techcombank Everyday',
+            'match' => 'everyday',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 15 triệu',
+                    'min' => 0,
+                    'max' => 15000000,
+                    'cap' => '500000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'chi-tieu-nuoc-ngoai', 'percent' => '8.000', 'min_tx' => 200000, 'counts_cap' => true],
+                        ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '5.000', 'min_tx' => 200000, 'counts_cap' => true],
+                    ],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 15 đến 30 triệu',
+                    'min' => 15000000,
+                    'max' => 30000000,
+                    'cap' => '500000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'chi-tieu-nuoc-ngoai', 'percent' => '16.000', 'min_tx' => 200000, 'counts_cap' => true],
+                        ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '10.000', 'min_tx' => 200000, 'counts_cap' => true],
+                    ],
+                ],
+                [
+                    'name' => 'Bậc 3 – Từ 30 triệu',
+                    'min' => 30000000,
+                    'max' => null,
+                    'cap' => '700000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'chi-tieu-nuoc-ngoai', 'percent' => '16.000', 'min_tx' => 200000, 'counts_cap' => true],
+                        ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '10.000', 'min_tx' => 200000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'techcombank-visa-signature' => [
+            'bank' => 'tcb',
+            'name' => 'Techcombank Visa Signature',
+            'match' => 'signature',
+            'tiers' => [
+                [
+                    'name' => 'Toàn bộ chi tiêu hợp lệ',
+                    'min' => 0,
+                    'max' => null,
+                    'cap' => '2000000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'am-thuc-an-uong', 'percent' => '5.000', 'counts_cap' => true],
+                        ['cat' => 've-may-bay-du-lich', 'percent' => '3.000', 'counts_cap' => true],
+                        ['cat' => 'khach-san-luu-tru', 'percent' => '3.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'vietinbank-visa-platinum-cashback' => [
+            'bank' => 'vietinbank',
+            'name' => 'VietinBank Visa Platinum Cashback',
+            'match' => 'vietin',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 5 triệu',
+                    'min' => 0,
+                    'max' => 5000000,
+                    'cap' => null,
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 5 triệu',
+                    'min' => 5000000,
+                    'max' => null,
+                    'cap' => '350000.00',
+                    'fallback' => ['percent' => '0.100', 'counts_cap' => true, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'sieu-thi-tien-loi', 'percent' => '6.000', 'cap_cat' => 300000, 'counts_cap' => true],
+                        ['combo' => 'tpb-evo-online', 'percent' => '3.000', 'cap_cat' => 300000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'sacombank-tiki-platinum' => [
+            'bank' => 'stb',
+            'name' => 'Sacombank Tiki Platinum',
+            'match' => 'tiki',
+            'tiers' => [
+                [
+                    'name' => 'Toàn bộ chi tiêu hợp lệ',
+                    'min' => 0,
+                    'max' => null,
+                    'cap' => '600000.00',
+                    'fallback' => ['percent' => '0.500', 'counts_cap' => true, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'tiki', 'percent' => '10.000', 'counts_cap' => true],
+                        ['combo' => 'tpb-evo-online', 'percent' => '3.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'ocb-igen-mastercard-platinum' => [
+            'bank' => 'ocb',
+            'name' => 'OCB iGen Mastercard Platinum',
+            'match' => 'igen',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 5 triệu',
+                    'min' => 0,
+                    'max' => 5000000,
+                    'cap' => null,
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 5 đến 30 triệu',
+                    'min' => 5000000,
+                    'max' => 30000000,
+                    'cap' => '350000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['combo' => 'ocb-igen-shopee-tiktok', 'percent' => '7.000', 'counts_cap' => true],
+                    ],
+                ],
+                [
+                    'name' => 'Bậc 3 – Từ 30 triệu',
+                    'min' => 30000000,
+                    'max' => null,
+                    'cap' => '700000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['combo' => 'ocb-igen-shopee-tiktok', 'percent' => '12.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'ocb-mastercard-lifestyle' => [
+            'bank' => 'ocb',
+            'name' => 'OCB Mastercard Lifestyle',
+            'match' => 'lifestyle',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 30 triệu',
+                    'min' => 0,
+                    'max' => 30000000,
+                    'cap' => '700000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'ung-dung-so-dich-vu-giai-tri', 'percent' => '7.000', 'cap_cat' => 600000, 'counts_cap' => true],
+                        ['combo' => 'ocb-lifestyle-lam-dep', 'percent' => '3.000', 'cap_cat' => 150000, 'counts_cap' => true],
+                    ],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 30 triệu',
+                    'min' => 30000000,
+                    'max' => null,
+                    'cap' => '1500000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'ung-dung-so-dich-vu-giai-tri', 'percent' => '15.000', 'cap_cat' => 1200000, 'counts_cap' => true],
+                        ['combo' => 'ocb-lifestyle-lam-dep', 'percent' => '7.000', 'cap_cat' => 300000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'techcombank-spark-du-lich' => [
+            'bank' => 'tcb',
+            'name' => 'Techcombank Spark – Du lịch 8%',
+            'match' => 'spark',
+            'tiers' => [
+                [
+                    'name' => 'Toàn bộ chi tiêu hợp lệ',
+                    'min' => 0,
+                    'max' => null,
+                    'cap' => '500000.00',
+                    'fallback' => ['percent' => '0.100', 'counts_cap' => true, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 've-may-bay-du-lich', 'percent' => '8.000', 'counts_cap' => true],
+                        ['cat' => 'khach-san-luu-tru', 'percent' => '8.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'techcombank-spark-thoi-trang' => [
+            'bank' => 'tcb',
+            'name' => 'Techcombank Spark – Thời trang 8%',
+            'match' => 'spark',
+            'tiers' => [
+                [
+                    'name' => 'Toàn bộ chi tiêu hợp lệ',
+                    'min' => 0,
+                    'max' => null,
+                    'cap' => '500000.00',
+                    'fallback' => ['percent' => '0.100', 'counts_cap' => true, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'thoi-trang', 'percent' => '8.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'techcombank-spark-am-thuc' => [
+            'bank' => 'tcb',
+            'name' => 'Techcombank Spark – Ẩm thực 2%',
+            'match' => 'spark',
+            'tiers' => [
+                [
+                    'name' => 'Toàn bộ chi tiêu hợp lệ',
+                    'min' => 0,
+                    'max' => null,
+                    'cap' => '500000.00',
+                    'fallback' => ['percent' => '0.100', 'counts_cap' => true, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'am-thuc-an-uong', 'percent' => '2.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'techcombank-spark-online' => [
+            'bank' => 'tcb',
+            'name' => 'Techcombank Spark – Tiêu dùng Online 2%',
+            'match' => 'spark',
+            'tiers' => [
+                [
+                    'name' => 'Toàn bộ chi tiêu hợp lệ',
+                    'min' => 0,
+                    'max' => null,
+                    'cap' => '500000.00',
+                    'fallback' => ['percent' => '0.100', 'counts_cap' => true, 'min_tx' => null],
+                    'rules' => [
+                        ['combo' => 'tcb-spark-online', 'percent' => '2.000', 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'bvbank-visa-ms' => [
+            'bank' => 'vccb',
+            'name' => 'BVBank Visa Ms.',
+            'match' => 'ms',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 3 triệu',
+                    'min' => 0,
+                    'max' => 3000000,
+                    'cap' => null,
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 3 đến 15 triệu',
+                    'min' => 3000000,
+                    'max' => 15000000,
+                    'cap' => '200000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['combo' => 'bvb-ms-shopee-tiktok-lazada', 'percent' => '2.000', 'cap_cat' => 100000, 'counts_cap' => true],
+                        ['combo' => 'bvb-ms-online-khac', 'percent' => '0.500', 'cap_cat' => 100000, 'counts_cap' => true],
+                    ],
+                ],
+                [
+                    'name' => 'Bậc 3 – Từ 15 triệu',
+                    'min' => 15000000,
+                    'max' => null,
+                    'cap' => '400000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['combo' => 'bvb-ms-shopee-tiktok-lazada', 'percent' => '5.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                        ['combo' => 'bvb-ms-online-khac', 'percent' => '0.500', 'cap_cat' => 200000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'bvbank-jcb-ms' => [
+            'bank' => 'vccb',
+            'name' => 'BVBank JCB Ms.',
+            'match' => 'ms',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 3 triệu',
+                    'min' => 0,
+                    'max' => 3000000,
+                    'cap' => null,
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 3 triệu',
+                    'min' => 3000000,
+                    'max' => null,
+                    'cap' => '300000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['combo' => 'bvb-jcb-ms-tmdt', 'percent' => '1.000', 'cap_cat' => 100000, 'counts_cap' => true],
+                        ['combo' => 'bvb-jcb-ms-my-pham', 'percent' => '2.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'shinhan-visa-hi-point-chuan' => [
+            'bank' => 'shbvn',
+            'name' => 'Shinhan Visa Hi-Point – Chuẩn',
+            'match' => 'point',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 3 triệu',
+                    'min' => 0,
+                    'max' => 3000000,
+                    'cap' => null,
+                    'fallback' => ['percent' => '0.300', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 3 triệu',
+                    'min' => 3000000,
+                    'max' => null,
+                    'cap' => '600000.00',
+                    'fallback' => ['percent' => '0.300', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'shopee', 'percent' => '5.000', 'cap_cat' => 400000, 'counts_cap' => true],
+                        ['combo' => 'shinhan-hi-point-sieu-thi', 'percent' => '1.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'shinhan-visa-hi-point-vang' => [
+            'bank' => 'shbvn',
+            'name' => 'Shinhan Visa Hi-Point – Vàng',
+            'match' => 'point',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 3 triệu',
+                    'min' => 0,
+                    'max' => 3000000,
+                    'cap' => null,
+                    'fallback' => ['percent' => '0.300', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 3 triệu',
+                    'min' => 3000000,
+                    'max' => null,
+                    'cap' => '600000.00',
+                    'fallback' => ['percent' => '0.300', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'shopee', 'percent' => '5.000', 'cap_cat' => 400000, 'counts_cap' => true],
+                        ['combo' => 'shinhan-hi-point-sieu-thi-am-thuc', 'percent' => '1.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
+        'shinhan-visa-hi-point-bach-kim' => [
+            'bank' => 'shbvn',
+            'name' => 'Shinhan Visa Hi-Point – Bạch Kim',
+            'match' => 'point',
+            'tiers' => [
+                [
+                    'name' => 'Bậc 1 – Dưới 3 triệu',
+                    'min' => 0,
+                    'max' => 3000000,
+                    'cap' => null,
+                    'fallback' => ['percent' => '0.400', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [],
+                ],
+                [
+                    'name' => 'Bậc 2 – Từ 3 triệu',
+                    'min' => 3000000,
+                    'max' => null,
+                    'cap' => '600000.00',
+                    'fallback' => ['percent' => '0.400', 'counts_cap' => false, 'min_tx' => null],
+                    'rules' => [
+                        ['cat' => 'shopee', 'percent' => '5.000', 'cap_cat' => 400000, 'counts_cap' => true],
+                        ['combo' => 'shinhan-hi-point-sieu-thi-am-thuc-quoc-te', 'percent' => '2.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                    ],
+                ],
+            ],
+        ],
     ];
 
     /** Các sản phẩm CỐ TÌNH không có template (chặn ở seeder, ghi nhận ở báo cáo). */
@@ -426,7 +866,7 @@ class ResearchedTemplatesPolicyTest extends TestCase
     {
         $this->creditCardSeeder->run();
 
-        $this->assertSame(14, count(self::PLANS));
+        $this->assertSame(32, count(self::PLANS));
 
         foreach (self::PLANS as $slug => $plan) {
             $template = $this->seededTemplate($slug);
@@ -585,40 +1025,29 @@ class ResearchedTemplatesPolicyTest extends TestCase
     }
 
     #[Test]
-    public function mismatched_bank_or_product_name_is_rejected_for_researched_templates(): void
+    public function researched_templates_attach_regardless_of_bank_or_card_name(): void
     {
+        // Quyết định 16/11/2026: không chặn theo ngân hàng/tên sản phẩm. Ràng buộc
+        // applicable_* chỉ còn dùng để gợi ý (applicableToCard vẫn trả đúng/sai).
         $this->creditCardSeeder->run();
 
         $template = $this->seededTemplate('sacombank-platinum-amex');
         $effective = CarbonImmutable::parse('2026-10-01');
 
-        // Sai ngân hàng (có đúng tên sản phẩm).
         $wrongBankCard = $this->makeUserCard($this->user->id, [
             'bank_id' => $this->bankBySlug('mb')->id,
             'name' => 'Sacombank Platinum American Express',
         ]);
-
-        // Đúng ngân hàng nhưng tên không chứa từ khoá sản phẩm.
         $wrongProductCard = $this->makeUserCard($this->user->id, [
             'bank_id' => $this->bankBySlug('stb')->id,
             'name' => 'Sacombank Uniq Visa',
         ]);
 
-        try {
-            $this->policies->cloneUserTemplate($wrongBankCard, (int) $template->id, $effective);
-            $this->fail('Template Sacombank Amex không được gắn cho thẻ ngân hàng khác.');
-        } catch (InvalidArgumentException $e) {
-            $this->assertStringContainsString('không áp dụng', $e->getMessage());
+        foreach ([$wrongBankCard, $wrongProductCard] as $card) {
+            $this->assertFalse($template->applicableToCard($card), 'Vẫn nhận biết được là không khớp (để gợi ý).');
+            $version = $this->policies->cloneUserTemplate($card, (int) $template->id, $effective);
+            $this->assertSame((int) $version->id, (int) $card->refresh()->current_policy_id);
         }
-
-        try {
-            $this->policies->cloneUserTemplate($wrongProductCard, (int) $template->id, $effective);
-            $this->fail('Template Sacombank Amex không được gắn cho thẻ Sacombank không phải dòng Platinum Amex.');
-        } catch (InvalidArgumentException $e) {
-            $this->assertStringContainsString('không áp dụng', $e->getMessage());
-        }
-
-        $this->assertSame(0, Policy::query()->whereIn('user_card_id', [$wrongBankCard->id, $wrongProductCard->id])->count());
     }
 
     // =====================================================================
@@ -670,10 +1099,12 @@ class ResearchedTemplatesPolicyTest extends TestCase
     {
         $this->creditCardSeeder->run();
 
-        // Cận dưới trần: du lịch 1tr (20%) + nước ngoài 1tr (10%) + nền 1tr (0,5%).
+        // Cận dưới trần: du lịch 1tr (20%) + nước ngoài POS 1tr (10%) + nước ngoài online
+        // 1tr (5%) + nền 1tr (0,5%).
         $card = $this->makeCardWithTemplate('sacombank-platinum-amex');
         $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
         $this->addTxn($card, $period, '2026-10-05', '1000000', $this->categoryBySlug('ve-may-bay-du-lich'));
+        $this->addTxn($card, $period, '2026-10-06', '1000000', $this->categoryBySlug('chi-tieu-nuoc-ngoai-offline'));
         $this->addTxn($card, $period, '2026-10-06', '1000000', $this->categoryBySlug('chi-tieu-nuoc-ngoai'));
         $this->addTxn($card, $period, '2026-10-07', '1000000', $this->categoryBySlug('xang-dau'));
 
@@ -681,9 +1112,10 @@ class ResearchedTemplatesPolicyTest extends TestCase
         $period->refresh();
 
         $this->assertSame('200000.00', $this->snapshotAmount($card, $period, 've-may-bay-du-lich'));
-        $this->assertSame('100000.00', $this->snapshotAmount($card, $period, 'chi-tieu-nuoc-ngoai'));
+        $this->assertSame('100000.00', $this->snapshotAmount($card, $period, 'chi-tieu-nuoc-ngoai-offline'));
+        $this->assertSame('50000.00', $this->snapshotAmount($card, $period, 'chi-tieu-nuoc-ngoai'));
         $this->assertSame('5000.00', $this->snapshotAmount($card, $period, 'xang-dau'));
-        $this->assertSame('305000.00', $period->total_cashback);
+        $this->assertSame('355000.00', $period->total_cashback);
 
         // Vượt trần: du lịch 6tr × 20% = 1,2tr thô ⇒ khoá ở 1.000.000 (trần cả nền).
         $card2 = $this->makeCardWithTemplate('sacombank-platinum-amex');
@@ -1042,6 +1474,191 @@ class ResearchedTemplatesPolicyTest extends TestCase
         $this->assertSame('141000.00', $period->refresh()->total_cashback);
     }
 
+    // ---------------------------------------------------------------------
+    // Thẻ bổ sung 15/11/2026: HSBC Live+, ACB Visa Signature, MB JCB Gold,
+    // Techcombank Everyday/Visa Signature, VietinBank Visa Platinum Cashback
+    // ---------------------------------------------------------------------
+
+    #[Test]
+    public function hsbc_live_plus_applies_6pct_dining_shopping_1pct_entertainment_and_03_fallback(): void
+    {
+        $card = $this->makeCardWithTemplate('hsbc-live-plus');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '1000000', $this->categoryBySlug('am-thuc-an-uong'));
+        $this->addTxn($card, $period, '2026-10-06', '1000000', $this->categoryBySlug('thoi-trang'));
+        $this->addTxn($card, $period, '2026-10-07', '1000000', $this->categoryBySlug('ung-dung-so-dich-vu-giai-tri'));
+        $this->addTxn($card, $period, '2026-10-08', '1000000', $this->categoryBySlug('xang-dau'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        $this->assertSame('6.000', $this->snapshotPercent($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('60000.00', $this->snapshotAmount($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('60000.00', $this->snapshotAmount($card, $period, 'thoi-trang'));
+        $this->assertSame('10000.00', $this->snapshotAmount($card, $period, 'ung-dung-so-dich-vu-giai-tri'));
+        $this->assertSame('0.300', $this->snapshotPercent($card, $period, 'xang-dau'));
+        $this->assertSame('3000.00', $this->snapshotAmount($card, $period, 'xang-dau'));
+        $this->assertSame('133000.00', $period->refresh()->total_cashback);
+    }
+
+    #[Test]
+    public function hsbc_live_plus_shares_one_200k_cap_between_dining_and_shopping(): void
+    {
+        // Ăn uống + Mua sắm cùng nhóm combo ⇒ MỘT trần 200.000đ (không phải 200.000đ mỗi nhóm).
+        $card = $this->makeCardWithTemplate('hsbc-live-plus');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '4000000', $this->categoryBySlug('am-thuc-an-uong'));
+        $this->addTxn($card, $period, '2026-10-06', '4000000', $this->categoryBySlug('thoi-trang'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        $this->assertSame(
+            '200000.00',
+            $period->refresh()->total_cashback,
+            'Hai nhóm dùng chung trần 200.000đ/tháng của HSBC Live+ (cấu hình theo kỳ sao kê — giới hạn đã ghi chú).',
+        );
+    }
+
+    #[Test]
+    public function acb_visa_signature_applies_5pct_travel_dining_group_and_1pct_everything_else(): void
+    {
+        $card = $this->makeCardWithTemplate('acb-visa-signature');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '1000000', $this->categoryBySlug('am-thuc-an-uong'));
+        $this->addTxn($card, $period, '2026-10-06', '2000000', $this->categoryBySlug('ve-may-bay-du-lich'));
+        $this->addTxn($card, $period, '2026-10-07', '1000000', $this->categoryBySlug('xang-dau'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        $this->assertSame('5.000', $this->snapshotPercent($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('50000.00', $this->snapshotAmount($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('1.000', $this->snapshotPercent($card, $period, 'xang-dau'));
+        $this->assertSame('10000.00', $this->snapshotAmount($card, $period, 'xang-dau'));
+        // Vé máy bay không có rule riêng ở danh mục hệ thống này ⇒ thuộc combo (5%): 100.000.
+        $this->assertSame('160000.00', $period->refresh()->total_cashback);
+    }
+
+    #[Test]
+    public function acb_visa_signature_caps_the_5pct_group_at_500k_points_per_period(): void
+    {
+        $card = $this->makeCardWithTemplate('acb-visa-signature');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '20000000', $this->categoryBySlug('am-thuc-an-uong'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        $this->assertSame('500000.00', $this->snapshotAmount($card, $period, 'am-thuc-an-uong'));
+    }
+
+    #[Test]
+    public function mb_jcb_gold_pays_nothing_below_500k_and_10pct_with_100k_group_caps_above(): void
+    {
+        $below = $this->makeCardWithTemplate('mb-jcb-classic-gold');
+        $belowPeriod = $this->periods->resolvePeriodForDate($below, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($below, $belowPeriod, '2026-10-05', '400000', $this->categoryBySlug('ung-dung-so-dich-vu-giai-tri'));
+        $this->records->calculatePeriod($below, $belowPeriod);
+        $this->assertSame('0.00', $belowPeriod->refresh()->total_cashback);
+
+        $card = $this->makeUserCard($this->user->id, [
+            'bank_id' => $this->bankBySlug('mb')->id,
+            'name' => 'MB JCB Gold',
+        ]);
+        $this->cloner->attachTemplateToCard($card, $this->seededTemplate('mb-jcb-classic-gold'), CarbonImmutable::parse('2026-10-01'));
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '5000000', $this->categoryBySlug('ung-dung-so-dich-vu-giai-tri'));
+        $this->addTxn($card, $period, '2026-10-06', '5000000', $this->categoryBySlug('goi-xe-di-chuyen'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        $this->assertSame('100000.00', $this->snapshotAmount($card, $period, 'ung-dung-so-dich-vu-giai-tri'));
+        $this->assertSame('100000.00', $this->snapshotAmount($card, $period, 'goi-xe-di-chuyen'));
+        $this->assertSame('200000.00', $period->refresh()->total_cashback);
+    }
+
+    #[Test]
+    public function techcombank_everyday_doubles_online_rates_from_15m_and_ignores_transactions_below_200k(): void
+    {
+        $card = $this->makeCardWithTemplate('techcombank-everyday');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '2000000', $this->categoryBySlug('chi-tieu-nuoc-ngoai'));
+        $this->addTxn($card, $period, '2026-10-06', '150000', $this->categoryBySlug('mua-sam-truc-tuyen'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        // Dưới 15 triệu: online quốc tế 8% (giao dịch ≥200.000đ); giao dịch 150.000đ không đạt tối thiểu.
+        $this->assertSame('8.000', $this->snapshotPercent($card, $period, 'chi-tieu-nuoc-ngoai'));
+        $this->assertSame('160000.00', $this->snapshotAmount($card, $period, 'chi-tieu-nuoc-ngoai'));
+        $this->assertSame('0.00', $this->snapshotAmount($card, $period, 'mua-sam-truc-tuyen'));
+
+        $high = $this->makeUserCard($this->user->id, [
+            'bank_id' => $this->bankBySlug('tcb')->id,
+            'name' => 'Tech Everyday 5% online',
+        ]);
+        $this->cloner->attachTemplateToCard($high, $this->seededTemplate('techcombank-everyday'), CarbonImmutable::parse('2026-10-01'));
+        $highPeriod = $this->periods->resolvePeriodForDate($high, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($high, $highPeriod, '2026-10-05', '10000000', $this->categoryBySlug('chi-tieu-nuoc-ngoai'));
+        $this->addTxn($high, $highPeriod, '2026-10-06', '6000000', $this->categoryBySlug('xang-dau'));
+
+        $this->records->calculatePeriod($high, $highPeriod);
+
+        // Tổng 16 triệu ≥ 15 triệu ⇒ nhân đôi: 16% quốc tế = 1.600.000, bị trần 500.000.
+        $this->assertSame('16.000', $this->snapshotPercent($high, $highPeriod, 'chi-tieu-nuoc-ngoai'));
+        $this->assertSame('500000.00', $this->snapshotAmount($high, $highPeriod, 'chi-tieu-nuoc-ngoai'));
+    }
+
+    #[Test]
+    public function techcombank_visa_signature_applies_5pct_dining_3pct_travel_and_2m_total_cap(): void
+    {
+        $card = $this->makeCardWithTemplate('techcombank-visa-signature');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '1000000', $this->categoryBySlug('am-thuc-an-uong'));
+        $this->addTxn($card, $period, '2026-10-06', '1000000', $this->categoryBySlug('khach-san-luu-tru'));
+        $this->addTxn($card, $period, '2026-10-07', '1000000', $this->categoryBySlug('xang-dau'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        $this->assertSame('5.000', $this->snapshotPercent($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('50000.00', $this->snapshotAmount($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('30000.00', $this->snapshotAmount($card, $period, 'khach-san-luu-tru'));
+        $this->assertSame('0.00', $this->snapshotAmount($card, $period, 'xang-dau'));
+        $this->assertSame('80000.00', $period->refresh()->total_cashback);
+
+        $capped = $this->makeUserCard($this->user->id, [
+            'bank_id' => $this->bankBySlug('tcb')->id,
+            'name' => 'TCB Visa Signature',
+        ]);
+        $this->cloner->attachTemplateToCard($capped, $this->seededTemplate('techcombank-visa-signature'), CarbonImmutable::parse('2026-10-01'));
+        $cappedPeriod = $this->periods->resolvePeriodForDate($capped, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($capped, $cappedPeriod, '2026-10-05', '60000000', $this->categoryBySlug('am-thuc-an-uong'));
+
+        $this->records->calculatePeriod($capped, $cappedPeriod);
+
+        $this->assertSame('2000000.00', $cappedPeriod->refresh()->total_cashback);
+    }
+
+    #[Test]
+    public function vietinbank_visa_platinum_cashback_pays_only_from_5m_with_6pct_supermarket_and_350k_total_cap(): void
+    {
+        $below = $this->makeCardWithTemplate('vietinbank-visa-platinum-cashback');
+        $belowPeriod = $this->periods->resolvePeriodForDate($below, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($below, $belowPeriod, '2026-10-05', '3000000', $this->categoryBySlug('sieu-thi-tien-loi'));
+        $this->records->calculatePeriod($below, $belowPeriod);
+        $this->assertSame('0.00', $belowPeriod->refresh()->total_cashback, 'Dưới 5 triệu/tháng không đủ điều kiện hoàn tiền.');
+
+        $card = $this->makeUserCard($this->user->id, [
+            'bank_id' => $this->bankBySlug('vietinbank')->id,
+            'name' => 'Thẻ Vietin Bank',
+        ]);
+        $this->cloner->attachTemplateToCard($card, $this->seededTemplate('vietinbank-visa-platinum-cashback'), CarbonImmutable::parse('2026-10-01'));
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '10000000', $this->categoryBySlug('sieu-thi-tien-loi'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        // 6% × 10 triệu = 600.000 ⇒ bị trần nhóm 300.000.
+        $this->assertSame('6.000', $this->snapshotPercent($card, $period, 'sieu-thi-tien-loi'));
+        $this->assertSame('300000.00', $this->snapshotAmount($card, $period, 'sieu-thi-tien-loi'));
+    }
+
     #[Test]
     public function ocb_jcb_platinum_caps_each_reward_group_at_150k_below_30m(): void
     {
@@ -1088,6 +1705,95 @@ class ResearchedTemplatesPolicyTest extends TestCase
 
         $this->assertSame('70000.00', $this->snapshotAmount($card, $period, 'y-te-benh-vien'));
         $this->assertSame('70000.00', $period->refresh()->total_cashback);
+    }
+
+    #[Test]
+    public function sacombank_tiki_applies_10pct_tiki_half_pct_other_and_600k_period_cap(): void
+    {
+        $card = $this->makeCardWithTemplate('sacombank-tiki-platinum');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '2000000', $this->categoryBySlug('tiki'));
+        $this->addTxn($card, $period, '2026-10-06', '1000000', $this->categoryBySlug('am-thuc-an-uong'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        // Tiki 2tr × 10% = 200.000; ăn uống 1tr × 0,5% = 5.000.
+        $this->assertSame('200000.00', $this->snapshotAmount($card, $period, 'tiki'));
+        $this->assertSame('5000.00', $this->snapshotAmount($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('205000.00', $period->refresh()->total_cashback);
+
+        $this->addTxn($card, $period, '2026-10-07', '10000000', $this->categoryBySlug('tiki'));
+        $this->records->calculatePeriod($card, $period);
+
+        // Tổng thô 1.205.000 ⇒ trần 600.000đ/kỳ.
+        $this->assertSame('600000.00', $period->refresh()->total_cashback);
+    }
+
+    #[Test]
+    public function ocb_igen_pays_nothing_below_5m_and_caps_shopee_tiktok_at_tier_cap(): void
+    {
+        $card = $this->makeCardWithTemplate('ocb-igen-mastercard-platinum');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '4000000', $this->categoryBySlug('shopee'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        $this->assertSame('0.00', $period->refresh()->total_cashback, 'Dưới 5 triệu/kỳ không hoàn.');
+
+        $this->addTxn($card, $period, '2026-10-06', '6000000', $this->categoryBySlug('tiktok'));
+        $this->records->calculatePeriod($card, $period);
+
+        // Tổng 10tr ⇒ bậc 2: 7% × 10tr = 700.000 thô ⇒ trần nhóm 350.000.
+        $this->assertSame('7.000', $this->snapshotPercent($card, $period, 'shopee'));
+        $this->assertSame('350000.00', $period->refresh()->total_cashback);
+    }
+
+    #[Test]
+    public function shinhan_hi_point_special_rates_require_3m_spend_otherwise_fixed_rate(): void
+    {
+        $card = $this->makeCardWithTemplate('shinhan-visa-hi-point-bach-kim');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '2000000', $this->categoryBySlug('shopee'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        // Dưới 3 triệu ⇒ Điểm Cố Định 0,4%.
+        $this->assertSame('0.400', $this->snapshotPercent($card, $period, 'shopee'));
+        $this->assertSame('8000.00', $period->refresh()->total_cashback);
+
+        $this->addTxn($card, $period, '2026-10-06', '2000000', $this->categoryBySlug('am-thuc-an-uong'));
+        $this->records->calculatePeriod($card, $period);
+
+        // Tổng 4 triệu ⇒ Shopee 5% (100.000) + ẩm thực 2% (40.000).
+        $this->assertSame('5.000', $this->snapshotPercent($card, $period, 'shopee'));
+        $this->assertSame('100000.00', $this->snapshotAmount($card, $period, 'shopee'));
+        $this->assertSame('40000.00', $this->snapshotAmount($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('140000.00', $period->refresh()->total_cashback);
+    }
+
+    #[Test]
+    public function bvbank_visa_ms_switches_to_5pct_at_15m_and_group_cap_applies_per_platform_documented_limit(): void
+    {
+        $card = $this->makeCardWithTemplate('bvbank-visa-ms');
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-05', '5000000', $this->categoryBySlug('shopee'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        // 5 triệu ⇒ bậc 2: 2% = 100.000 (đúng trần 100.000).
+        $this->assertSame('2.000', $this->snapshotPercent($card, $period, 'shopee'));
+        $this->assertSame('100000.00', $period->refresh()->total_cashback);
+
+        $this->addTxn($card, $period, '2026-10-06', '10000000', $this->categoryBySlug('lazada'));
+        $this->records->calculatePeriod($card, $period);
+
+        // Tổng 15 triệu ⇒ bậc 3: Shopee 5% × 5tr = 250.000 ⇒ trần 200.000/danh mục.
+        $this->assertSame('5.000', $this->snapshotPercent($card, $period, 'shopee'));
+        $this->assertSame('200000.00', $this->snapshotAmount($card, $period, 'shopee'));
+        // GIỚI HẠN ĐÃ BIẾT: thể lệ đặt MỘT trần 200.000 điểm cho cả nhóm Shopee/
+        // TikTok Shop/Lazada, nhưng `cap_cat` của rule combo áp theo TỪNG danh mục
+        // ⇒ hai sàn nhận 200.000 mỗi sàn, chỉ bị chặn bởi trần bậc 400.000.
+        $this->assertSame('400000.00', $period->refresh()->total_cashback);
     }
 
     // =====================================================================

@@ -43,6 +43,7 @@
             'initialTab' => $initialTab,
             'initialProfileId' => $initialProfileId,
             'initialCategoryId' => $initialCategoryId,
+            'mccOptions' => $mccOptions,
             'cardColors' => $cardColors,
             'palette' => $palette,
         ]))"
@@ -73,8 +74,36 @@
         <div x-show="tab === 'need'" x-cloak class="cs-split">
 
             <form class="panel cs-inp" @submit.prevent="run()" aria-label="Khoản sắp chi">
-                <div>
-                    <span class="cs-lbl">Danh mục chi tiêu</span>
+                {{-- Chọn theo mã MCC: danh mục do MCC quyết định (mặc định admin gán, hoặc
+                     để trống = chỉ tính mức cơ bản) — ô danh mục bị khoá; rồi áp danh sách MCC
+                     loại trừ / nhóm ưu đãi của từng thẻ. --}}
+                <div data-testid="compare-mcc">
+                    <label class="cs-split-tick" style="margin-top:0">
+                        <input type="checkbox" x-model="need.useMcc" data-testid="compare-use-mcc">
+                        <span><b>Chọn theo mã MCC</b> thay cho danh mục</span>
+                    </label>
+                    <div x-show="need.useMcc" x-cloak style="margin-top:8px">
+                        <label for="rc-mcc" class="sr-only">Mã MCC</label>
+                        <x-credit-card.searchable-select
+                            id="rc-mcc"
+                            x-model="need.mcc"
+                            :options="$mccOptions"
+                            placeholder="— Chọn mã MCC —"
+                            search-placeholder="Gõ mã MCC hoặc loại cửa hàng (vd 5411, siêu thị)…"
+                            empty-text="Không tìm thấy mã MCC nào khớp."
+                            class="w-full" />
+                        <p class="muted" style="margin:4px 0 0;font-size:12px">
+                            MCC in trên hoá đơn hoặc tra ở mục Tra cứu. Danh mục tự lấy theo MCC; MCC chưa có danh mục thì
+                            mỗi thẻ chỉ tính mức cơ bản.
+                        </p>
+                        <p class="cs-err" x-show="fieldErrors.mcc" x-cloak x-text="fieldErrors.mcc"></p>
+                    </div>
+                </div>
+
+                <div :inert="need.useMcc" :aria-disabled="need.useMcc ? 'true' : 'false'"
+                     :style="need.useMcc ? 'opacity:.45;filter:grayscale(1);pointer-events:none' : ''"
+                     data-testid="compare-category-block">
+                    <span class="cs-lbl">Danh mục chi tiêu<span x-show="need.useMcc" x-cloak class="muted" style="font-weight:400"> · theo MCC</span></span>
                     <div class="chips" data-testid="compare-quick-categories">
                         @foreach ($ccQuick as $category)
                             <button type="button" class="chipbtn"
@@ -93,7 +122,7 @@
                             empty-text="Không tìm thấy danh mục nào khớp."
                             class="w-full" />
                     </div>
-                    <p class="cs-err" x-show="fieldErrors.category_id" x-cloak x-text="fieldErrors.category_id"></p>
+                    <p class="cs-err" x-show="fieldErrors.category_id && ! need.useMcc" x-cloak x-text="fieldErrors.category_id"></p>
                 </div>
 
                 <div>
@@ -111,6 +140,10 @@
                                     @click="need.amount = v" x-text="ccShort(v)"></button>
                         </template>
                     </div>
+                    <label class="cs-split-tick">
+                        <input type="checkbox" x-model="need.splittable">
+                        <span>Có thể chia nhỏ số tiền cho nhiều thẻ</span>
+                    </label>
                     <p class="cs-err" x-show="fieldErrors.amount" x-cloak x-text="fieldErrors.amount"></p>
                 </div>
 
@@ -142,11 +175,41 @@
                             Với
                             <b style="color:var(--ink)" x-text="ccMoneyVnd(result.scenario.amount)"></b>
                             ở danh mục
-                            <b style="color:var(--ink)" x-text="result.scenario.category_name ?? '—'"></b>:
+                            <b style="color:var(--ink)" x-text="result.scenario.category_name ?? '—'"></b><template x-if="result.scenario.mcc"><span>,
+                            MCC <b style="color:var(--ink)" x-text="result.scenario.mcc"></b></span></template>:
                         </p>
 
                         {{-- --- Thẻ của tôi --- --}}
                         <div x-show="src === 'mine'" class="cs-res">
+                            {{-- Gợi ý chia nhỏ số tiền cho nhiều thẻ (khi bật dấu tick). --}}
+                            <template x-if="result.split_plan">
+                                <div class="cs-split" data-testid="compare-split-plan">
+                                    <p class="k" x-text="result.split_plan.worthwhile ? 'Nên chia nhỏ' : 'Chia nhỏ'"></p>
+                                    <p class="d" x-text="result.split_plan.message"></p>
+                                    <template x-for="part in result.split_plan.parts" :key="part.card_id">
+                                        <div class="part">
+                                            <span class="chip-color" :style="'background:' + colorOfCard(part.card_id)"></span>
+                                            <span class="who">
+                                                <b x-text="part.card_name"></b>
+                                                <small x-text="[part.bank_name, part.tier_label].filter(Boolean).join(' · ')"></small>
+                                            </span>
+                                            <span class="amt">
+                                                <b x-text="ccMoneyVnd(part.amount)"></b>
+                                                <small x-text="'+' + ccMoneyVnd(part.cashback) + ' · ' + ccNumber(part.rate) + '%'"></small>
+                                            </span>
+                                        </div>
+                                    </template>
+                                    <p class="d" x-show="result.split_plan.worthwhile">
+                                        Tổng hoàn
+                                        <b x-text="ccMoneyVnd(result.split_plan.total_cashback)"></b>
+                                        (một thẻ tốt nhất:
+                                        <span x-text="ccMoneyVnd(result.split_plan.best_single_cashback)"></span>).
+                                    </p>
+                                    <p class="d warn" x-show="result.split_plan.worthwhile && Number(result.split_plan.leftover) !== 0"
+                                       x-text="'Còn ' + ccMoneyVnd(result.split_plan.leftover) + ' chưa có thẻ nào hoàn tiền — chi bằng thẻ tuỳ ý.'"></p>
+                                </div>
+                            </template>
+
                             {{-- Thẻ tốt nhất (khung nổi bật). --}}
                             <template x-if="bestMine()">
                                 <div class="cs-best" data-testid="compare-best-card">
@@ -156,6 +219,7 @@
                                             <div class="k">Nên quẹt</div>
                                             <div class="n" x-text="bestMine().card_name"></div>
                                             <div class="h" x-text="[bestMine().bank_name, bestMine().tier_label].filter(Boolean).join(' · ')"></div>
+                                            <x-credit-card.notice-button card="bestMine().card_id" style="margin-top:6px" />
                                         </div>
                                         <div class="earn"><small>Cashback</small><b x-text="'+' + ccMoneyVnd(bestMine().cashback)"></b></div>
                                     </div>
@@ -207,7 +271,11 @@
                                                     </template>
                                                 </span>
                                                 <span class="d" x-text="[row.bank_name, row.tier_label].filter(Boolean).join(' · ')"></span>
+                                                {{-- Lưu ý chính sách của thẻ (bấm không làm xổ/gập dòng). --}}
+                                                <span class="d"><x-credit-card.notice-button card="row.card_id" /></span>
                                                 <span class="d warn" x-show="! row.eligible" x-text="ccReasonLabel(row.reason)"></span>
+                                                <span class="d warn" x-show="row.mcc_verdict === 'outside'" x-cloak
+                                                      x-text="'⚠ MCC ' + result.scenario.mcc + ' ngoài nhóm ưu đãi của thẻ — chỉ hưởng mức cơ bản.'"></span>
                                                 <span class="d warn" x-show="row.min_spend_notice" x-text="row.min_spend_notice"></span>
                                                 <span class="d warn" x-show="row.eligible && row.caps_applied.length"
                                                       x-text="'Đã chạm giới hạn: ' + ccCapsLabel(row.caps_applied)"></span>
@@ -284,6 +352,8 @@
                                                     <span x-text="row.tier_label"></span>
                                                     <span x-show="row.applies" style="color:var(--ok);font-weight:600"> · bậc đang áp dụng</span>
                                                 </span>
+                                                <span class="d warn" x-show="row.mcc_verdict === 'outside'" x-cloak
+                                                      x-text="'⚠ MCC ' + result.scenario.mcc + ' ngoài nhóm ưu đãi — chỉ hưởng mức cơ bản.'"></span>
                                             </span>
                                             <span class="e">
                                                 <span x-text="'+' + ccMoneyVnd(row.cashback)"></span>
@@ -1026,6 +1096,7 @@
                     below_minimum_spend: 'Chưa đạt mức chi tiêu tối thiểu của chính sách.',
                     no_category_rule: 'Chính sách không hoàn tiền cho danh mục này.',
                     below_min_transaction_amount: 'Giao dịch dưới mức tối thiểu của quy tắc.',
+                    mcc_excluded: 'MCC của giao dịch thuộc danh sách loại trừ của thẻ.',
                     no_category: 'Giao dịch chưa có danh mục.',
                 };
 
@@ -1086,10 +1157,12 @@
                     scopes: config.scopes,
                     criteria: config.criteria,
                     tab: 'need',
-                    need: { amount: '', category_id: '' },
+                    need: { amount: '', category_id: '', useMcc: false, mcc: '', splittable: false },
+                    /** mcc ⇒ danh mục mặc định (admin gán ở "Mã MCC & danh mục"). */
+                    mccDefaults: Object.fromEntries((config.mccOptions ?? []).map((o) => [o.id, o.default_category_id])),
                     loading: false,
                     error: '',
-                    fieldErrors: { amount: '', category_id: '' },
+                    fieldErrors: { amount: '', category_id: '', mcc: '' },
                     result: null,
                     budget: { scope: 'compare', criterion: 'balance', amounts: {}, filter: '', max_copies: 1, max_desired_cards: {{ \App\Services\CreditCard\Optimizer\PortfolioOptimizerService::MAX_DESIRED_CARDS_LIMIT }} },
                     optimizeLoading: false,
@@ -1122,6 +1195,24 @@
                         // Bản thiết kế: kết quả tự tính lại khi đổi danh mục / số tiền.
                         this.$watch('need.amount', () => this.autoRun());
                         this.$watch('need.category_id', () => this.autoRun());
+                        // Chế độ MCC: danh mục = danh mục mặc định của MCC (trống nếu chưa gán),
+                        // ô danh mục bị khoá. Tắt chế độ ⇒ bỏ MCC, mở lại ô danh mục.
+                        this.$watch('need.useMcc', (on) => {
+                            if (! on) {
+                                this.need.mcc = '';
+                            }
+
+                            this.need.category_id = '';
+                            this.result = null;
+                            this.autoRun();
+                        });
+                        this.$watch('need.mcc', (mcc) => {
+                            const categoryId = mcc ? this.mccDefaults[mcc] : null;
+
+                            this.need.category_id = categoryId ? String(categoryId) : '';
+                            this.autoRun();
+                        });
+                        this.$watch('need.splittable', () => this.autoRun());
 
                         window.addEventListener('hashchange', () => {
                             this.tab = window.location.hash === '#toi-uu' ? 'optimize' : 'need';
@@ -1140,6 +1231,8 @@
                     },
 
                     pickCategory(id) {
+                        if (this.need.useMcc) return;
+
                         this.need.category_id = String(id);
                     },
 
@@ -1147,11 +1240,18 @@
                     autoRun() {
                         clearTimeout(this.runTimer);
 
-                        if (! (Number(this.need.amount) > 0) || this.need.category_id === '' || this.need.category_id === null) {
+                        if (! (Number(this.need.amount) > 0) || ! this.hasTarget()) {
                             return;
                         }
 
                         this.runTimer = setTimeout(() => this.run(), 450);
+                    },
+
+                    /** Đủ "đích" để gợi ý: chế độ MCC cần MCC (server tự lấy danh mục), còn lại cần danh mục. */
+                    hasTarget() {
+                        return this.need.useMcc
+                            ? (this.need.mcc !== '' && this.need.mcc !== null)
+                            : (this.need.category_id !== '' && this.need.category_id !== null);
                     },
 
                     /** Số tiền dạng gọn (500K, 1,5tr) cho nút chọn nhanh / ô tóm tắt. */
@@ -1182,6 +1282,7 @@
                         if (row.spend_goal?.status === 'short') notes.push(['info', row.spend_goal.message]);
                         if (row.spend_goal?.status === 'not_counted') notes.push(['info', row.spend_goal.message]);
                         if (row.needs_spend) notes.push(['good', 'Giúp thẻ đạt mốc chi tiêu của kỳ']);
+                        if (row.mcc_verdict === 'outside') notes.push(['warn', '⚠ MCC ' + this.result?.scenario?.mcc + ' ngoài nhóm ưu đãi của thẻ — chỉ hưởng mức cơ bản.']);
 
                         return notes;
                     },
@@ -1378,7 +1479,7 @@
 
                     async run() {
                         this.error = '';
-                        this.fieldErrors = { amount: '', category_id: '' };
+                        this.fieldErrors = { amount: '', category_id: '', mcc: '' };
 
                         if (! (Number(this.need.amount) > 0)) {
                             this.fieldErrors.amount = 'Vui lòng nhập số tiền lớn hơn 0.';
@@ -1386,8 +1487,12 @@
                             return;
                         }
 
-                        if (this.need.category_id === '' || this.need.category_id === null) {
-                            this.fieldErrors.category_id = 'Vui lòng chọn danh mục chi tiêu.';
+                        if (! this.hasTarget()) {
+                            if (this.need.useMcc) {
+                                this.fieldErrors.mcc = 'Vui lòng chọn mã MCC.';
+                            } else {
+                                this.fieldErrors.category_id = 'Vui lòng chọn danh mục chi tiêu.';
+                            }
 
                             return;
                         }
@@ -1397,7 +1502,17 @@
                         try {
                             const url = new URL(this.endpoint, window.location.origin);
                             url.searchParams.set('amount', this.need.amount);
-                            url.searchParams.set('category_id', this.need.category_id);
+
+                            // Chế độ MCC chỉ gửi MCC — danh mục do server quyết định theo MCC.
+                            if (this.need.useMcc) {
+                                url.searchParams.set('mcc', this.need.mcc);
+                            } else {
+                                url.searchParams.set('category_id', this.need.category_id);
+                            }
+
+                            if (this.need.splittable) {
+                                url.searchParams.set('splittable', '1');
+                            }
 
                             const response = await fetch(url.toString(), {
                                 headers: {
@@ -1413,6 +1528,7 @@
                                     this.fieldErrors = {
                                         amount: this.firstOf(payload.errors.amount),
                                         category_id: this.firstOf(payload.errors.category_id),
+                                        mcc: this.firstOf(payload.errors.mcc),
                                     };
                                     this.error = 'Vui lòng kiểm tra lại các ô được đánh dấu.';
                                 } else {
@@ -1600,5 +1716,8 @@
             }
         </script>
     @endonce
+
+    {{-- Popup "Lưu ý" chính sách hoàn tiền (nút cam cạnh mỗi thẻ được gợi ý). --}}
+    <x-credit-card.notice-modal />
 
 </x-credit-card.layout>

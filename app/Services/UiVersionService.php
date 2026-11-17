@@ -63,6 +63,19 @@ class UiVersionService
         return $this->versionFor($user) === self::NEW;
     }
 
+    /**
+     * Mã phiên bản trang = giao diện người này đang được xem + bản build JS/CSS.
+     * Trang in mã này ra; tab mở lâu (iOS hiện lại HTML cũ khi mở lại tab, kể cả khi đã no-store)
+     * hỏi lại server (route ui-build), khác mã thì tự tải lại trang (resources/js/stale-tab.js).
+     */
+    public function buildFor(?User $user): string
+    {
+        $manifest = public_path('build/manifest.json');
+        $assets = is_file($manifest) ? substr((string) md5_file($manifest), 0, 10) : 'dev';
+
+        return $this->versionFor($user).'-'.$assets;
+    }
+
     /** Nền tảng Reels hiển thị thành hàng riêng ở giao diện 2: bật trong cấu hình VÀ có Reels dùng được trong kho. */
     public function reelPlatformsEnabled(array $available): array
     {
@@ -77,13 +90,15 @@ class UiVersionService
     /**
      * Hệ số khuyến mãi Facebook/Instagram so với tỉ lệ Shopee (VD 1.2). Chưa cấu hình/không hợp lệ = null
      * (giao diện báo "Chưa có dữ liệu ước tính", không tự đặt số).
+     * Lưu riêng theo Affiliate ID (mặc định ID đang chạy Reels): mỗi ID có chương trình khuyến mãi riêng.
      *
      * @return array{facebook: ?float, instagram: ?float}
      */
-    public function reelMultipliers(): array
+    public function reelMultipliers(?int $accountId = null): array
     {
-        $read = function (string $key): ?float {
-            $v = str_replace(',', '.', trim((string) Setting::get($key, '')));
+        $accounts = app(\App\Services\Social\ReelAccounts::class);
+        $read = function (string $key) use ($accounts, $accountId): ?float {
+            $v = str_replace(',', '.', trim((string) $accounts->get($key, $accountId)));
 
             return is_numeric($v) && (float) $v > 0 ? (float) $v : null;
         };

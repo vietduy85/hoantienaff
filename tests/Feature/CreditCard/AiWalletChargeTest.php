@@ -69,6 +69,7 @@ class AiWalletChargeTest extends TestCase
         $this->assertSame($amount.'.00', number_format((float) $tx->amount, 2, '.', ''));
         $this->assertStringContainsString('nhập giao dịch thẻ', $tx->description);
         $this->assertStringContainsString('giọng nói', $tx->description);
+        $this->assertSame(GeminiUsageRecorder::FEATURE_CARD, $log->feature);
         $this->assertEqualsWithDelta(1000 - (float) $amount, (float) $user->fresh()->wallet_balance, 0.001);
 
         // Quyết toán tuần không thu lại lượt đã trừ.
@@ -92,6 +93,7 @@ class AiWalletChargeTest extends TestCase
         ])->assertOk();
 
         $this->assertStringContainsString('Sổ thu chi', WalletTransaction::query()->sole()->description);
+        $this->assertSame(GeminiUsageRecorder::FEATURE_CASH_BOOK, GeminiUsageLog::query()->sole()->feature);
     }
 
     #[Test]

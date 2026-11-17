@@ -637,7 +637,7 @@ class PolicyService
     public function updateSystemMeta(PolicyTemplate $template, array $meta): PolicyTemplate
     {
         return DB::connection('creditcard')->transaction(function () use ($template, $meta): PolicyTemplate {
-            foreach (['name', 'description', 'is_active'] as $field) {
+            foreach (['name', 'description', 'user_notice', 'option_hint', 'cashback_cycle', 'is_active'] as $field) {
                 if (array_key_exists($field, $meta)) {
                     $value = $meta[$field];
 
@@ -764,13 +764,10 @@ class PolicyService
             throw new InvalidArgumentException('Template này đã bị vô hiệu hoá.');
         }
 
-        // Chính sách hệ thống XÁC ĐỊNH bank/sản phẩm (vd. VIB Max Card Visa):
-        // template chỉ áp dụng cho thẻ khớp ràng buộc. Chặn ở điểm chung này để
-        // mọi đường clone (chọn mẫu qua form Thẻ, `versions.store`, ...) đều lọt
-        // qua một cửa — UI lọc sẵn nhưng API không được dựa vào client.
-        if ($template->restrictedToBankOrProduct() && ! $template->applicableToCard($userCard)) {
-            throw new InvalidArgumentException('Chính sách đã chọn không áp dụng cho thẻ này (sản phẩm/ngân hàng không khớp).');
-        }
+        // KHÔNG chặn theo ngân hàng/tên sản phẩm (quyết định 16/11/2026): người dùng
+        // tự chọn chính sách cho thẻ của mình; tên thẻ tự đặt ("Shinhan Tím", "MC CB
+        // 365"...) không đáng tin để làm điều kiện. `applicableToCard()` chỉ còn dùng
+        // để GỢI Ý mẫu khớp thẻ ở form.
 
         if ($template->defaultBlueprint() === null) {
             throw new LogicException("Template \"{$template->name}\" chưa có cấu hình để sao chép.");

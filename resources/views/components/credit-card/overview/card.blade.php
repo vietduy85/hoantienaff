@@ -59,9 +59,14 @@
                 @endif
             </div>
         </div>
-        @if ($time !== null)
-            <span class="pill pill-{{ $badgeTone }}" data-testid="card-spending-days">{{ $expired ? 'Hết kỳ chi tiêu' : $time['days_label'] }}</span>
-        @endif
+        {{-- Nhãn "còn N ngày" + bên dưới là nút "Lưu ý" cam (bật bằng ô "Lưu ý chính
+             sách" trong Hiển thị; tự ẩn khi chính sách của thẻ không có lưu ý). --}}
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0">
+            @if ($time !== null)
+                <span class="pill pill-{{ $badgeTone }}" data-testid="card-spending-days">{{ $expired ? 'Hết kỳ chi tiêu' : $time['days_label'] }}</span>
+            @endif
+            <x-credit-card.notice-button card="{{ $id }}" extra="showSection('notice')" />
+        </div>
     </div>
 
     {{-- 1. Gợi ý hành động: ưu tiên điều kiện của thẻ chưa đạt, sau đó danh mục còn
@@ -78,7 +83,7 @@
     <div class="cc-hero" :class="showSection('spent') && showSection('cb') ? '' : 'one'"
          x-show="showSection('spent') || showSection('cb')">
         <div data-testid="card-spend-row" x-show="showSection('spent')">
-            <div class="l">Đã chi kỳ này</div>
+            <div class="l">{{ ($c['cashback_cycle']['calendar_month'] ?? false) ? 'Đã chi tháng này' : 'Đã chi kỳ này' }}</div>
             <div class="v" x-text="ccMoneyVnd(cardValue({{ $id }}, 'spend.spent'))"><x-credit-card.money :value="$spend['spent']" /></div>
             @if ($target !== null)
                 <div @class(['bar', 'muted' => $expired]) data-testid="card-progress-track">
@@ -100,10 +105,11 @@
             <div class="l">Cashback dự kiến</div>
             <div class="v money" x-text="ccMoneyVnd(cardValue({{ $id }}, 'cashback.expected'))"><x-credit-card.money :value="$cb['expected']" /></div>
             @if ($cb['tier_max'] !== null)
-                <div class="bar money"><span class="fill" style="width: {{ $cbPct }}%"></span></div>
+                <div class="bar money"><span class="fill" style="width: {{ $cbPct }}%" :style="'width:' + cardCapPct({{ $id }}) + '%'"></span></div>
                 <div class="line">
                     <span>Trần {{ Fmt::compact($cb['tier_max']) }}</span>
-                    <span class="strong">{{ (float) $cb['cap_left'] > 0 ? 'còn '.Fmt::compact($cb['cap_left']) : 'Đã chạm trần' }}</span>
+                    <span class="strong" data-testid="card-cap-left"
+                          x-text="Number(cardValue({{ $id }}, 'cashback.cap_left')) > 0 ? 'còn ' + compactMoney(cardValue({{ $id }}, 'cashback.cap_left')) : 'Đã chạm trần'">{{ (float) $cb['cap_left'] > 0 ? 'còn '.Fmt::compact($cb['cap_left']) : 'Đã chạm trần' }}</span>
                 </div>
             @else
                 <div class="bar none"></div>
@@ -111,28 +117,41 @@
             @endif
         </div>
     </div>
+    {{-- Chu kỳ tính hoàn tiền (admin đặt trên chính sách, người dùng chỉ xem). --}}
+    @if (isset($c['cashback_cycle']))
+        <div class="num" data-testid="card-cashback-cycle" x-show="showSection('spent') || showSection('cb')"
+             style="font-size:12px;color:var(--muted);white-space:nowrap;margin-top:-4px">Hoàn tiền {{ mb_strtolower($c['cashback_cycle']['label']) }}</div>
+    @endif
 
     {{-- 3. Cashback theo danh mục --}}
     @if ($quotas !== [])
         <section class="cc-sec2" data-testid="card-quota-section" x-show="showSection('quota')">
             <div class="hd">
                 <span class="eyebrow">Cashback theo danh mục</span>
-                <span class="side">{{ $nFull ? $nOpen.' còn · '.$nFull.' hết' : count($quotas).' danh mục' }}</span>
+                <span class="side" x-text="quotaSummary({{ $id }})">{{ $nFull ? $nOpen.' còn · '.$nFull.' hết' : count($quotas).' danh mục' }}</span>
             </div>
+            {{-- Server render lần đầu; sau khi lưu giao dịch MỌI thứ của dòng (số, "cần chi", thanh,
+                 nhãn Còn/Hết quota/Không trần) đọc lại từ `ov.cards` qua các hàm `quota*` nên đổi
+                 ngay, không cần tải lại trang. Chữ do hàm JS dựng nên HTML thô không chứa nhãn của
+                 trạng thái không áp dụng. --}}
             <ul class="cc-list">
-                @foreach ($quotas as $q)
+                @foreach ($quotas as $qi => $q)
+                    @php $hasNeed = ! $q['is_exhausted'] && $q['room'] !== null; @endphp
                     <li class="qrow" data-testid="card-quota-row">
                         <span style="min-width:0">
                             <span class="n">{{ $q['label'] }}@if ($q['rate'] ?? null) <span class="rate" data-testid="card-quota-rate">{{ $q['rate'] }}</span>@endif</span>
-                            <span class="s">{{ Fmt::compact($q['used']) }}@if ($q['has_max']) / {{ Fmt::compact($q['max']) }}@endif{{ $q['is_exhausted'] ? ' · đã nhận đủ' : '' }}@if (! $q['is_exhausted'] && $q['room'] !== null) · <b class="need">cần chi {{ Fmt::compact($q['room']) }}</b>@endif</span>
+                            <span class="s"><span x-text="quotaSub({{ $id }}, {{ $qi }})">{{ Fmt::compact($q['used']) }}@if ($q['has_max']) / {{ Fmt::compact($q['max']) }}@endif{{ $q['is_exhausted'] ? ' · đã nhận đủ' : '' }}</span><span @if (! $hasNeed) style="display:none" @endif x-show="quotaNeed({{ $id }}, {{ $qi }}) !== ''"> · <b class="need" x-text="quotaNeed({{ $id }}, {{ $qi }})">@if ($hasNeed)cần chi {{ Fmt::compact($q['room']) }}@endif</b></span></span>
                         </span>
-                        <span @class(['bar', 'full' => $q['is_exhausted']])><span class="fill" style="width: {{ (float) $q['percent'] }}%"></span></span>
+                        <span @class(['bar', 'full' => $q['is_exhausted']]) :class="{ full: quotaFull({{ $id }}, {{ $qi }}) }"><span class="fill" style="width: {{ (float) $q['percent'] }}%" :style="'width:' + quotaPct({{ $id }}, {{ $qi }}) + '%'"></span></span>
+                        {{-- MỘT phần tử cho cả ba trạng thái: Hết quota (nhãn cam) · Còn X · Không trần (xám). --}}
                         @if ($q['is_exhausted'])
-                            <span class="pill pill-orange" data-testid="card-quota-exhausted">Hết quota</span>
+                            <span class="pill pill-orange" data-testid="card-quota-exhausted"
+                                  :class="quotaBadgeClass({{ $id }}, {{ $qi }})" x-text="quotaLeft({{ $id }}, {{ $qi }})">Hết quota</span>
                         @elseif ($q['remaining'] !== null)
-                            <span class="r">Còn {{ Fmt::compact($q['remaining']) }}</span>
+                            <span class="r" :class="quotaBadgeClass({{ $id }}, {{ $qi }})" x-text="quotaLeft({{ $id }}, {{ $qi }})">Còn {{ Fmt::compact($q['remaining']) }}</span>
                         @else
-                            <span class="r" style="color:var(--muted-2);font-weight:500">Không trần</span>
+                            <span class="r none"
+                                  :class="quotaBadgeClass({{ $id }}, {{ $qi }})" x-text="quotaLeft({{ $id }}, {{ $qi }})">Không trần</span>
                         @endif
                     </li>
                 @endforeach

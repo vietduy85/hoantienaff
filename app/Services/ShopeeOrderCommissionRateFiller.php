@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Log;
  *   - tổng ≈ implied           → confidence 'exact' (snapshot/cache)
  *   - tổng > implied (≤ 5pp)   → 'estimate' (tỉ lệ niêm yết cao hơn thực nhận)
  *   - tầng product luôn 'estimate'
+ *   - mọi ứng viên đều thấp hơn thực nhận: thử nhân HH Sàn ×2, ×3 (Shopee thưởng Facebook Reels ×3); khớp trong
+ *     0,1 điểm % thì cập nhật tỉ lệ Sàn đã nhân, 'exact', nguồn "<nguồn>*<hệ số>" (pickMultiplied)
  * Chỉ 'exact' (và dữ liệu CSV có source NULL) được dùng cho thông báo cào xu.
  *
  * Không bao giờ ghi đè tỉ lệ đã có từ CSV, không đụng tiền/ví/cashback.
@@ -48,6 +50,12 @@ class ShopeeOrderCommissionRateFiller
 
     /** Sai số cho snapshot (lưu làm tròn 2 chữ số dạng phân số), điểm %. */
     private const TOL_SNAPSHOT = 1.0;
+
+    /** Hệ số thử nhân HH Sàn khi hoa hồng thực nhận vượt hẳn mức niêm yết (Facebook Reels thường ×3). */
+    private const MULTIPLIERS = [2, 3];
+
+    /** Sai số khi khớp tỉ lệ đã nhân với hoa hồng thực nhận, điểm % (chặt hơn snapshot vì ra quyết định tự cập nhật). */
+    private const MULT_TOL = 0.1;
 
     /** Tỉ lệ niêm yết cao hơn thực nhận tối đa bao nhiêu điểm % vẫn chấp nhận làm estimate. */
     private const MAX_OVERSHOOT = 5.0;
@@ -125,6 +133,11 @@ class ShopeeOrderCommissionRateFiller
 
             $best = $implied !== null ? $this->pickBest($candidates, $implied) : null;
 
+            // Hoa hồng thực nhận vượt hẳn mức niêm yết: có thể Shopee nhân HH Sàn (VD Facebook Reels ×3).
+            if ($best === null && $implied !== null) {
+                $best = $this->pickMultiplied($candidates, $implied);
+            }
+
             if ($best === null) {
                 $itemId = (int) $row->item_id;
                 if (! array_key_exists($itemId, $productCache) && $productCalls < self::MAX_PRODUCT_CALLS) {
@@ -135,7 +148,20 @@ class ShopeeOrderCommissionRateFiller
                 if ($pc !== null) {
                     $candidates[] = $pc;
                     $best = $implied !== null ? $this->pickBest([$pc], $implied) : null;
+                    if ($best === null && $implied !== null) {
+                        $best = $this->pickMultiplied([$pc], $implied);
+                    }
                 }
+            }
+
+            // Product Data trả tỉ lệ HIỆN TẠI nên có thể lệch lúc đặt đơn (Xtra đổi): thử thêm tỉ lệ đã lưu của dòng này.
+            if ($best === null && $implied !== null && $row->commission_rate_source !== null && (float) $row->shopee_commission_rate > 0) {
+                $best = $this->pickMultiplied([[
+                    'source' => (string) $row->commission_rate_source,
+                    'shopee' => (float) $row->shopee_commission_rate,
+                    'seller' => (float) $row->seller_commission_rate,
+                    'tol' => self::TOL_PRECISE,
+                ]], $implied);
             }
 
             // Mục đích chính là nhận diện đơn thời trang: tỉ lệ không khớp hoa hồng thực nhận
@@ -256,6 +282,47 @@ class ShopeeOrderCommissionRateFiller
         DB::table('affiliate_order_items')->where('id', $id)->update([
             'commission_rate_checked_at' => $now->format('Y-m-d H:i:s'),
         ]);
+    }
+
+    /**
+     * Ứng viên mà HH Sàn nhân MULTIPLIERS (×2, ×3) cộng HH người bán khớp hoa hồng thực nhận trong MULT_TOL.
+     * Chỉ gọi khi mọi ứng viên đều THẤP hơn thực nhận (pickBest đã loại hết). Khớp thì coi là 'exact' vì chính
+     * số tiền Shopee đã trả xác nhận tổ hợp tỉ lệ; HH người bán giữ nguyên, chỉ HH Sàn được nhân.
+     * Nguồn ghi dạng "cache*3" để biết tỉ lệ Sàn đã được nhân.
+     *
+     * @param  list<array<string,mixed>>  $candidates
+     * @return array{source:string,confidence:string,shopee:float,seller:float}|null
+     */
+    private function pickMultiplied(array $candidates, float $implied): ?array
+    {
+        $best = null;
+        $bestGap = null;
+
+        foreach ($candidates as $c) {
+            $shopee = $c['shopee'];
+            $seller = $c['seller'];
+            if ($shopee <= 0 || $seller < 0 || $seller > 100) {
+                continue;
+            }
+
+            foreach (self::MULTIPLIERS as $m) {
+                $boosted = $shopee * $m;
+                $gap = abs(($boosted + $seller) - $implied);
+                if ($boosted > 100 || $gap > self::MULT_TOL || ($bestGap !== null && $gap >= $bestGap)) {
+                    continue;
+                }
+
+                $bestGap = $gap;
+                $best = [
+                    'source' => $c['source'].'*'.$m,
+                    'confidence' => self::EXACT,
+                    'shopee' => round($boosted, 2),
+                    'seller' => round($seller, 2),
+                ];
+            }
+        }
+
+        return $best;
     }
 
     /**

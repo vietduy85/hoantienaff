@@ -5,6 +5,7 @@ namespace App\Http\Controllers\CreditCard;
 use App\Http\Controllers\Controller;
 use App\Models\CreditCard\Category;
 use App\Models\CreditCard\CategoryCombo;
+use App\Models\CreditCard\MccCode;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\Report;
 use App\Models\CreditCard\SpendingProfile;
@@ -23,6 +24,7 @@ use App\Services\CreditCard\Optimizer\OptimizerScope;
 use App\Services\CreditCard\Optimizer\PortfolioOptimizerService;
 use App\Services\CreditCard\SpendingProfileService;
 use App\Services\CreditCard\SpendQualificationService;
+use App\Services\CreditCard\TransactionLine;
 use App\Support\CreditCard\CategoryIcon;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -259,6 +261,21 @@ class CreditCardController extends Controller
                 ])
                 ->values()
                 ->all(),
+            // "Chọn theo mã MCC" (thay cho danh mục): ~300 mã, nhúng thẳng để tìm tức thì.
+            // `default_category_id` để tự chọn danh mục; người dùng vẫn đổi được.
+            'mccOptions' => MccCode::query()
+                ->with('defaultCategory:id,name')
+                ->orderBy('mcc')
+                ->get(['id', 'mcc', 'description_vi', 'description_en', 'keywords', 'default_category_id'])
+                ->map(fn (MccCode $code): array => [
+                    'id' => (string) $code->mcc,
+                    'label' => $code->mcc.' · '.($code->description_vi ?: $code->description_en),
+                    'sublabel' => $code->defaultCategory?->name ?? 'Chưa gán danh mục — chọn danh mục bên trên',
+                    'keywords' => (string) $code->keywords,
+                    'default_category_id' => $code->default_category_id,
+                ])
+                ->values()
+                ->all(),
             // Tab Tối ưu: bộ chi tiêu đã lưu + báo cáo theo danh mục để tải số khỏi nhập tay.
             'spendingProfiles' => $profiles->forUser($userId)
                 ->map(fn (SpendingProfile $p): array => $profiles->toArray($p))
@@ -328,8 +345,27 @@ class CreditCardController extends Controller
 
         $validated = $request->validate([
             'amount' => ['required', 'numeric', 'gt:0', 'max:1000000000000'],
-            'category_id' => ['required', 'integer'],
+            'category_id' => ['required_without:mcc', 'nullable', 'integer'],
+            'mcc' => ['nullable', 'regex:/^\d{4}$/'],
+            'splittable' => ['sometimes', 'boolean'],
+        ], [
+            'category_id.required_without' => 'Vui lòng chọn danh mục chi tiêu hoặc mã MCC.',
+            'mcc.regex' => 'Mã MCC gồm đúng 4 chữ số.',
         ]);
+
+        $mcc = $validated['mcc'] ?? null;
+
+        // Chọn theo MCC ⇒ danh mục do MCC quyết định (người dùng không chọn lại, kể cả
+        // gửi kèm category_id): danh mục mặc định admin gán, hoặc "ngoài nhóm" (0) để
+        // mỗi thẻ chỉ tính mức cơ bản khi MCC chưa có danh mục.
+        if ($mcc !== null) {
+            $categoryId = (int) (MccCode::query()->forCode($mcc)->value('default_category_id')
+                ?? TransactionLine::CATEGORY_OUTSIDE_MCC_GROUPS);
+
+            return response()->json([
+                'data' => $this->recommendations->recommend($userId, (string) $validated['amount'], $categoryId, $request->boolean('splittable'), $mcc),
+            ]);
+        }
 
         $categoryId = (int) $validated['category_id'];
 
@@ -347,7 +383,7 @@ class CreditCardController extends Controller
         }
 
         return response()->json([
-            'data' => $this->recommendations->recommend($userId, (string) $validated['amount'], $categoryId),
+            'data' => $this->recommendations->recommend($userId, (string) $validated['amount'], $categoryId, $request->boolean('splittable')),
         ]);
     }
 

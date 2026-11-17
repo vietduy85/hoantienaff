@@ -3,6 +3,7 @@
 namespace App\Services\CreditCard;
 
 use App\Models\CreditCard\Category;
+use App\Models\CreditCard\MccCode;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\PolicyVersion;
@@ -94,6 +95,7 @@ class CardRecommendationService
         private readonly TierResolverService $tiers,
         private readonly CashbackCalculator $calculator,
         private readonly SpendQualificationService $qualifications,
+        private readonly MccEligibilityService $mcc,
     ) {}
 
     /**
@@ -106,24 +108,33 @@ class CardRecommendationService
      *     market_cards: array<int, array<string, mixed>>
      * }
      */
-    public function recommend(int $userId, string $amount, int $categoryId): array
+    public function recommend(int $userId, string $amount, int $categoryId, bool $splittable = false, ?string $mcc = null): array
     {
         $amount = Decimal::money($amount);
 
-        $categoryName = Category::query()
-            ->whereKey($categoryId)
-            ->value('name');
+        $categoryName = $categoryId === TransactionLine::CATEGORY_OUTSIDE_MCC_GROUPS
+            ? 'Chưa gán danh mục (tính mức cơ bản)'
+            : Category::query()->whereKey($categoryId)->value('name');
 
         // Nạp sẵn bậc/rule/cap của mọi policy (4 query) thay vì vài trăm query theo từng policy.
-        return TierReadCache::using(fn (): array => [
-            'scenario' => [
-                'amount' => $amount,
-                'category_id' => $categoryId,
-                'category_name' => $categoryName,
-            ],
-            'my_cards' => $this->myCards($userId, $amount, $categoryId),
-            'market_cards' => $this->marketCards($amount, $categoryId),
-        ]);
+        return TierReadCache::using(function () use ($userId, $amount, $categoryId, $categoryName, $splittable, $mcc): array {
+            $splitPlan = null;
+            $myCards = $this->myCards($userId, $amount, $categoryId, $splittable, $splitPlan, $mcc);
+
+            return [
+                'scenario' => [
+                    'amount' => $amount,
+                    'category_id' => $categoryId,
+                    'category_name' => $categoryName,
+                    'splittable' => $splittable,
+                    'mcc' => $mcc,
+                    'mcc_description' => $mcc === null ? null : MccCode::query()->forCode($mcc)->value('description_vi'),
+                ],
+                'my_cards' => $myCards,
+                'split_plan' => $splitPlan,
+                'market_cards' => $this->marketCards($amount, $categoryId, $mcc),
+            ];
+        });
     }
 
     /**
@@ -143,9 +154,13 @@ class CardRecommendationService
      * Giao dịch giả định chỉ là what-if: KHÔNG được cộng vào chi tiêu thực đã tích
      * luỹ (xem {@see self::spendGoal()}).
      *
+     * Khi `$splittable` bật, `$splitPlan` (out) nhận phương án CHIA NHỎ khoản chi cho
+     * nhiều thẻ đang có — xem {@see self::buildSplitPlan()}. Ngược lại giữ `null`.
+     *
+     * @param  array<string, mixed>|null  $splitPlan  (out)
      * @return array<int, array<string, mixed>>
      */
-    private function myCards(int $userId, string $amount, int $categoryId): array
+    private function myCards(int $userId, string $amount, int $categoryId, bool $splittable = false, ?array &$splitPlan = null, ?string $mcc = null): array
     {
         $today = CarbonImmutable::now();
 
@@ -153,7 +168,7 @@ class CardRecommendationService
             ->ownedBy($userId)
             ->where('status', UserCard::STATUS_ACTIVE)
             ->whereNull('closed_at')
-            ->with('bank')
+            ->with(['bank', 'currentPolicy.template'])
             ->ordered()
             ->get();
 
@@ -165,27 +180,23 @@ class CardRecommendationService
         $boundsByCard = [];
 
         foreach ($cards as $card) {
-            $boundsByCard[(int) $card->id] = $this->periods->currentBoundaries($card, $today);
+            // Theo chu kỳ hoàn tiền của chính sách (tháng dương lịch nếu admin đặt).
+            $boundsByCard[(int) $card->id] = $this->periods->cashbackBoundaries($card, $today);
         }
 
         $linesByCard = $this->transactionLinesByCard($boundsByCard);
 
         $rows = [];
+        // Ngữ cảnh từng thẻ (đối tượng thẻ + giao dịch thật + ngày cuối kỳ) để dùng
+        // lại khi đánh giá từng PHẦN của khoản chi chia nhỏ.
+        $contexts = [];
 
         foreach ($cards as $card) {
             $cardId = (int) $card->id;
             [$start, $end] = $boundsByCard[$cardId];
-            $hypotheticalId = self::HYPOTHETICAL_ID_BASE + $cardId;
 
             $realLines = $linesByCard[$cardId] ?? [];
-            $hypoLine = new TransactionLine(
-                id: $hypotheticalId,
-                transactionDate: $end->toDateString(),
-                categoryId: $categoryId,
-                amount: $amount,
-            );
-            $lines = $realLines;
-            $lines[] = $hypoLine;
+            $contexts[$cardId] = [$card, $realLines, $end];
 
             // KHÔNG lọc ngưỡng ở bước này: cần toàn bộ bậc hợp lệ (tỷ lệ > 0) để
             // quyết định chế độ hiển thị chung cho cả nhóm (xem bên dưới).
@@ -195,7 +206,7 @@ class CardRecommendationService
                 'bank_name' => $card->bank?->name,
                 'period_start' => $start->toDateString(),
                 'period_end' => $end->toDateString(),
-            ] + $this->evaluateCard($card, $realLines, $lines, $hypoLine, $end, $amount);
+            ] + $this->evaluateCardForAmount($card, $realLines, $end, $amount, $categoryId, $mcc);
 
             $row['needs_spend'] = $this->needsSpend($row);
 
@@ -227,7 +238,8 @@ class CardRecommendationService
                 ));
             }
 
-            if ($tiers === []) {
+            // Thẻ loại trừ MCC đang chọn vẫn hiện (kèm lý do) để người dùng biết vì sao không nên quẹt.
+            if ($tiers === [] && ($row['mcc_verdict'] ?? null) !== MccEligibilityService::EXCLUDED) {
                 continue;
             }
 
@@ -263,7 +275,189 @@ class CardRecommendationService
             ];
         });
 
+        if ($splittable) {
+            $splitPlan = $this->buildSplitPlan($rows, $contexts, $amount, $categoryId, $mcc);
+        }
+
         return $rows;
+    }
+
+    /**
+     * Đánh giá MỘT thẻ cho một khoản chi giả định `$amount` (đặt cuối kỳ, xếp sau
+     * giao dịch thật). Dùng chung cho gợi ý nguyên khoản và từng phần chia nhỏ.
+     *
+     * @param  array<int, TransactionLine>  $realLines
+     * @return array<string, mixed>
+     */
+    private function evaluateCardForAmount(
+        UserCard $card,
+        array $realLines,
+        CarbonImmutable $end,
+        string $amount,
+        int $categoryId,
+        ?string $mcc = null,
+    ): array {
+        $templateId = $card->currentPolicy?->template_id;
+        [$hypoLine, $verdict] = $this->hypotheticalLine(
+            self::HYPOTHETICAL_ID_BASE + (int) $card->id,
+            $end->toDateString(),
+            $categoryId,
+            $amount,
+            $templateId === null ? null : (int) $templateId,
+            $mcc,
+        );
+        $lines = $realLines;
+        $lines[] = $hypoLine;
+
+        return ['mcc_verdict' => $verdict] + $this->evaluateCard($card, $realLines, $lines, $hypoLine, $end, $amount);
+    }
+
+    /**
+     * Giao dịch giả định của nhu cầu, áp hồ sơ MCC của template giống giao dịch thật
+     * (`CashbackRecordService::toLines`): MCC loại trừ ⇒ cờ `mccExcluded`; MCC ngoài
+     * mọi nhóm ưu đãi ⇒ danh mục "ngoài nhóm" để chỉ hưởng mức cơ bản.
+     *
+     * @return array{0: TransactionLine, 1: string|null} [dòng, verdict MCC]
+     */
+    private function hypotheticalLine(int $id, string $date, int $categoryId, string $amount, ?int $templateId, ?string $mcc): array
+    {
+        $verdict = $mcc === null ? null : $this->mcc->verdict($templateId, $mcc);
+
+        return [
+            new TransactionLine(
+                id: $id,
+                transactionDate: $date,
+                categoryId: $verdict === MccEligibilityService::OUTSIDE ? TransactionLine::CATEGORY_OUTSIDE_MCC_GROUPS : $categoryId,
+                amount: $amount,
+                mccExcluded: $verdict === MccEligibilityService::EXCLUDED,
+            ),
+            $verdict,
+        ];
+    }
+
+    /**
+     * Phương án CHIA NHỎ một khoản chi (cùng một danh mục) cho nhiều thẻ đang có.
+     *
+     * Thuật toán (bài toán "cái túi phân số", đúng khi mỗi thẻ có trần hoàn tiền):
+     *  1. Mỗi thẻ đủ điều kiện, hoàn > 0 và chưa hết hạn mức có "mức chi tối đa để
+     *     hưởng đủ tỷ lệ" (`max_spend.amount`; null = không giới hạn).
+     *  2. Xếp thẻ theo tỷ lệ hoàn khi chi đúng mức đó (cao trước) rồi rót lần lượt:
+     *     thẻ tốt nhất nhận tới mức tối đa của nó, phần còn lại sang thẻ kế tiếp.
+     *  3. MỖI PHẦN được đánh giá lại bằng chính engine (bậc, cap, mốc chi tiêu) — số
+     *     hoàn của phương án là tổng các kết quả engine, KHÔNG tự nhân tỷ lệ.
+     *  4. Chỉ khuyên chia khi tổng hoàn CAO HƠN thẻ đơn tốt nhất cho cả khoản.
+     *
+     * Chỉ mô phỏng (what-if), không ghi gì.
+     *
+     * @param  array<int, array<string, mixed>>  $rows  thẻ của tôi (đã lọc, đã sắp)
+     * @param  array<int, array{0: UserCard, 1: array<int, TransactionLine>, 2: CarbonImmutable}>  $contexts
+     * @return array<string, mixed>
+     */
+    private function buildSplitPlan(array $rows, array $contexts, string $amount, int $categoryId, ?string $mcc = null): array
+    {
+        $total = (int) $amount;
+        $bestSingle = null;
+        $candidates = [];
+
+        foreach ($rows as $row) {
+            if (($row['eligible'] ?? false) !== true
+                || $row['cashback_percent'] === null
+                || (float) $row['cashback_percent'] <= 0.0
+                || ($row['max_spend']['reason'] ?? null) === 'quota_exhausted') {
+                continue;
+            }
+
+            if ($bestSingle === null || Decimal::compare((string) $row['cashback'], (string) $bestSingle['cashback']) > 0) {
+                $bestSingle = $row;
+            }
+
+            $ceiling = $row['max_spend']['amount'] ?? null;
+            // Làm tròn XUỐNG nghìn đồng để các phần chia dễ nhớ, dễ quẹt.
+            $cap = $ceiling === null ? $total : min($total, intdiv((int) $ceiling, 1000) * 1000);
+
+            if ($cap <= 0) {
+                continue;
+            }
+
+            [$card, $realLines, $end] = $contexts[(int) $row['card_id']];
+            $probe = $this->evaluateCardForAmount($card, $realLines, $end, Decimal::money((string) $cap), $categoryId, $mcc);
+
+            $candidates[] = [
+                'row' => $row,
+                'cap' => $cap,
+                'rate' => (float) ($probe['rate'] ?? 0.0),
+            ];
+        }
+
+        $base = [
+            'worthwhile' => false,
+            'parts' => [],
+            'total_cashback' => '0.00',
+            'best_single_card_name' => $bestSingle['card_name'] ?? null,
+            'best_single_cashback' => $bestSingle['cashback'] ?? '0.00',
+            'gain' => '0.00',
+            'leftover' => '0.00',
+            'message' => 'Không có thẻ nào của bạn hoàn tiền cho khoản này nên chưa thể chia.',
+        ];
+
+        if ($candidates === []) {
+            return $base;
+        }
+
+        usort($candidates, fn (array $a, array $b): int => [$b['rate'], $a['row']['card_name']]
+            <=> [$a['rate'], $b['row']['card_name']]);
+
+        $remaining = $total;
+        $parts = [];
+        $totalCashback = '0.00';
+
+        foreach ($candidates as $candidate) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $portion = min($remaining, $candidate['cap']);
+            $cardId = (int) $candidate['row']['card_id'];
+            [$card, $realLines, $end] = $contexts[$cardId];
+
+            $result = $this->evaluateCardForAmount($card, $realLines, $end, Decimal::money((string) $portion), $categoryId, $mcc);
+
+            // Phần không sinh hoàn (ví dụ chưa đạt mức chi tối thiểu) thì không nhận.
+            if (! Decimal::isPositive((string) $result['cashback'])) {
+                continue;
+            }
+
+            $parts[] = [
+                'card_id' => $cardId,
+                'card_name' => $candidate['row']['card_name'],
+                'bank_name' => $candidate['row']['bank_name'],
+                'tier_label' => $result['tier_label'],
+                'amount' => Decimal::money((string) $portion),
+                'cashback' => $result['cashback'],
+                'rate' => $result['rate'],
+            ];
+            $totalCashback = Decimal::add($totalCashback, (string) $result['cashback']);
+            $remaining -= $portion;
+        }
+
+        $gain = Decimal::subtract($totalCashback, (string) $base['best_single_cashback']);
+        $base['leftover'] = Decimal::money((string) $remaining);
+
+        // Chỉ khuyên chia khi dùng từ 2 thẻ trở lên VÀ tổng hoàn thật sự cao hơn.
+        if (count($parts) < 2 || ! Decimal::isPositive($gain)) {
+            $base['message'] = 'Không cần chia nhỏ: dùng nguyên khoản cho '.($base['best_single_card_name'] ?? 'thẻ tốt nhất')
+                .' đã cho hoàn tiền cao nhất.';
+
+            return $base;
+        }
+
+        return array_merge($base, [
+            'worthwhile' => true,
+            'parts' => $parts,
+            'total_cashback' => $totalCashback,
+            'gain' => $gain,
+            'message' => 'Chia khoản chi cho '.count($parts).' thẻ để hoàn nhiều hơn '.$this->vnd($gain).' so với dùng một thẻ.',
+        ]);
     }
 
     /**
@@ -292,7 +486,7 @@ class CardRecommendationService
      *
      * @return array<int, array<string, mixed>>
      */
-    private function marketCards(string $amount, int $categoryId): array
+    private function marketCards(string $amount, int $categoryId, ?string $mcc = null): array
     {
         $templates = PolicyTemplate::query()
             ->system()
@@ -320,7 +514,7 @@ class CardRecommendationService
                 continue;
             }
 
-            $row = $this->marketRow($template, $version, $amount, $categoryId);
+            $row = $this->marketRow($template, $version, $amount, $categoryId, $mcc);
 
             if ($row !== null) {
                 $rows[] = $row;
@@ -346,13 +540,15 @@ class CardRecommendationService
      *
      * @return array<string, mixed>|null null khi thẻ không còn bậc đạt ngưỡng
      */
-    private function marketRow(PolicyTemplate $template, PolicyVersion $version, string $amount, int $categoryId): ?array
+    private function marketRow(PolicyTemplate $template, PolicyVersion $version, string $amount, int $categoryId, ?string $mcc = null): ?array
     {
-        $line = new TransactionLine(
-            id: self::MARKET_HYPOTHETICAL_ID_BASE + (int) $template->id,
-            transactionDate: CarbonImmutable::now()->toDateString(),
-            categoryId: $categoryId,
-            amount: $amount,
+        [$line, $verdict] = $this->hypotheticalLine(
+            self::MARKET_HYPOTHETICAL_ID_BASE + (int) $template->id,
+            CarbonImmutable::now()->toDateString(),
+            $categoryId,
+            $amount,
+            (int) $template->id,
+            $mcc,
         );
 
         // Tổng chi của tình huống = chính khoản chi này (không có giao dịch thật).
@@ -372,6 +568,7 @@ class CardRecommendationService
         return [
             'template_id' => (int) $template->id,
             'name' => (string) $template->name,
+            'mcc_verdict' => $verdict,
             'tier_name' => $best['name'],
             'tier_label' => $best['label'],
             'cashback' => $best['cashback'],

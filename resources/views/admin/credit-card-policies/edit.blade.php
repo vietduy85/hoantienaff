@@ -55,6 +55,10 @@
                     </p>
                 @endif
             </div>
+
+            {{-- "Lưu ý" + "Danh mục tuỳ chọn" của template — lưu riêng, không tạo version.
+                 Không có ở chế độ Clone: bản sao chưa tồn tại để PATCH. --}}
+            @include('admin.credit-card-policies.partials.user-notice', ['template' => $template, 'canManage' => true])
         @endif
 
         @include('credit-card.partials.policy-editor', [

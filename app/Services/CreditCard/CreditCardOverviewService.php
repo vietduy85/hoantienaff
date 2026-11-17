@@ -337,7 +337,7 @@ class CreditCardOverviewService
             ->ownedBy($userId)
             ->when($cardId !== null, fn ($query) => $query->whereKey($cardId))
             ->orderBy('id')
-            ->with('currentPolicy')
+            ->with('currentPolicy.template')
             ->get(['id', 'desired_spend', 'current_policy_id', 'statement_day', 'statement_period_start']);
 
         if ($cards->isEmpty()) {
@@ -346,6 +346,9 @@ class CreditCardOverviewService
 
         // Mỗi thẻ một bộ ranh giới derive theo anchor của CHÍNH thẻ đó — cùng
         // nguồn với `CreditCardController::periodBounds()` (ô ngày hiển thị).
+        // `$branches` (khớp bản ghi kỳ) luôn theo KỲ SAO KÊ; `$boundsByCard` — phạm vi
+        // của chi tiêu/cashback dự kiến/quota — theo chu kỳ hoàn tiền của chính sách
+        // (tháng dương lịch nếu admin đặt, xem `cashbackBoundaries()`).
         $branches = [];
         $boundsByCard = [];
 
@@ -358,7 +361,7 @@ class CreditCardOverviewService
                 'end' => $end->toDateString(),
             ];
 
-            $boundsByCard[(int) $card->id] = [$start, $end];
+            $boundsByCard[(int) $card->id] = $this->periods->cashbackBoundaries($card, $today);
         }
 
         // Một query duy nhất: WHERE (card A ∧ start A ∧ end A) ∨ (card B ∧ …).

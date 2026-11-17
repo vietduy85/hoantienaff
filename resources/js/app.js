@@ -1,4 +1,6 @@
 import './bootstrap';
+import './usage-tracker';
+import './stale-tab';
 
 import Alpine from 'alpinejs';
 import TomSelect from 'tom-select';

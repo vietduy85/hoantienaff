@@ -24,8 +24,10 @@ class SocialReelCommentController extends Controller
             'platform' => ['required', Rule::in(array_keys(SocialReel::PLATFORMS))],
         ]);
 
-        // Ước tính tiền hoàn theo hệ số khuyến mãi của nền tảng (chỉ hiển thị, độc lập với việc có Reels hay không).
-        $estimate = $estimator->forLink($linkRequest, $ui->reelMultipliers()[$validated['platform']] ?? null);
+        // Ước tính tiền hoàn theo hệ số khuyến mãi của nền tảng, của đúng Affiliate ID mà link mang
+        // (chỉ hiển thị, độc lập với việc có Reels hay không).
+        $accountId = app(\App\Services\Social\ReelAccounts::class)->idForLink($linkRequest, $validated['platform']);
+        $estimate = $estimator->forLink($linkRequest, $ui->reelMultipliers($accountId)[$validated['platform']] ?? null);
 
         return response()->json($service->previewForLink($linkRequest, $validated['platform']) + ['estimate' => $estimate]);
     }

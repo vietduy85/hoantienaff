@@ -34,7 +34,10 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trustProxies(at: '*');
+        // Chỉ tin X-Forwarded-For khi request đến từ CHÍNH máy chủ (Cloudflare tunnel
+        // → http://localhost). Trước đây '*' cho phép ai gọi thẳng vào IP máy chủ tự
+        // khai IP giả và lách giới hạn đăng nhập/throttle.
+        $middleware->trustProxies(at: ['127.0.0.1', '::1']);
 
         $middleware->web(append: [
             CaptureReferral::class,

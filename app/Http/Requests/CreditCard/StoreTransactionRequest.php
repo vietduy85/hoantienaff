@@ -79,6 +79,8 @@ class StoreTransactionRequest extends FormRequest
             // lại đường nhập tay số âm trên UI.
             'amount' => ['required', 'numeric', 'gt:0'],
             'merchant' => ['nullable', 'string', 'max:191'],
+            // MCC (mã ngành 4 số in trên sao kê/SMS) — không bắt buộc, xem MccEligibilityService.
+            'mcc' => ['nullable', 'regex:/^\d{4}$/'],
             'note' => ['nullable', 'string', 'max:1000'],
             // Ý định của nút bấm: `save_and_close` (mặc định, giữ luồng cũ) hay
             // `save_and_continue` (giữ ngày + thẻ, xoá tiền/danh mục/ghi chú).
@@ -91,6 +93,9 @@ class StoreTransactionRequest extends FormRequest
             // thành công). Cùng `submission_id` + cùng payload gửi hai lần (double
             // submit, retry mạng) chỉ tạo ĐÚNG một giao dịch.
             'submission_id' => ['nullable', 'string', 'max:100'],
+            // Giờ phút đọc được từ ẢNH (chỉ luồng nhập bằng ảnh gửi). Có giờ ⇒ chỉ coi là trùng
+            // khi giao dịch đã có cũng ghi ĐÚNG giờ phút đó; nhập tay không gửi ⇒ cảnh báo như cũ.
+            'captured_time' => ['nullable', 'date_format:H:i'],
         ];
     }
 
@@ -106,6 +111,7 @@ class StoreTransactionRequest extends FormRequest
             'amount.required' => 'Vui lòng nhập số tiền.',
             'amount.gt' => 'Số tiền giao dịch phải lớn hơn 0.',
             'amount.numeric' => 'Số tiền không hợp lệ.',
+            'mcc.regex' => 'MCC phải gồm đúng 4 chữ số.',
         ];
     }
 
@@ -120,7 +126,9 @@ class StoreTransactionRequest extends FormRequest
             'posted_date' => $this->input('posted_date'),
             'amount' => $this->input('amount'),
             'merchant' => $this->input('merchant'),
+            'mcc' => $this->input('mcc'),
             'note' => $this->input('note'),
+            'captured_time' => $this->filled('captured_time') ? (string) $this->input('captured_time') : null,
         ];
     }
 

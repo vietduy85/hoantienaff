@@ -150,6 +150,9 @@
         <x-credit-card.overview.transaction-form :card-options="$cardOptions" :category-options="$categoryOptions" />
     </div>
 
+    {{-- Popup "Lưu ý" chính sách hoàn tiền (nút cam trên thẻ + form nhập giao dịch). --}}
+    <x-credit-card.notice-modal />
+
     @include('credit-card.partials.overview-js')
 
 </x-credit-card.layout>

@@ -109,6 +109,28 @@ class TransactionAiExtractTest extends TestCase
     }
 
     #[Test]
+    public function image_rows_carry_the_minute_and_same_minute_repeats_across_images_are_dropped(): void
+    {
+        // Dòng 1 và 3 là cùng một giao dịch thấy ở hai ảnh (cùng ngày giờ, tiền, thẻ) ⇒ bỏ dòng 3.
+        // Dòng 2 cùng ngày + số tiền nhưng KHÁC giờ ⇒ giao dịch khác, giữ lại.
+        $this->fakeGemini("2026-11-06 08:15|45000|VP Cake|Ăn uống|Highlands\n"
+            ."2026-11-06 12:40|45000|VP Cake|Ăn uống|Highlands\n"
+            ."2026-11-06 8:15|45000|VP Cake|Ăn uống|Highlands\n"
+            .'2026-11-07|99000|VP Cake|Ăn uống');
+
+        $this->send(UploadedFile::fake()->image('b.jpg'))
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.0.date', '2026-11-06')
+            ->assertJsonPath('data.0.time', '08:15')
+            ->assertJsonPath('data.1.time', '12:40')
+            ->assertJsonPath('data.2.time', null)
+            ->assertJsonPath('warnings.0', 'Đã bỏ 1 giao dịch lặp lại ở nhiều ảnh (cùng ngày giờ, số tiền, thẻ).');
+
+        Http::assertSent(fn ($r) => str_contains((string) $r->body(), 'YYYY-MM-DD HH:MM'));
+    }
+
+    #[Test]
     public function hallucinated_card_names_are_not_mapped(): void
     {
         $this->fakeGemini('2026-11-06|50000|Techcombank|Ăn uống');

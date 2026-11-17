@@ -154,7 +154,8 @@ class AppServiceProvider extends ServiceProvider
 
     private static function creditCardApiRateLimit(): int
     {
-        $configured = env('CREDIT_CARD_API_RATE_LIMIT');
+        // Đọc qua config (không `env()` trực tiếp) để còn đúng sau `config:cache`.
+        $configured = config('credit_card.api_rate_limit');
 
         return is_numeric($configured) && (int) $configured > 0 ? (int) $configured : 60;
     }
@@ -184,7 +185,7 @@ class AppServiceProvider extends ServiceProvider
 
     private static function creditCardAdminApiRateLimit(): int
     {
-        $configured = env('CREDIT_CARD_ADMIN_API_RATE_LIMIT');
+        $configured = config('credit_card.admin_api_rate_limit');
 
         return is_numeric($configured) && (int) $configured > 0 ? (int) $configured : 120;
     }

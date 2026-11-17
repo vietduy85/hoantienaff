@@ -64,6 +64,8 @@
                 @endif</p>
         </div>
 
+        @include('admin.credit-card-policies.partials.user-notice', ['template' => $template, 'canManage' => $canManage])
+
         {{-- Editor ở CHẾ ĐỘ XEM — dùng chung partial policy-editor.blade.php, chỉ đọc --}}
         @include('credit-card.partials.policy-editor', [
             'endpoint' => '',
@@ -190,6 +192,11 @@
                                                             ? \App\Support\CreditCard\CreditCardMoneyFormatter::money($rule['max_cashback_per_transaction'], auth()->id() ?? null)
                                                             : 'Không giới hạn' }}
                                                     </span>
+                                                    @if ((float) ($rule['min_transaction_amount'] ?? 0) > 0)
+                                                        <span class="block text-[11px] text-amber-700 mt-0.5">
+                                                            Chỉ hoàn giao dịch từ {{ \App\Support\CreditCard\CreditCardMoneyFormatter::money($rule['min_transaction_amount'], auth()->id() ?? null) }}
+                                                        </span>
+                                                    @endif
                                                 </span>
                                                 <span class="flex items-center gap-2">
                                                     <span class="font-semibold text-emerald-600">{{ (float) $rule['cashback_percent'] }}%</span>

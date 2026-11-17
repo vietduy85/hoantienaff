@@ -1,0 +1,138 @@
+{{--
+    Thống kê truy cập (Admin / Operator) — App\Http\Controllers\Admin\UsageStatsController.
+    PC: bảng nhiều cột; mobile (< md): mỗi nút một dòng thẻ. Biểu đồ theo ngày dạng thanh ngang
+    (đọc được cả trên điện thoại, không cần thư viện).
+--}}
+<x-app-layout>
+    <x-slot name="header">
+        <h2 class="font-bold text-2xl text-gray-800 leading-tight tracking-tight">Thống kê truy cập</h2>
+    </x-slot>
+
+    @php
+        $query = fn (array $extra = []) => array_filter(array_merge(
+            ['range' => $range, 'from' => $range === 'custom' ? $from->toDateString() : null, 'to' => $range === 'custom' ? $to->toDateString() : null],
+            $extra
+        ), fn ($v) => $v !== null);
+    @endphp
+
+    <div class="py-6 px-4 max-w-6xl mx-auto space-y-4 pb-40" data-testid="usage-stats">
+        {{-- Khoảng thời gian --}}
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 space-y-3">
+            <div class="flex gap-2 overflow-x-auto -mx-1 px-1" role="group" aria-label="Khoảng thời gian">
+                @foreach ($presets as $key => $label)
+                    <a href="{{ route('admin.usage-stats.index', ['range' => $key, 'event' => $event]) }}"
+                       @if ($range === (string) $key) aria-current="true" @endif
+                       class="shrink-0 h-11 px-4 inline-flex items-center rounded-full text-sm font-semibold whitespace-nowrap border {{ $range === (string) $key ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50' }}">
+                        {{ $label }}
+                    </a>
+                @endforeach
+            </div>
+            <form method="GET" action="{{ route('admin.usage-stats.index') }}" class="flex flex-wrap items-end gap-2">
+                <input type="hidden" name="range" value="custom">
+                @if ($event)
+                    <input type="hidden" name="event" value="{{ $event }}">
+                @endif
+                <label class="text-xs text-gray-500 space-y-1">
+                    <span class="block">Từ ngày</span>
+                    <input type="date" name="from" value="{{ $from->toDateString() }}" class="h-11 px-3 rounded-xl border border-gray-300 text-sm">
+                </label>
+                <label class="text-xs text-gray-500 space-y-1">
+                    <span class="block">Đến ngày</span>
+                    <input type="date" name="to" value="{{ $to->toDateString() }}" class="h-11 px-3 rounded-xl border border-gray-300 text-sm">
+                </label>
+                <button type="submit" class="h-11 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl">Xem</button>
+            </form>
+            <p class="text-xs text-gray-500">
+                Đang xem <span class="whitespace-nowrap font-semibold text-gray-700">{{ $from->format('d/m/Y') }} – {{ $to->format('d/m/Y') }}</span>.
+                Chỉ tính người đã đăng nhập; dữ liệu chi tiết giữ {{ $retentionDays }} ngày.
+            </p>
+        </div>
+
+        {{-- Tổng --}}
+        <div class="grid grid-cols-2 gap-3">
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
+                <p class="text-sm text-gray-500">Người truy cập</p>
+                <p class="text-2xl font-bold text-gray-900 tracking-tight" data-testid="usage-visitors">{{ number_format($visitors, 0, ',', '.') }}</p>
+                <p class="text-xs text-gray-500 mt-0.5">tài khoản khác nhau</p>
+            </div>
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
+                <p class="text-sm text-gray-500">Lượt bấm / xem</p>
+                <p class="text-2xl font-bold text-gray-900 tracking-tight" data-testid="usage-clicks">{{ number_format($clicks, 0, ',', '.') }}</p>
+                <p class="text-xs text-gray-500 mt-0.5">các mục bên dưới</p>
+            </div>
+        </div>
+
+        {{-- Theo từng nút --}}
+        @foreach ($groups as $group => $items)
+            <section class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden" data-testid="usage-group">
+                <h3 class="px-4 py-3 text-sm font-bold text-gray-800 border-b border-gray-100 bg-gray-50">{{ $group }}</h3>
+                <table class="hidden md:table w-full text-sm">
+                    <thead>
+                        <tr class="text-xs text-gray-500">
+                            <th class="px-4 py-2 text-left font-medium">Nút / trang</th>
+                            <th class="px-4 py-2 text-right font-medium w-32">Số lần</th>
+                            <th class="px-4 py-2 text-right font-medium w-32">Số người</th>
+                            <th class="px-4 py-2 w-28"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @foreach ($items as $item)
+                            <tr @class(['bg-emerald-50' => $event === $item['key']]) data-testid="usage-row-{{ $item['key'] }}">
+                                <td class="px-4 py-2.5 text-gray-800">{{ $item['label'] }}</td>
+                                <td class="px-4 py-2.5 text-right font-semibold text-gray-900 whitespace-nowrap">{{ number_format($item['total'], 0, ',', '.') }}</td>
+                                <td class="px-4 py-2.5 text-right text-gray-700 whitespace-nowrap">{{ number_format($item['users'], 0, ',', '.') }}</td>
+                                <td class="px-4 py-2.5 text-right">
+                                    <a href="{{ route('admin.usage-stats.index', $query(['event' => $item['key']])) }}" class="text-xs font-semibold text-emerald-700 hover:underline whitespace-nowrap">Theo ngày</a>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+                <ul class="md:hidden divide-y divide-gray-100">
+                    @foreach ($items as $item)
+                        <li>
+                            <a href="{{ route('admin.usage-stats.index', $query(['event' => $item['key']])) }}"
+                               class="flex items-center gap-3 px-4 py-3 min-h-[44px] {{ $event === $item['key'] ? 'bg-emerald-50' : '' }}">
+                                <span class="flex-1 min-w-0 text-sm text-gray-800">{{ $item['label'] }}</span>
+                                <span class="text-right shrink-0">
+                                    <span class="block text-sm font-bold text-gray-900 whitespace-nowrap">{{ number_format($item['total'], 0, ',', '.') }} lần</span>
+                                    <span class="block text-xs text-gray-500 whitespace-nowrap">{{ number_format($item['users'], 0, ',', '.') }} người</span>
+                                </span>
+                            </a>
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endforeach
+
+        {{-- Theo ngày --}}
+        <section class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden" data-testid="usage-daily">
+            <div class="px-4 py-3 border-b border-gray-100 bg-gray-50 flex items-center justify-between gap-2">
+                <h3 class="text-sm font-bold text-gray-800 min-w-0">
+                    Theo ngày{{ $eventLabel ? ': '.$eventLabel : '' }}
+                </h3>
+                @if ($event)
+                    <a href="{{ route('admin.usage-stats.index', $query()) }}" class="shrink-0 text-xs font-semibold text-emerald-700 hover:underline">Xem tất cả</a>
+                @endif
+            </div>
+            <div class="px-4 py-2 flex gap-4 text-xs text-gray-500">
+                <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-emerald-500"></span>{{ $event ? 'Số lần' : 'Lượt bấm / xem' }}</span>
+                <span>Số bên phải: lần · người</span>
+            </div>
+            <ul class="px-4 pb-3 space-y-1.5">
+                @foreach (array_reverse($daily) as $day)
+                    <li class="flex items-center gap-3 text-sm">
+                        <span class="w-12 shrink-0 text-gray-500 whitespace-nowrap">{{ $day['label'] }}</span>
+                        <span class="flex-1 h-5 bg-gray-100 rounded">
+                            <span class="block h-5 rounded bg-emerald-500" style="width: {{ round($day['total'] / $dailyMax * 100, 1) }}%"></span>
+                        </span>
+                        <span class="w-28 shrink-0 text-right whitespace-nowrap">
+                            <b class="text-gray-900">{{ number_format($day['total'], 0, ',', '.') }}</b>
+                            <span class="text-gray-500">· {{ number_format($day['users'], 0, ',', '.') }}</span>
+                        </span>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    </div>
+</x-app-layout>

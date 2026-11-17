@@ -172,7 +172,8 @@
 
                     return this.options.filter((option) =>
                         this.normalize(option.label).includes(this.keyword)
-                        || this.normalize(option.sublabel).includes(this.keyword));
+                        || this.normalize(option.sublabel).includes(this.keyword)
+                        || this.normalize(option.keywords).includes(this.keyword));
                 },
 
                 sameId(a, b) {

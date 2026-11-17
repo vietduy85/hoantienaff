@@ -20,6 +20,7 @@
                     user_card_id: '',
                     category_id: '',
                     note: '',
+                    mcc: '',
                 };
             }
 
@@ -170,7 +171,8 @@
              * bật — không phá vỡ lựa chọn của người dùng đang dùng trang.
              */
             function ccDefaultDisplay() {
-                return { spent: true, cb: true, quota: true, policy: true, stmt: true, time: true, tip: true };
+                // `notice` (nút "Lưu ý" cam trên thẻ) mặc định TẮT — người dùng bật khi cần.
+                return { spent: true, cb: true, quota: true, policy: true, stmt: true, time: true, tip: true, notice: false };
             }
 
             /**
@@ -348,7 +350,8 @@
                     },
 
                     showAllSections() {
-                        this.display = ccDefaultDisplay();
+                        // "Hiện tất cả" bật CẢ ô mặc định tắt (Lưu ý chính sách).
+                        this.display = Object.fromEntries(Object.keys(ccDefaultDisplay()).map((key) => [key, true]));
                         this.persistDisplay();
                     },
 
@@ -374,6 +377,82 @@
                         if (short < 1000) return 'Thiếu ' + fmt(Math.round(short), 0) + 'đ';
                         if (short < 1e6) return 'Thiếu ' + fmt(Math.round(short / 1000), 0) + 'K';
                         return 'Thiếu ' + fmt(Math.floor(short / 1e4 + 0.5) / 100, 2) + 'tr';
+                    },
+
+                    /** Bản JS của `CreditCardMoneyFormatter::compact()`: "850đ", "54K", "1,25tr". */
+                    compactMoney(value) {
+                        const amount = Number(value ?? 0);
+                        const abs = Math.abs(amount);
+                        const fmt = (n, d) => n.toLocaleString('vi-VN', { minimumFractionDigits: 0, maximumFractionDigits: d });
+
+                        if (abs >= 1e6) return fmt(Math.round(amount / 1e4) / 100, 2) + 'tr';
+                        if (abs >= 1000) return fmt(Math.round(amount / 1000), 0) + 'K';
+
+                        return fmt(Math.round(amount), 0) + 'đ';
+                    },
+
+                    /** Dòng phụ của một quota: "54K / 300K · cần chi 1,2tr" (giống bản server). */
+                    quotaSub(id, i) {
+                        const q = this.cardValue(id, `quotas.${i}`);
+                        if (! q) return '';
+
+                        let text = this.compactMoney(q.used) + (q.has_max ? ' / ' + this.compactMoney(q.max) : '');
+                        if (q.is_exhausted) text += ' · đã nhận đủ';
+
+                        return text;
+                    },
+
+                    /** "cần chi 1,2tr" khi còn quota và ước tính đạt được; '' khi không. */
+                    quotaNeed(id, i) {
+                        const q = this.cardValue(id, `quotas.${i}`);
+
+                        return q && ! q.is_exhausted && q.room !== null && q.room !== undefined
+                            ? 'cần chi ' + this.compactMoney(q.room) : '';
+                    },
+
+                    /** Nhãn cột phải: "Hết quota" · "Còn 120K" · "Không trần" (không có trần riêng). */
+                    quotaLeft(id, i) {
+                        const q = this.cardValue(id, `quotas.${i}`);
+
+                        if (! q) return '';
+                        if (q.is_exhausted) return 'Hết quota';
+                        if (q.remaining === null || q.remaining === undefined) return 'Không trần';
+
+                        return 'Còn ' + this.compactMoney(q.remaining);
+                    },
+
+                    quotaFull(id, i) {
+                        return !! this.cardValue(id, `quotas.${i}.is_exhausted`);
+                    },
+
+                    /** Kiểu của nhãn cột phải theo trạng thái hiện tại — đổi ngay khi số liệu đổi. */
+                    quotaBadgeClass(id, i) {
+                        const q = this.cardValue(id, `quotas.${i}`) ?? {};
+                        const exhausted = !! q.is_exhausted;
+                        const uncapped = ! exhausted && (q.remaining === null || q.remaining === undefined);
+
+                        return { pill: exhausted, 'pill-orange': exhausted, r: ! exhausted, none: uncapped };
+                    },
+
+                    /** % thanh quota (0–100). */
+                    quotaPct(id, i) {
+                        return Number(this.cardValue(id, `quotas.${i}.percent`) ?? 0);
+                    },
+
+                    /** "x còn · y hết" hoặc "n danh mục" ở đầu khối quota. */
+                    quotaSummary(id) {
+                        const quotas = this.cardValue(id, 'quotas') ?? [];
+                        const full = quotas.filter((q) => q.is_exhausted).length;
+
+                        return full ? (quotas.length - full) + ' còn · ' + full + ' hết' : quotas.length + ' danh mục';
+                    },
+
+                    /** % cashback dự kiến so với trần của thẻ (0–100). */
+                    cardCapPct(id) {
+                        const max = Number(this.cardValue(id, 'cashback.tier_max'));
+                        const expected = Number(this.cardValue(id, 'cashback.expected'));
+
+                        return max > 0 ? Math.round(Math.min(1, expected / max) * 100) : 0;
                     },
 
                     /** Thẻ trong `ov.cards` theo id. */
@@ -561,6 +640,7 @@
                     },
 
                     async aiStartRecording() {
+                        window.htTrack?.('cc_ai_voice');
                         this.aiError = '';
 
                         if (! navigator.mediaDevices?.getUserMedia || ! window.MediaRecorder) {
@@ -704,6 +784,7 @@
 
                         if (files.length === 0) return;
 
+                        window.htTrack?.('cc_ai_image');
                         this.aiError = '';
 
                         if (files.length > ccAiMaxImages) {
@@ -793,6 +874,8 @@
                         const rows = data.map((row) => ({
                             key: this.newSubmissionId(),
                             transaction_date: pickedDate || row.date,
+                            // Giờ phút đọc từ ảnh ("14:35") — dùng phân biệt trùng khi lưu.
+                            time: row.time ?? '',
                             amount: String(row.amount),
                             user_card_id: row.card_id || pickedCard || only,
                             category_id: row.category_id ?? '',
@@ -898,12 +981,16 @@
                                     note: null,
                                     duplicate_ack: duplicateAck,
                                     submission_id: row.key,
+                                    captured_time: row.time || null,
                                 }),
                             });
                             const payload = await response.json().catch(() => ({}));
 
                             if (response.ok) {
                                 row.status = 'saved';
+                                // Đã có giao dịch cùng ngày giờ phút + số tiền (nhập từ ảnh trước) ⇒ server bỏ qua.
+                                row.skipped = payload.skipped_duplicate === true;
+                                if (row.skipped) row.message = 'Đã có giao dịch cùng giờ phút, bỏ qua.';
                             } else if (response.status === 409 && payload.duplicate) {
                                 row.status = 'duplicate';
                                 row.dupToken = payload.duplicate_token ?? '';
@@ -922,11 +1009,13 @@
                         await this.refreshOverview();
 
                         if (this.aiPendingCount === 0) {
-                            const saved = this.aiRows.length;
+                            const skipped = this.aiRows.filter((row) => row.skipped).length;
+                            const saved = this.aiRows.length - skipped;
 
                             this.aiCloseReview();
                             this.closeForm();
-                            this.notice = 'Đã lưu ' + saved + ' giao dịch.';
+                            this.notice = 'Đã lưu ' + saved + ' giao dịch.'
+                                + (skipped > 0 ? ' Bỏ qua ' + skipped + ' giao dịch đã có (cùng giờ phút).' : '');
                         }
                     },
 
@@ -1142,6 +1231,7 @@
                     },
 
                     openForm(cardId = null) {
+                        window.htTrack?.('cc_tx_form_open');
                         this.error = '';
                         this.notice = '';
                         this.fieldErrors = {};
@@ -1293,6 +1383,7 @@
                                     category_id: this.form.category_id,
                                     user_card_id: this.form.user_card_id,
                                     note: this.form.note || null,
+                                    mcc: (this.form.mcc || '').trim() || null,
                                     save_intent: this.pendingIntent,
                                     duplicate_ack: duplicateAck,
                                     submission_id: this.submissionId || null,
@@ -1308,6 +1399,7 @@
                             this.duplicateOpen = false;
                             this.duplicates = [];
                             this.duplicateToken = '';
+                            window.htTrack?.('cc_tx_saved');
 
                             if (this.pendingIntent === 'save_and_continue') {
                                 this.continueAfterSave();
@@ -1329,6 +1421,7 @@
                             amount: '',
                             category_id: '',
                             note: '',
+                            mcc: '',
                         };
                         this.fieldErrors = {};
                         this.error = '';
@@ -1443,6 +1536,7 @@
                                         category_id: this.firstOf(payload.errors.category_id),
                                         user_card_id: this.firstOf(payload.errors.user_card_id),
                                         note: this.firstOf(payload.errors.note),
+                                        mcc: this.firstOf(payload.errors.mcc),
                                     };
 
                                     this.error = 'Vui lòng kiểm tra lại các ô được đánh dấu.';

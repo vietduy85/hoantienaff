@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin\CreditCard;
 
+use App\Models\CreditCard\PolicyTemplate;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -23,6 +24,9 @@ class UpdateSystemPolicyRequest extends FormRequest
         return [
             'name' => ['sometimes', 'string', 'max:150'],
             'description' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'user_notice' => ['sometimes', 'nullable', 'string', 'max:3000'],
+            'option_hint' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'cashback_cycle' => ['sometimes', Rule::in(PolicyTemplate::CYCLES)],
             'status' => ['sometimes', Rule::in(['draft', 'published', 'archived'])],
         ];
     }
@@ -47,6 +51,17 @@ class UpdateSystemPolicyRequest extends FormRequest
 
         if ($this->has('description')) {
             $meta['description'] = $this->input('description');
+        }
+
+        foreach (['user_notice', 'option_hint'] as $field) {
+            if ($this->has($field)) {
+                $value = trim((string) $this->input($field));
+                $meta[$field] = $value === '' ? null : $value;
+            }
+        }
+
+        if ($this->has('cashback_cycle')) {
+            $meta['cashback_cycle'] = $this->input('cashback_cycle');
         }
 
         if ($this->has('status')) {

@@ -20,6 +20,7 @@ class SocialReel extends Model
 
     protected $fillable = [
         'platform',
+        'affiliate_account_id',
         'media_id',
         'permalink',
         'title',
@@ -42,6 +43,12 @@ class SocialReel extends Model
     public function comments(): HasMany
     {
         return $this->hasMany(SocialReelComment::class);
+    }
+
+    /** Affiliate ID sở hữu Reels (xem ReelAccounts); null = Reels cũ, thuộc ID đang chạy lúc bắt đầu chia theo ID. */
+    public function affiliateAccount(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(AffiliateAccount::class);
     }
 
     public function scopeUsable(Builder $query): Builder

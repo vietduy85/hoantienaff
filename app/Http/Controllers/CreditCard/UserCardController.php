@@ -143,6 +143,20 @@ class UserCardController extends Controller
     }
 
     /**
+     * Xoá thẻ khỏi tài khoản = ẩn (soft delete), dữ liệu lịch sử vẫn còn trong DB.
+     */
+    public function hide(Request $request, string $userCard): JsonResponse
+    {
+        $card = UserCard::findOrFail((int) $userCard);
+
+        $this->authorize('delete', $card);
+
+        $this->cards->hide((int) $request->user()->id, $card->id);
+
+        return response()->json(['data' => ['id' => $card->id, 'hidden' => true]]);
+    }
+
+    /**
      * Sắp xếp lại thứ tự hiển thị.
      */
     public function reorder(Request $request): JsonResponse

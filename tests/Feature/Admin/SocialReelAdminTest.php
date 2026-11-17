@@ -188,7 +188,7 @@ class SocialReelAdminTest extends TestCase
         $reel = SocialReel::create(['platform' => 'facebook', 'permalink' => 'https://www.facebook.com/reel/5', 'is_active' => true]);
 
         $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertOk()->assertSee('reel/5')
-            ->assertSee('Kho Reels hiện tại')->assertSee('1 Reels, 1 đang bật');
+            ->assertSee('Kho Reels đang dùng')->assertSee('1 Reels, 1 đang bật');
 
         $this->actingAs($this->admin)->post(route('admin.social-reels.toggle', $reel))->assertRedirect();
         $this->assertFalse($reel->fresh()->is_active);

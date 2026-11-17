@@ -19,6 +19,15 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!--
+            Production chạy `config:cache` / `route:cache` / `event:cache`. Khi có file
+            cache, Laravel LUÔN nạp nó (bỏ qua các <env> bên dưới) ⇒ test sẽ chạy trên DB
+            THẬT. Trỏ đường dẫn cache sang file không tồn tại để test luôn đọc cấu hình
+            sống từ các <env> này.
+        -->
+        <env name="APP_CONFIG_CACHE" value="bootstrap/cache/testing-no-config-cache.php"/>
+        <env name="APP_ROUTES_CACHE" value="bootstrap/cache/testing-no-routes-cache.php"/>
+        <env name="APP_EVENTS_CACHE" value="bootstrap/cache/testing-no-events-cache.php"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
