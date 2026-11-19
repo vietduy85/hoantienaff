@@ -13,6 +13,7 @@ class GuideCenterTest extends TestCase
     private const CARD_SLUGS = [
         'quan-ly-the', 'nhap-giao-dich', 'sao-ke-the', 'bao-cao-chi-tieu',
         'so-thu-chi', 'lua-chon-the', 'tra-cuu-the-mcc', 'hoan-kep-the-va-aff', 'cai-dat-the',
+        'bi-kip-the-tin-dung',
     ];
 
     private const EXISTING_SLUGS = [
@@ -47,7 +48,8 @@ class GuideCenterTest extends TestCase
     {
         $user = User::factory()->create();
 
-        foreach (array_merge(self::EXISTING_SLUGS, self::CARD_SLUGS) as $slug) {
+        // Bí kíp đọc dữ liệu thẻ (DB creditcard) ⇒ có test riêng: CardTipsGuideTest.
+        foreach (array_diff(array_merge(self::EXISTING_SLUGS, self::CARD_SLUGS), ['bi-kip-the-tin-dung']) as $slug) {
             $this->actingAs($user)->get(route('guide.show', $slug))->assertOk();
         }
     }
@@ -56,7 +58,7 @@ class GuideCenterTest extends TestCase
     {
         $user = User::factory()->create();
 
-        foreach (self::CARD_SLUGS as $slug) {
+        foreach (array_diff(self::CARD_SLUGS, ['bi-kip-the-tin-dung']) as $slug) {
             $html = $this->actingAs($user)->get(route('guide.show', $slug))->assertOk()
                 ->assertSee('data-testid="guide-illustrated"', false)
                 ->getContent();

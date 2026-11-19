@@ -7,7 +7,7 @@
 
     <div class="py-6 px-4 max-w-4xl mx-auto space-y-4"
          x-data="{ copied: null }"
-         x-init="try { localStorage.setItem('reelQueueSeen', '{{ $stats['latest_id'] }}') } catch (e) {}">
+         x-init="(() => { try { localStorage.setItem('reelQueueSeen', '{{ $stats['latest_id'] }}') } catch (e) {} })()">
         @if (session('success'))
             <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-700">{{ session('success') }}</div>
         @endif

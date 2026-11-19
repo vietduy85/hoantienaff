@@ -28,6 +28,7 @@ use App\Services\Providers\TravelokaProvider;
 use App\Services\Url\AffiliateDetectRuleRepository;
 use App\View\Composers\PendingWithdrawBadgeComposer;
 use App\View\Composers\ShopeeFashionBadgeComposer;
+use App\View\Composers\BellNotificationComposer;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -118,6 +119,9 @@ class AppServiceProvider extends ServiceProvider
         // Badge đỏ số đơn Shopee thời trang "cào xu" chưa xác nhận, hiển thị
         // cạnh "Trang chủ". Độc lập với badge rút tiền ở trên.
         View::composer('layouts.navigation', ShopeeFashionBadgeComposer::class);
+
+        // Chuông thông báo (cạnh avatar): quét sự kiện mới + nạp thông báo đã lưu.
+        View::composer('layouts.navigation', BellNotificationComposer::class);
     }
 
     /**

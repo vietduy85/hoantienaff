@@ -6,6 +6,8 @@ use App\Http\Controllers\Admin\AffiliateConfigController;
 use App\Http\Controllers\Admin\AffiliateDetectRuleController;
 use App\Http\Controllers\Admin\AffiliateShortLinkController;
 use App\Http\Controllers\Admin\CreditCard\MccCodeAdminController;
+use App\Http\Controllers\Admin\CreditCard\MccMerchantAdminController;
+use App\Http\Controllers\Admin\CreditCard\RcgvSyncController;
 use App\Http\Controllers\Admin\CreditCard\PolicyMccAdminController;
 use App\Http\Controllers\Admin\CreditCard\SpendQualificationAdminController;
 use App\Http\Controllers\Admin\CreditCard\SpendQualificationTemplateApiController;
@@ -166,6 +168,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/wallet/withdraw', [WalletController::class, 'withdraw'])->name('wallet.withdraw');
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/{orderId}', [OrderController::class, 'show'])->name('orders.show');
+    // Chuông thông báo: đánh dấu đã đọc (chỉ thông báo của chính user).
+    Route::post('/thong-bao/da-doc-het', [\App\Http\Controllers\UserNotificationController::class, 'readAll'])
+        ->middleware('throttle:60,1')->name('notifications.read-all');
+    Route::post('/thong-bao/{notification}/da-doc', [\App\Http\Controllers\UserNotificationController::class, 'read'])
+        ->whereNumber('notification')->middleware('throttle:120,1')->name('notifications.read');
     Route::get('/guide', [GuideController::class, 'index'])->name('guide.index');
     Route::get('/guide/link-facebook', [GuideController::class, 'facebookLink'])->name('guide.facebook-link');
     Route::get('/guide/{slug}', [GuideController::class, 'show'])->name('guide.show');
@@ -207,6 +214,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/tra-cuu', [CreditCardLookupController::class, 'index'])->name('lookup');
         Route::get('/tra-cuu/chinh-sach', [CreditCardLookupController::class, 'policy'])->name('lookup.policy');
         Route::get('/tra-cuu/mcc', [CreditCardLookupController::class, 'mcc'])->name('lookup.mcc');
+        Route::get('/tra-cuu/merchant', [CreditCardLookupController::class, 'merchant'])->name('lookup.merchant');
         Route::get('/tra-cuu/danh-muc', [CreditCardLookupController::class, 'category'])->name('lookup.category');
         // Tài liệu hồ sơ MCC của "Tra cứu thẻ" — file disk private, tải qua
         // endpoint kiểm tra quyền (`lookup.document`). Ràng buộc SỐ để không
@@ -582,6 +590,10 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->middleware('permission:withdrawals.view')
         ->name('finance.index');
 
+    Route::get('/server-stats', App\Http\Controllers\Admin\ServerStatsController::class)
+        ->middleware(['role:Admin', 'throttle:30,1'])
+        ->name('server-stats');
+
     Route::get('/thong-ke-truy-cap', [App\Http\Controllers\Admin\UsageStatsController::class, 'index'])
         ->middleware('role:Admin|Operator')
         ->name('usage-stats.index');
@@ -896,6 +908,29 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->whereNumber('mccCode')
         ->middleware('permission:credit-cards.manage')
         ->name('credit-card.mcc-codes.update');
+
+    // === "Merchant ↔ MCC": cửa hàng ↔ mã MCC + ghi chú (tra cứu hai chiều cho user) ===
+    Route::prefix('/credit-card/mcc-merchants')->name('credit-card.mcc-merchants.')->group(function () {
+        Route::get('/', [MccMerchantAdminController::class, 'index'])->middleware('permission:credit-cards.view')->name('index');
+        Route::post('/', [MccMerchantAdminController::class, 'store'])->middleware('permission:credit-cards.manage')->name('store');
+        Route::patch('/{mccMerchant}', [MccMerchantAdminController::class, 'update'])->whereNumber('mccMerchant')->middleware('permission:credit-cards.manage')->name('update');
+        Route::delete('/{mccMerchant}', [MccMerchantAdminController::class, 'destroy'])->whereNumber('mccMerchant')->middleware('permission:credit-cards.manage')->name('destroy');
+        Route::post('/{mccMerchant}/review', [MccMerchantAdminController::class, 'review'])->whereNumber('mccMerchant')->middleware('permission:credit-cards.manage')->name('review');
+        Route::post('/{id}/restore', [MccMerchantAdminController::class, 'restore'])->whereNumber('id')->middleware('permission:credit-cards.manage')->name('restore');
+    });
+
+    // === "Đồng bộ dữ liệu RCGV": quét thủ công rcgv.vn → staging → áp MCC (chỉ thêm/bổ sung) ===
+    Route::prefix('/credit-card/rcgv-sync')->name('credit-card.rcgv-sync.')->group(function () {
+        Route::get('/', [RcgvSyncController::class, 'index'])->middleware('permission:credit-cards.view')->name('index');
+        Route::post('/start', [RcgvSyncController::class, 'start'])->middleware('permission:credit-cards.manage')->name('start');
+        Route::post('/stop', [RcgvSyncController::class, 'stop'])->middleware('permission:credit-cards.manage')->name('stop');
+        Route::get('/status', [RcgvSyncController::class, 'status'])->middleware('permission:credit-cards.view')->name('status');
+        Route::post('/rescan', [RcgvSyncController::class, 'rescan'])->middleware('permission:credit-cards.manage')->name('rescan');
+        Route::post('/apply-mcc', [RcgvSyncController::class, 'applyMcc'])->middleware('permission:credit-cards.manage')->name('apply-mcc');
+        Route::post('/ignore', [RcgvSyncController::class, 'ignore'])->middleware('permission:credit-cards.manage')->name('ignore');
+        Route::post('/sync-merchants', [RcgvSyncController::class, 'syncMerchants'])->middleware('permission:credit-cards.manage')->name('sync-merchants');
+        Route::get('/report', [RcgvSyncController::class, 'report'])->middleware('permission:credit-cards.view')->name('report');
+    });
 });
 
 // Static pages - explicit routes

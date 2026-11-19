@@ -42,6 +42,8 @@
          * Mọi `id` giữ kiểu SỐ, khớp với JSON API trả về sau khi lưu — xem chú thích
          * bên dưới về lý do so sánh nghiêm ngặt của Alpine.
          */
+        $ccFeeSuggestions = app(\App\Services\CreditCard\AnnualFeeSuggestionService::class)->forTemplates($policyTemplates);
+
         $initialState = [
             // `id` giữ kiểu SỐ: đây cũng là kiểu API trả về sau khi lưu. Nếu một
             // bên ép sang chuỗi thì `form.bank_id === bank.id` (so sánh nghiêm ngặt
@@ -90,6 +92,8 @@
                     // "Lưu ý" + "Danh mục tuỳ chọn" do admin soạn — hiện ở cuối khối chính sách.
                     'user_notice' => $template->user_notice,
                     'option_hint' => $template->option_hint,
+                    // Gợi ý phí thường niên / chi tiêu cần đạt (chính thức → RCGV); null nếu không có.
+                    'fee_suggestion' => $ccFeeSuggestions[$template->id] ?? null,
                 ])
                 ->values(),
             // Danh sách target cho Policy Editor chính thức. Render SẴN từ server
@@ -666,6 +670,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                          module "Phí thường niên" dùng về sau, hiện CHƯA tính toán gì. --}}
                     <fieldset class="space-y-3 border-t border-gray-100 pt-4">
                         <legend class="text-sm font-semibold text-gray-700">Phí thường niên</legend>
+                        <p class="text-xs text-emerald-700 rounded-lg bg-emerald-50 px-3 py-2" x-show="form.fee_hint" x-cloak x-text="form.fee_hint" data-testid="cc-fee-hint"></p>
 
                         <div class="space-y-1.5">
                             <label for="cc-annual-fee" class="block text-sm font-semibold text-gray-700">Phí thường niên</label>
@@ -1138,6 +1143,10 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                     next_annual_fee_date: '',
                     promotion_info: '',
                     note: '',
+                    // Giá trị phí đã TỰ ĐIỀN từ gợi ý (không gửi lên server) — để đổi mẫu
+                    // thì thay gợi ý cũ, nhưng không bao giờ ghi đè số user tự nhập.
+                    fee_autofill: { annual_fee: null, annual_fee_waiver_spend: null },
+                    fee_hint: '',
                 };
             }
 
@@ -1486,6 +1495,35 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         this.closeTemplatePicker();
                         this.fillBankFromTemplate();
                         this.loadDraftFromTemplate();
+                        this.applyFeeSuggestion();
+                    },
+
+                    /**
+                     * Gợi ý phí thường niên + chi tiêu cần đạt theo mẫu vừa chọn (nguồn chính
+                     * thức trước, RCGV sau — tính ở `AnnualFeeSuggestionService`). Chỉ điền ô
+                     * đang trống hoặc ô đang giữ đúng số đã tự điền trước đó; user sửa thoải mái.
+                     */
+                    applyFeeSuggestion() {
+                        const t = this.templates.find((x) => Number(x.id) === Number(this.policy.template_id));
+                        const s = t?.fee_suggestion ?? null;
+                        const auto = this.form.fee_autofill ?? { annual_fee: null, annual_fee_waiver_spend: null };
+                        const sources = new Set();
+
+                        for (const [field, sourceKey] of [['annual_fee', 'annual_fee_source'], ['annual_fee_waiver_spend', 'waiver_source']]) {
+                            const current = String(this.form[field] ?? '');
+                            const untouched = current === '' || (auto[field] !== null && Number(current) === Number(auto[field]));
+                            if (! untouched) continue;
+
+                            const value = s?.[field] ?? null;
+                            this.form[field] = value ?? '';
+                            auto[field] = value;
+                            if (value !== null) sources.add(s[sourceKey]);
+                        }
+
+                        this.form.fee_autofill = auto;
+                        this.form.fee_hint = sources.size === 0 ? ''
+                            : 'Đã điền sẵn theo ' + [...sources].map((x) => x === 'official' ? 'tài liệu ngân hàng' : 'RCGV (tham khảo)').join(' và ')
+                              + ' — bạn có thể sửa nếu thẻ của bạn khác.';
                     },
 
                     /**

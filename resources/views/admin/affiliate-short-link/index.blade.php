@@ -118,7 +118,7 @@
                 class="bg-white rounded-2xl shadow-md border-2 border-emerald-400 max-[390px]:p-3 p-4 -mx-1"
             >
                 <div class="text-center max-[390px]:mb-2 mb-2.5">
-                    <h2 class="font-semibold text-gray-900 text-lg" style="font-family: 'Inter', sans-serif">Tạo Short Link Affiliate</h2>
+                    <h2 class="font-semibold text-gray-900 text-lg">Tạo Short Link Affiliate</h2>
                     <p class="text-xs text-gray-400 mt-0.5">
                         Hỗ trợ Shopee • Lazada • TikTok Shop • Tiki
                     </p>
@@ -174,7 +174,7 @@
                         type="button"
                         @click="submit"
                         x-bind:disabled="loading"
-                        class="w-full h-13 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-lg shadow-emerald-200 hover:shadow-emerald-300 transition-all duration-150 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed" style="font-family: 'Inter', sans-serif"
+                        class="w-full h-13 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-lg shadow-emerald-200 hover:shadow-emerald-300 transition-all duration-150 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                         <template x-if="!loading">
                             <span class="max-[390px]:text-lg text-xl">🚀</span>

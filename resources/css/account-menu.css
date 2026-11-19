@@ -22,7 +22,7 @@
 
 /* Nút ở header */
 /* Nút ở header PC nằm trên nền xanh đậm: chữ trắng, avatar trắng chữ xanh. */
-.am-btn{display:flex;align-items:center;gap:10px;height:48px;padding:0 10px 0 6px;border-radius:999px;cursor:pointer;background:transparent;border:1px solid transparent}
+.am-btn{display:flex;align-items:center;gap:10px;height:44px;padding:0 10px 0 6px;border-radius:999px;cursor:pointer;background:transparent;border:1px solid transparent}
 .am-wrap .am-btn{color:#fff}
 .am-btn:hover{background:rgba(255,255,255,.1)}
 .am-btn[aria-expanded="true"]{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3)}

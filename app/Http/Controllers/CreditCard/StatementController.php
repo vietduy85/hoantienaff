@@ -88,18 +88,23 @@ class StatementController extends Controller
         $effectiveDays = $this->settings->effectiveReminderDaysFor($userId);
 
         // Nạp sẵn kỳ + sao kê của mọi thẻ (2 query) thay vì nhiều query/thẻ.
-        [$rows, $feeRows] = \App\Services\CreditCard\StatementReadCache::using($cards, fn (): array => [
-            $this->sort
-                ->sort($sortMode, $cards, $today)
-                ->map(fn (UserCard $card): array => $this->presentCard($card, $today, $request, $effectiveDays))
-                ->all(),
-            // Tab "Phí thường niên và chi tiêu tích lũy" dùng CÙNG danh sách thẻ và CÙNG
-            // thứ tự sort, nhưng số liệu khác — dựng một lượt, read-only, ở service.
-            $this->sort
-                ->sort($sortMode, $cards, $today)
-                ->map(fn (UserCard $card): array => $this->cumulative->row($card, $today))
-                ->all(),
-        ]);
+        [$rows, $feeRows] = \App\Services\CreditCard\StatementReadCache::using($cards, function () use ($cards, $today, $sortMode, $request, $effectiveDays): array {
+            // Tab phí: nạp gộp ngưỡng mặc định + chi tiêu kỳ của mọi thẻ (2 query thay vì 2/thẻ).
+            $this->cumulative->prime($cards, $today);
+
+            return [
+                $this->sort
+                    ->sort($sortMode, $cards, $today)
+                    ->map(fn (UserCard $card): array => $this->presentCard($card, $today, $request, $effectiveDays))
+                    ->all(),
+                // Tab "Phí thường niên và chi tiêu tích lũy" dùng CÙNG danh sách thẻ và CÙNG
+                // thứ tự sort, nhưng số liệu khác — dựng một lượt, read-only, ở service.
+                $this->sort
+                    ->sort($sortMode, $cards, $today)
+                    ->map(fn (UserCard $card): array => $this->cumulative->row($card, $today))
+                    ->all(),
+            ];
+        });
 
         return view('credit-card.statements', [
             'rows' => $rows,

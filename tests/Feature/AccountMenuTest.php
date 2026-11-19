@@ -44,6 +44,7 @@ class AccountMenuTest extends TestCase
         }
         $this->assertStringContainsString('href="https://hoantien.xyz/thetindung"', $menu);
         $this->assertStringContainsString('showSupport = true', $menu);
+        $this->assertStringContainsString('href="https://www.facebook.com/duong.n.duy"', $menu);
         $this->assertStringContainsString('Sắp có', $menu);
         $this->assertStringContainsString('action="'.route('logout').'"', $menu);
         $this->assertStringContainsString('name="_token"', $menu);

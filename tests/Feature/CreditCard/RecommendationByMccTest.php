@@ -155,7 +155,8 @@ class RecommendationByMccTest extends TestCase
         $names = array_values(array_filter(array_map(fn ($l) => trim(preg_replace('/^\S+\s/u', '', $l)), $labels)));
 
         $this->assertSame(
-            ['Ẩm thực & Ăn uống', 'Siêu thị', 'Shopee', 'Di chuyển', 'Y tế & Bệnh viện', 'Bảo hiểm'],
+            // Tên theo seeder (DB live đã rút gọn "Siêu thị", "Di chuyển").
+            ['Ẩm thực & Ăn uống', 'Siêu thị & Cửa hàng tiện lợi', 'Shopee', 'Ứng dụng gọi xe & Di chuyển', 'Y tế & Bệnh viện', 'Bảo hiểm'],
             $names,
         );
     }

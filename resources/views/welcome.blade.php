@@ -18,8 +18,6 @@
     <meta name="twitter:title" content="Hoàn Tiền Aff - Hoàn tiền đến 15% khi mua sắm online">
     <meta name="twitter:description" content="Nền tảng hoàn tiền affiliate hàng đầu Việt Nam. Đăng ký miễn phí.">
     @vite(['resources/js/app.js', 'resources/js/in-app-browser.js'])
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=be-vietnam-pro:400,500,600,700,800&display=swap" rel="stylesheet" />
     <style>
         * {
             margin: 0;

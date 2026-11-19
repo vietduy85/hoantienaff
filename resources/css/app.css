@@ -1,3 +1,10 @@
+/* Font Be Vietnam Pro tự phục vụ (gói @fontsource, Vite đóng gói kèm hash, cache dài qua Cloudflare)
+   thay cho fonts.bunny.net / Google Fonts: bỏ 2 lượt gọi CSS font bên ngoài chặn hiển thị mỗi trang. */
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+@import '@fontsource/be-vietnam-pro/800.css';
 @import 'tom-select/dist/css/tom-select.css';
 @import './credit-card-ui.css';
 @import './account-menu.css';

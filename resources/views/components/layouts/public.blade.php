@@ -35,10 +35,6 @@
     {{-- Favicon --}}
     <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
 
-    {{-- Fonts --}}
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=be-vietnam-pro:400,500,600,700,800&display=swap" rel="stylesheet">
-
     {{-- Tailwind via Vite. Trang truyền :appNav="true" và người đã đăng nhập: dùng thanh menu của app (cần Alpine + csrf). --}}
     @if (! empty($appNav) && auth()->check())
         <meta name="csrf-token" content="{{ csrf_token() }}">

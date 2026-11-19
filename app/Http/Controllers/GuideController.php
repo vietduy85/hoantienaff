@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CreditCard\PolicyTemplate;
+use App\Support\CreditCard\BankDisplayName;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -194,6 +196,17 @@ class GuideController extends Controller
             'read_time' => 3,
             'description' => 'Mua online qua link HoanTien.xyz và thanh toán bằng thẻ hoàn cao để nhận cả hai khoản hoàn tiền.',
         ],
+        'bi-kip-the-tin-dung' => [
+            'module' => 'card',
+            'featured' => true,
+            'view' => 'guide.card.bi-kip-the-tin-dung',
+            'title' => 'Bí kíp sử dụng thẻ tín dụng',
+            'icon' => '💡',
+            'badge' => 'Mới',
+            'badge_color' => 'emerald',
+            'read_time' => null,
+            'description' => 'Bí kíp của từng loại thẻ: chi tiêu ở đâu được hoàn, điều kiện, trần hoàn và miễn phí thường niên.',
+        ],
         'cai-dat-the' => [
             'module' => 'card',
             'featured' => false,
@@ -250,6 +263,51 @@ class GuideController extends Controller
             'slug' => $slug,
             'content' => $content,
             'modules' => $this->modules,
+            // Bí kíp từng thẻ đọc từ dữ liệu chính sách hệ thống (chỉ đọc).
+            'cardTips' => $slug === 'bi-kip-the-tin-dung' ? $this->cardTips() : [],
         ]);
+    }
+
+    /**
+     * "Bí kíp" từng thẻ = lưu ý / gợi ý Admin soạn cho mẫu chính sách hệ thống, kèm chi tiêu
+     * tối thiểu, trần hoàn mỗi kỳ (blueprint mặc định) và phí / ngưỡng miễn phí thường niên
+     * (hồ sơ MCC). Không tự suy diễn quy định: thiếu dữ liệu thì không hiện dòng đó.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function cardTips(): array
+    {
+        $templates = PolicyTemplate::query()
+            ->system()
+            ->where('is_active', true)
+            ->with(['applicableBank', 'defaultVersion', 'mccProfiles'])
+            ->orderBy('name')
+            ->get();
+
+        return $templates->map(function (PolicyTemplate $template): array {
+            $blueprint = $template->defaultBlueprint();
+            $profile = $template->mccProfiles->first(fn ($p) => $p->annual_fee_primary !== null || $p->annual_spend_for_annual_fee_waiver !== null);
+
+            $lines = fn (?string $text): array => collect(preg_split('/\r\n|\r|\n/', (string) $text))
+                ->map(fn (string $line): string => trim(ltrim(trim($line), "•-*· \t")))
+                ->filter()
+                ->values()
+                ->all();
+
+            return [
+                'id' => (int) $template->id,
+                'name' => $template->name,
+                'bank' => $template->applicableBank ? BankDisplayName::for($template->applicableBank) : null,
+                'description' => $template->description,
+                'tips' => $lines($template->user_notice),
+                'options' => $lines($template->option_hint),
+                'min_total_spend' => $blueprint?->min_total_spend,
+                'max_cashback_per_period' => $blueprint?->max_cashback_total_per_period,
+                'annual_fee' => $profile?->annual_fee_primary,
+                'annual_fee_waiver' => $profile?->annual_spend_for_annual_fee_waiver,
+            ];
+        })->filter(fn (array $card): bool => $card['tips'] !== [] || $card['options'] !== [])
+            ->values()
+            ->all();
     }
 }

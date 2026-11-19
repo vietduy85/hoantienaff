@@ -4,6 +4,7 @@ namespace App\Services\CreditCard;
 
 use App\Models\CreditCard\CreditCardStatement;
 use App\Models\CreditCard\CumulativeSpendUpdate;
+use App\Models\CreditCard\PolicyMccProfile;
 use App\Models\CreditCard\Transaction;
 use App\Models\CreditCard\UserCard;
 use App\Support\CreditCard\Decimal;
@@ -52,9 +53,68 @@ use InvalidArgumentException;
  */
 class CreditCardCumulativeSpendService
 {
+    /** @var array<int, string|null> template_id ⇒ "chi tiêu cần đạt" mặc định (đã nạp gộp) */
+    private array $systemThresholdMemo = [];
+
+    /** @var array<string, string> "cardId:periodId" ⇒ tổng chi tiêu kỳ (đã nạp gộp) */
+    private array $periodSpendMemo = [];
+
     public function __construct(
         private readonly StatementPeriodService $periods,
-    ) {
+    ) {}
+
+    /**
+     * Nạp gộp dữ liệu cho cả danh sách thẻ trước khi gọi {@see row()} từng thẻ: mặc định
+     * "chi tiêu cần đạt" của các mẫu chính sách và chi tiêu kỳ hiện tại — 2 truy vấn thay
+     * vì 2 truy vấn MỖI thẻ. Chỉ đọc; kết quả y hệt cách đọc từng thẻ.
+     *
+     * @param  iterable<UserCard>  $cards
+     */
+    public function prime(iterable $cards, CarbonImmutable $today): void
+    {
+        $cards = collect($cards);
+
+        $templateIds = $cards->map(fn (UserCard $card) => $card->currentPolicy?->template_id)
+            ->filter()->map(fn ($id): int => (int) $id)->unique()->values();
+
+        if ($templateIds->isNotEmpty()) {
+            $byTemplate = PolicyMccProfile::query()
+                ->whereIn('policy_template_id', $templateIds)
+                ->whereNotNull('annual_spend_for_annual_fee_waiver')
+                ->get(['policy_template_id', 'annual_spend_for_annual_fee_waiver'])
+                ->groupBy('policy_template_id');
+
+            foreach ($templateIds as $templateId) {
+                $this->systemThresholdMemo[$templateId] = $this->pickSystemThreshold(
+                    ($byTemplate->get($templateId) ?? collect())->pluck('annual_spend_for_annual_fee_waiver')
+                );
+            }
+        }
+
+        $periodIds = [];
+        foreach ($cards as $card) {
+            $period = $this->periods->findForDate($card, $today);
+            if ($period !== null) {
+                $periodIds[(int) $card->id] = (int) $period->id;
+                $this->periodSpendMemo[$card->id.':'.$period->id] = '0.00';
+            }
+        }
+
+        if ($periodIds !== []) {
+            $sums = Transaction::query()
+                ->whereIn('user_card_id', array_keys($periodIds))
+                ->whereIn('statement_period_id', array_values($periodIds))
+                ->groupBy('user_card_id', 'statement_period_id')
+                ->selectRaw('user_card_id, statement_period_id, SUM(amount) as total')
+                ->get();
+
+            foreach ($sums as $sum) {
+                $key = $sum->user_card_id.':'.$sum->statement_period_id;
+                if (array_key_exists($key, $this->periodSpendMemo)) {
+                    $this->periodSpendMemo[$key] = Decimal::money($sum->total);
+                }
+            }
+        }
     }
 
     /**
@@ -102,9 +162,14 @@ class CreditCardCumulativeSpendService
             ? null
             : Decimal::money($card->cumulative_spend_baseline);
 
-        $threshold = $card->annual_fee_waiver_spend === null
+        // "Chi tiêu cần đạt": số user tự đặt trên thẻ; chưa đặt thì dùng mặc định theo
+        // thông tin hệ thống của ngân hàng (hồ sơ MCC của chính sách thẻ đang dùng).
+        $ownThreshold = $card->annual_fee_waiver_spend === null
             ? null
             : Decimal::money($card->annual_fee_waiver_spend);
+        $systemThreshold = $this->systemThresholdFor($card);
+        $threshold = $ownThreshold ?? $systemThreshold;
+        $thresholdSource = $ownThreshold !== null ? 'user' : ($systemThreshold !== null ? 'system' : null);
 
         // Ngày đã lưu của mốc (nếu có). Đây là "sự thật" của mốc: khi kỳ chuyển
         // sang kỳ mới, ngày này KHÔNG đổi, nên mốc và ngày luôn khớp nhau.
@@ -116,7 +181,11 @@ class CreditCardCumulativeSpendService
             ? ['amount' => '0.00', 'periods' => []]
             : $this->closedSpendSince($card, $today, $storedDate === null ? null : CarbonImmutable::instance($storedDate));
 
-        $cumulative = $baseline === null ? null : Decimal::add(Decimal::add($baseline, $gap['amount']), $spend);
+        // Lũy kế tính đến HẾT KỲ VỪA CHỐT = mốc đã khai + các kỳ đã chốt sau ngày mốc. Đây là
+        // con số user nhìn thấy ở "Chi tiêu lũy kế tính đến hết kỳ trước" (ngày = ngày chốt kỳ
+        // trước hiện tại), để mốc khai từ kỳ cũ không bị hiểu là "chỉ tính tới ngày cũ".
+        $throughPrevious = $baseline === null ? null : Decimal::add($baseline, $gap['amount']);
+        $cumulative = $throughPrevious === null ? null : Decimal::add($throughPrevious, $spend);
 
         // Nhãn hiển thị: ưu tiên ngày đã lưu; mốc chưa có ngày (dữ liệu cũ) thì
         // lấy ngày chốt kỳ trước hiện tại làm gợi ý. Thẻ chưa đủ cấu hình kỳ ⇒
@@ -135,6 +204,11 @@ class CreditCardCumulativeSpendService
             'card_number_last4' => $card->card_number_last4,
             'annual_fee' => $card->annual_fee === null ? null : Decimal::money($card->annual_fee),
             'threshold' => $threshold,
+            // Nguồn của ngưỡng: user (tự đặt) | system (mặc định theo ngân hàng) | null (chưa có).
+            // Ô nhập chỉ nạp sẵn số user đã đặt; số hệ thống hiện làm gợi ý để không bị "đóng băng".
+            'threshold_source' => $thresholdSource,
+            'threshold_own' => $ownThreshold,
+            'threshold_system' => $systemThreshold,
             'next_annual_fee_date' => $nextFeeIso,
             // Số ngày còn lại tới ngày tính phí (theo ngày lịch VN): null khi đã
             // qua ngày hoặc chưa khai. `next_annual_fee_status`:
@@ -170,6 +244,8 @@ class CreditCardCumulativeSpendService
             // Chi tiêu các kỳ đã chốt SAU ngày mốc (chưa nằm trong mốc), cũ → mới.
             'closed_spend' => $gap['amount'],
             'closed_periods' => $gap['periods'],
+            'through_previous' => $throughPrevious,
+            'through_previous_label' => $this->hasPeriodConfiguration($card) ? $previousEnd->format('d/m/Y') : null,
             'cumulative' => $cumulative,
             'progress_percent' => $hasProgress ? (float) Decimal::percent($cumulative, $threshold) : null,
             // Số tiền còn thiếu = ngưỡng − tổng lũy kế, TỐI THIỂU bằng 0 (vượt
@@ -190,32 +266,57 @@ class CreditCardCumulativeSpendService
      * mốc cũng do server suy từ kỳ sao kê của thẻ, KHÔNG nhận từ input.
      *
      * @param  array<string, mixed>  $attributes  `cumulative_spend_baseline` (bắt
-     *         buộc), `cumulative_spend_note` (tuỳ chọn)
+     *                                            buộc), `cumulative_spend_note` (tuỳ chọn), `annual_fee_waiver_spend` (tuỳ
+     *                                            chọn: "Chi tiêu cần đạt"; khoá có mặt mà rỗng ⇒ bỏ số đã đặt, quay về mặc định hệ thống)
+     *
      * @throws InvalidArgumentException khi mốc thiếu/không phải số/âm
      */
     public function update(UserCard $card, int $userId, array $attributes, ?CarbonImmutable $today = null): UserCard
     {
         $baseline = $this->normalizeBaseline($attributes['cumulative_spend_baseline'] ?? null);
         $note = $this->normalizeNote($attributes['cumulative_spend_note'] ?? null);
-        $date = $this->baselineDateFor($card, $today ?? CarbonImmutable::now());
+        $hasThreshold = array_key_exists('annual_fee_waiver_spend', $attributes);
+        $threshold = $hasThreshold ? $this->normalizeThreshold($attributes['annual_fee_waiver_spend']) : null;
 
-        return DB::connection('creditcard')->transaction(function () use ($card, $userId, $baseline, $date, $note): UserCard {
-            $old = $card->cumulative_spend_baseline;
+        $old = $card->cumulative_spend_baseline;
+        $oldIso = $old === null ? null : Decimal::money($old);
 
+        // Mốc KHÔNG đổi (chỉ sửa ghi chú / chi tiêu cần đạt) ⇒ giữ nguyên ngày mốc đã lưu.
+        // Nếu đóng dấu lại bằng ngày chốt kỳ trước mới nhất thì các kỳ đã chốt kể từ lần khai
+        // trước sẽ bị coi là "đã nằm trong mốc" và rơi mất khỏi lũy kế. Mốc đổi ⇒ user đang
+        // khai số mới tính đến hết kỳ trước nên ngày do server suy lại như bình thường.
+        $baselineUnchanged = $oldIso !== null
+            && $card->cumulative_spend_baseline_date !== null
+            && Decimal::compare($oldIso, $baseline) === 0;
+
+        $date = $baselineUnchanged
+            ? $card->cumulative_spend_baseline_date->toDateString()
+            : $this->baselineDateFor($card, $today ?? CarbonImmutable::now());
+
+        return DB::connection('creditcard')->transaction(function () use ($card, $userId, $baseline, $date, $note, $oldIso, $baselineUnchanged, $hasThreshold, $threshold): UserCard {
             $card->forceFill([
                 'cumulative_spend_baseline' => $baseline,
                 'cumulative_spend_baseline_date' => $date,
                 'cumulative_spend_note' => $note,
-            ])->save();
-
-            CumulativeSpendUpdate::create([
-                'user_card_id' => $card->id,
-                'user_id' => $userId,
-                'old_baseline' => $old === null ? null : Decimal::money($old),
-                'new_baseline' => $baseline,
-                'baseline_date' => $date,
-                'note' => $note,
             ]);
+
+            if ($hasThreshold) {
+                $card->annual_fee_waiver_spend = $threshold;
+            }
+
+            $card->save();
+
+            // Nhật ký chỉ ghi khi MỐC thay đổi (đổi riêng chi tiêu cần đạt/ghi chú không tạo dòng).
+            if (! $baselineUnchanged) {
+                CumulativeSpendUpdate::create([
+                    'user_card_id' => $card->id,
+                    'user_id' => $userId,
+                    'old_baseline' => $oldIso,
+                    'new_baseline' => $baseline,
+                    'baseline_date' => $date,
+                    'note' => $note,
+                ]);
+            }
 
             return $card->refresh()->loadMissing('bank');
         });
@@ -232,6 +333,11 @@ class CreditCardCumulativeSpendService
 
         if ($period === null) {
             return '0.00';
+        }
+
+        $memoKey = $card->id.':'.$period->id;
+        if (array_key_exists($memoKey, $this->periodSpendMemo)) {
+            return $this->periodSpendMemo[$memoKey];
         }
 
         $total = Transaction::query()
@@ -336,6 +442,53 @@ class CreditCardCumulativeSpendService
     {
         return $card->statement_period_start !== null
             || $card->statement_day !== null;
+    }
+
+    /**
+     * "Chi tiêu cần đạt" do user đặt: rỗng ⇒ null (dùng lại mặc định hệ thống); số âm/không phải số là lỗi.
+     */
+    private function normalizeThreshold(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (! is_numeric($value) || (float) $value < 0) {
+            throw new InvalidArgumentException('Chi tiêu cần đạt không hợp lệ.');
+        }
+
+        return Decimal::money($value);
+    }
+
+    /**
+     * Mặc định "chi tiêu cần đạt" theo thông tin hệ thống từ ngân hàng: mức chi tiêu miễn phí
+     * thường niên trong hồ sơ MCC của mẫu chính sách thẻ đang dùng. Chỉ trả số khi các hồ sơ
+     * của mẫu đó có ĐÚNG MỘT giá trị (nhiều giá trị khác nhau ⇒ không đoán, trả null). Chỉ đọc.
+     */
+    private function systemThresholdFor(UserCard $card): ?string
+    {
+        $templateId = $card->currentPolicy?->template_id;
+
+        if ($templateId === null) {
+            return null;
+        }
+
+        if (array_key_exists((int) $templateId, $this->systemThresholdMemo)) {
+            return $this->systemThresholdMemo[(int) $templateId];
+        }
+
+        return $this->pickSystemThreshold(PolicyMccProfile::query()
+            ->where('policy_template_id', $templateId)
+            ->whereNotNull('annual_spend_for_annual_fee_waiver')
+            ->pluck('annual_spend_for_annual_fee_waiver'));
+    }
+
+    /** Đúng MỘT giá trị dương khác nhau ⇒ dùng; không có hoặc nhiều giá trị khác nhau ⇒ null. */
+    private function pickSystemThreshold(\Illuminate\Support\Collection $raw): ?string
+    {
+        $values = $raw->map(fn ($v): string => Decimal::money($v))->unique()->values();
+
+        return $values->count() === 1 && Decimal::isPositive($values[0]) ? $values[0] : null;
     }
 
     private function normalizeNote(mixed $value): ?string

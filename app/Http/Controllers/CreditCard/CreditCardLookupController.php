@@ -7,6 +7,7 @@ use App\Models\CreditCard\PolicyMccProfile;
 use App\Models\CreditCard\PolicyMccProfileDocument;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Services\CreditCard\CardPolicyLookupService;
+use App\Services\CreditCard\MccMerchantService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -97,9 +98,23 @@ class CreditCardLookupController extends Controller
             'mcc' => ['required', 'string', 'regex:/^\d{4}$/'],
         ]);
 
-        return response()->json([
-            'data' => $this->lookup->lookupMcc((string) $validated['mcc']),
+        $data = $this->lookup->lookupMcc((string) $validated['mcc']);
+        // Merchant thường gặp của mã này (tham khảo, nguồn RCGV) — thêm khoá mới, không đổi khoá cũ.
+        $data['merchants'] = app(MccMerchantService::class)->forMcc((string) $validated['mcc']);
+
+        return response()->json(['data' => $data]);
+    }
+
+    /**
+     * GET /thetindung/tra-cuu/merchant?q=… — tìm MCC theo tên cửa hàng (dữ liệu tham khảo).
+     */
+    public function merchant(Request $request, MccMerchantService $merchants): JsonResponse
+    {
+        $validated = $request->validate([
+            'q' => ['required', 'string', 'min:2', 'max:100'],
         ]);
+
+        return response()->json(['data' => $merchants->search((string) $validated['q'])]);
     }
 
     /**

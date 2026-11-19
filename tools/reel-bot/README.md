@@ -51,3 +51,11 @@ Lệnh `npm run login` cũ vẫn dùng được để đăng nhập hồ sơ `de
     **Đã đăng** hoặc **Đưa lại hàng chờ**; bot không tự đăng lại để tránh trùng);
   - lỗi 3 lần liên tiếp (ví dụ ô bình luận không đứng tên Page).
 - Bật lại *Bot tự đăng* sau khi đã kiểm tra trên Facebook.
+
+## Tự mở lại bot (Windows Scheduled Task)
+
+- Task **HoanTien Reel Bot** (tạo 18/11/2026) chạy `ensure-bot.vbs` → `ensure-bot.ps1` khi đăng nhập Windows và mỗi 5 phút.
+- Nếu không còn tiến trình `node … supervisor.mjs / bot.mjs` thì mở `start-bot.bat` trong cửa sổ mới và ghi một dòng vào `ensure-bot.log`;
+  bot đang chạy thì không làm gì (không sinh bot trùng).
+- Chỉ chạy khi tài khoản Administrator đang đăng nhập (cửa sổ bot cần màn hình). Muốn tắt bot hẳn: tắt task trước
+  (`schtasks /Change /TN "HoanTien Reel Bot" /DISABLE`), nếu không 5 phút sau bot sẽ được mở lại.

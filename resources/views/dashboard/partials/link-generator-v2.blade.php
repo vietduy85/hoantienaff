@@ -64,7 +64,7 @@
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M10 13a5 5 0 007.07 0l3-3a5 5 0 00-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 00-7.07 0l-3 3a5 5 0 007.07 7.07l1.5-1.5"/></svg>
             </span>
             <div class="min-w-0">
-                <h2 class="font-bold text-gray-900 text-lg leading-tight" style="font-family: 'Inter', sans-serif">Tạo Link Hoàn Tiền</h2>
+                <h2 class="font-bold text-gray-900 text-lg leading-tight">Tạo Link Hoàn Tiền</h2>
                 <p class="text-xs text-gray-500 mt-0.5">
                     Hỗ trợ Shopee • ShopeeFood • Lazada • TikTok Shop • Tiki
                     @if (in_array('facebook', $reelPlatforms, true)) • Facebook @endif
@@ -114,7 +114,7 @@
                 data-track="link_create_click"
                 x-bind:disabled="loading"
                 class="w-full h-12 bg-[#079b5b] hover:bg-[#068550] active:bg-[#067047] text-white text-base font-bold rounded-2xl shadow-md shadow-emerald-200 transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
-                style="font-family: 'Inter', sans-serif"
+               
             >
                 <template x-if="!loading"><span class="text-xl" aria-hidden="true">🚀</span></template>
                 <template x-if="loading"><span class="inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span></template>

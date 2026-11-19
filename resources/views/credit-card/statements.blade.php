@@ -159,7 +159,8 @@
                     data-testid="statements-tab-statements"
                     :aria-selected="ccTab === 'statements' ? 'true' : 'false'"
                     @click="ccTab = 'statements'">
-                Sao kê
+                <x-credit-card.icon name="file" :size="18" />
+                <span>Sao kê</span>
             </button>
             <button type="button" role="tab"
                     id="statements-tab-fees"
@@ -167,7 +168,8 @@
                     data-testid="statements-tab-fees"
                     :aria-selected="ccTab === 'fees' ? 'true' : 'false'"
                     @click="ccTab = 'fees'">
-                Phí thường niên và chi tiêu tích lũy
+                <x-credit-card.icon name="gift" :size="18" />
+                <span>Phí thường niên và chi tiêu tích lũy</span>
             </button>
         </div>
 
@@ -696,6 +698,11 @@
                     $ccBaselineLabel = $fee['baseline_date_label'] === null
                         ? 'Chi tiêu lũy kế tính đến hết kỳ trước (chưa xác định ngày chốt sao kê kỳ trước)'
                         : 'Chi tiêu lũy kế tính đến hết kỳ trước (đến ngày '.$fee['baseline_date_label'].')';
+                    // Nhãn số "đến hết kỳ trước" = ngày chốt kỳ trước HIỆN TẠI (mốc + các kỳ đã chốt sau mốc).
+                    // Lưu form cũng đóng dấu đúng ngày này nếu số thay đổi.
+                    $ccThroughLabel = $fee['through_previous_label'] === null
+                        ? $ccBaselineLabel
+                        : 'Chi tiêu lũy kế tính đến hết kỳ trước (đến ngày '.$fee['through_previous_label'].')';
 
                     // Tiến độ chỉ có nghĩa khi đã có mốc lũy kế VÀ ngưỡng dương. Thanh
                     // kẹp 0–100%; phần trăm chữ vẫn là số thật.
@@ -821,15 +828,39 @@
                                 <div class="v2"><x-credit-card.money :value="$fee['period_spend']" /></div>
                                 <ul><li>Kỳ {{ $fee['period']['start_label'] }} – {{ $fee['period']['end_label'] }}</li></ul>
                             </div>
-                            <div>
-                                <div class="l">{{ $ccBaselineLabel }}</div>
+                            <div data-testid="fee-threshold-{{ $fid }}">
+                                <div class="l">Chi tiêu cần đạt</div>
+                                <div class="v2">
+                                    @if ($fee['threshold'] === null)
+                                        <span class="none" style="font-weight:400">Chưa khai</span>
+                                    @else
+                                        <x-credit-card.money :value="$fee['threshold']" />
+                                    @endif
+                                </div>
+                                @if ($fee['threshold_source'] === 'system')
+                                    <ul><li>Mặc định theo thông tin hệ thống từ ngân hàng</li></ul>
+                                @elseif ($fee['threshold_source'] === 'user')
+                                    <ul><li>Bạn đã tự chỉnh{{ $fee['threshold_system'] !== null ? ' (hệ thống: '.\App\Support\CreditCard\CreditCardMoneyFormatter::input($fee['threshold_system'], $ccUserId).')' : '' }}</li></ul>
+                                @endif
+                            </div>
+                            <div data-testid="fee-through-previous-{{ $fid }}">
+                                <div class="l">{{ $ccThroughLabel }}</div>
                                 <div class="v2">
                                     @if ($fee['baseline'] === null)
                                         <span class="none" style="font-weight:400">Chưa đặt</span>
                                     @else
-                                        <x-credit-card.money :value="$fee['baseline']" />
+                                        <x-credit-card.money :value="$fee['through_previous']" />
                                     @endif
                                 </div>
+                                {{-- Mốc khai từ kỳ cũ: nói rõ đã cộng các kỳ chốt sau đó, tránh hiểu nhầm "chỉ tính tới ngày cũ". --}}
+                                @if ($fee['baseline'] !== null && ! empty($fee['closed_periods']))
+                                    <ul>
+                                        <li>Gồm số bạn khai{{ $fee['baseline_date_label'] ? ' (đến '.$fee['baseline_date_label'].')' : '' }}: <x-credit-card.money :value="$fee['baseline']" /></li>
+                                        @foreach ($fee['closed_periods'] as $closed)
+                                            <li>+ kỳ {{ $closed['start_label'] }} – {{ $closed['end_label'] }}: <x-credit-card.money :value="$closed['amount']" /></li>
+                                        @endforeach
+                                    </ul>
+                                @endif
                                 {{-- Nút cập nhật đặt NGAY CẠNH số liệu mốc; mỗi thẻ một nút. --}}
                                 <button type="button" class="btn btn-soft"
                                         data-testid="fee-edit-{{ $fid }}"
@@ -852,16 +883,29 @@
                         <form class="fee-form" x-show="openId === {{ $fid }}" x-cloak
                               @submit.prevent="save({{ $fid }})" novalidate>
                             <label for="fee-baseline-{{ $fid }}">
-                                {{ $ccBaselineLabel }} *
+                                {{ $ccThroughLabel }} *
                                 <input id="fee-baseline-{{ $fid }}" name="cumulative_spend_baseline"
                                        type="text" inputmode="decimal" autocomplete="off"
                                        class="f-money"
                                        @input="ccMoneyLiveFormat($event.target)"
-                                       value="{{ CreditCardMoneyFormatter::input($fee['baseline'], $ccUserId) }}"
+                                       value="{{ CreditCardMoneyFormatter::input($fee['through_previous'], $ccUserId) }}"
                                        :disabled="busyId === {{ $fid }}"
                                        :class="{ 'is-error': errors.cumulative_spend_baseline }">
                                 <span class="ferr" style="text-align:left" x-show="errors.cumulative_spend_baseline" x-cloak
                                       x-text="errors.cumulative_spend_baseline"></span>
+                            </label>
+                            <label for="fee-threshold-input-{{ $fid }}">
+                                Chi tiêu cần đạt
+                                <input id="fee-threshold-input-{{ $fid }}" name="annual_fee_waiver_spend"
+                                       type="text" inputmode="decimal" autocomplete="off"
+                                       class="f-money"
+                                       @input="ccMoneyLiveFormat($event.target)"
+                                       value="{{ CreditCardMoneyFormatter::input($fee['threshold_own'], $ccUserId) }}"
+                                       placeholder="{{ $fee['threshold_system'] !== null ? 'Mặc định: '.CreditCardMoneyFormatter::input($fee['threshold_system'], $ccUserId) : 'Chưa có mặc định' }}"
+                                       :disabled="busyId === {{ $fid }}"
+                                       :class="{ 'is-error': errors.annual_fee_waiver_spend }">
+                                <span class="ferr" style="text-align:left" x-show="errors.annual_fee_waiver_spend" x-cloak
+                                      x-text="errors.annual_fee_waiver_spend"></span>
                             </label>
                             <label for="fee-note-{{ $fid }}">
                                 Ghi chú (tuỳ chọn)
@@ -869,8 +913,10 @@
                                           :disabled="busyId === {{ $fid }}">{{ $fee['note'] }}</textarea>
                             </label>
                             <p class="fee-small" style="margin:0;flex-basis:100%">
-                                Ngày chốt sao kê do hệ thống tự xác định theo kỳ trước. Chi tiêu lũy kế hiện tại và tiến
-                                độ sẽ được tính lại ngay bằng số bạn vừa nhập.
+                                Ngày chốt sao kê do hệ thống tự xác định theo kỳ trước. Số lũy kế bạn khai đã bao gồm kỳ
+                                sao kê vừa chốt; hệ thống chỉ cộng thêm các kỳ sao kê sau đó. Nếu bạn chỉ sửa “Chi tiêu cần
+                                đạt” hoặc ghi chú (giữ nguyên số lũy kế) thì mốc và ngày chốt được giữ nguyên. Để trống
+                                “Chi tiêu cần đạt” để dùng mặc định theo thông tin hệ thống từ ngân hàng.
                             </p>
                             <div class="acts">
                                 <button type="button" class="btn" @click="closeEdit({{ $fid }})">Huỷ</button>
@@ -1810,6 +1856,7 @@
                                 this.errors = {
                                     cumulative_spend_baseline: this.firstOf(payload.errors.cumulative_spend_baseline),
                                     cumulative_spend_note: this.firstOf(payload.errors.cumulative_spend_note),
+                                    annual_fee_waiver_spend: this.firstOf(payload.errors.annual_fee_waiver_spend),
                                 };
                                 this.error = 'Vui lòng kiểm tra lại các ô được đánh dấu.';
                             } else {
@@ -1849,14 +1896,18 @@
 
                     const input = row.querySelector('[name="cumulative_spend_baseline"]');
                     const noteInput = row.querySelector('[name="cumulative_spend_note"]');
+                    const thresholdInput = row.querySelector('[name="annual_fee_waiver_spend"]');
 
                     // Ô nhập tiền là ĐƠN VỊ HIỂN THỊ của user; đổi về VND trước khi gửi.
                     const baseline = ccMoneyParseInput(input?.value ?? '');
+                    const threshold = ccMoneyParseInput(thresholdInput?.value ?? '');
 
                     // KHÔNG gửi ngày mốc: server tự suy từ ngày chốt sao kê kỳ trước.
+                    // Chi tiêu cần đạt để trống ⇒ gửi rỗng ⇒ server dùng lại mặc định hệ thống.
                     const body = {
                         cumulative_spend_baseline: baseline === '' ? '' : baseline,
                         cumulative_spend_note: noteInput?.value ?? '',
+                        annual_fee_waiver_spend: threshold === '' ? '' : threshold,
                     };
 
                     this.busyId = cardId;

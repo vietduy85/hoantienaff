@@ -959,3 +959,92 @@
     .cc-ui .tx-btn { width: 36px; height: 44px; }
     .cc-ui .tx-btn svg { width: 21px; height: 21px; }
 }
+
+/* ===========================================================================
+   Tra cứu (/thetindung/tra-cuu) — giao diện MOBILE (< 900px).
+   Chỉ đổi cách trình bày: banner, thanh chế độ có icon, ô "nhu cầu chi tiêu", ô tìm và
+   nút Tra cứu. PC (≥ 900px) giữ nguyên: các phần dành riêng cho mobile bị ẩn ở đây.
+   =========================================================================== */
+.cc-ui .lk-hero,
+.cc-ui .lk-tab-ic,
+.cc-ui .lk-short,
+.cc-ui .lk-hint-m,
+.cc-ui .lk-h-ic,
+.cc-ui .lk-submit-ic,
+.cc-ui .lk-tile-ic { display: none; }
+
+@media (max-width: 899px) {
+    .cc-ui .lk-full { display: none; }
+    .cc-ui .lk-short { display: inline; }
+
+    /* Banner */
+    .cc-ui .lk-hero { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 20px 16px 20px 20px; border-radius: 22px; background: linear-gradient(135deg, #E8F8EF 0%, #D2F1DE 100%); overflow: hidden; }
+    .cc-ui .lk-hero-t { min-width: 0; flex: 1; }
+    .cc-ui .lk-hero-t h2 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 800; color: #0B3D26; }
+    .cc-ui .lk-hero-t p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: #475467; }
+    .cc-ui .lk-hero-art { flex: none; width: 118px; height: auto; }
+    @media (max-width: 380px) { .cc-ui .lk-hero-art { display: none; } }
+
+    /* Khối chứa thanh chế độ + gợi ý: bỏ khung, thanh chế độ là một dải riêng */
+    .cc-ui .lk-search { background: transparent; border: 0; padding: 0; gap: 18px; }
+    .cc-ui .lk-modes { max-width: none; padding: 6px; gap: 6px; border-radius: 22px; background: #E9EEF7; }
+    .cc-ui .lk-modes > button { flex-direction: column; gap: 6px; min-height: 84px; padding: 10px 2px; border-radius: 18px; font-size: 14px; white-space: nowrap; font-weight: 700; color: #334155; line-height: 1.2; }
+    .cc-ui .lk-modes > button .lk-emoji { display: none; }
+    .cc-ui .lk-modes > button .lk-tab-ic { display: inline-flex; color: #475467; }
+    .cc-ui .lk-modes > button[aria-selected="true"] { background: linear-gradient(180deg, #0F7A4A 0%, #065F3B 100%); color: #fff; box-shadow: 0 6px 14px rgba(6,95,59,.28); }
+    .cc-ui .lk-modes > button[aria-selected="true"] .lk-tab-ic { color: #fff; }
+
+    /* Tiêu đề + ô gợi ý */
+    .cc-ui .lk-hints { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+    .cc-ui .lk-hints > span.lk-hint-head:first-child { grid-column: 1 / -1; font-size: 18px; font-weight: 800; color: var(--ink); }
+    .cc-ui .lk-hint-d { display: none; }
+    .cc-ui .lk-hint-m { display: inline; }
+    .cc-ui .lk-hints > span[style] { display: contents; }
+    .cc-ui .lk-hints .chipbtn { min-height: 36px; }
+    .cc-ui .lk-hints .chipbtn.lk-tile { flex-direction: column; justify-content: flex-start; gap: 6px; padding: 12px 4px 10px; min-height: 96px; border: 0; border-radius: 18px; white-space: normal; text-align: center; font-size: 13px; font-weight: 600; line-height: 1.25; color: var(--ink); }
+    .cc-ui .lk-tile .lk-tile-ic { display: inline-flex; }
+    .cc-ui .lk-tile[data-tone="0"] { background: #E6F7EE; } .cc-ui .lk-tile[data-tone="0"] .lk-tile-ic { color: #0E9F6E; }
+    .cc-ui .lk-tile[data-tone="1"] { background: #E6F1FE; } .cc-ui .lk-tile[data-tone="1"] .lk-tile-ic { color: #2563EB; }
+    .cc-ui .lk-tile[data-tone="2"] { background: #FEE9EA; } .cc-ui .lk-tile[data-tone="2"] .lk-tile-ic { color: #E11D48; }
+    .cc-ui .lk-tile[data-tone="3"] { background: #F1E9FE; } .cc-ui .lk-tile[data-tone="3"] .lk-tile-ic { color: #7C3AED; }
+    .cc-ui .lk-tile[data-tone="4"] { background: #FEF3D8; } .cc-ui .lk-tile[data-tone="4"] .lk-tile-ic { color: #D97706; }
+    .cc-ui .lk-tile[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+
+    /* Thẻ form: tiêu đề có icon, nút Tra cứu to, ẩn dòng ghi chú */
+    .cc-ui .lk-page form { border-radius: 22px; padding: 18px; }
+    .cc-ui .lk-form-h { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 800; color: var(--ink); }
+    .cc-ui .lk-form-h .lk-h-ic { display: inline-flex; color: #0E9F6E; }
+    .cc-ui .lk-submit { background: #0B6B3F; }
+    .cc-ui .lk-submit:hover { background: #065F3B; }
+    .cc-ui .lk-submit-full { width: 100%; height: 54px; justify-content: center; border-radius: 16px; font-size: 18px; font-weight: 700; }
+    .cc-ui .lk-submit-full .lk-submit-ic { display: inline-flex; }
+    .cc-ui .lk-note { display: none; }
+}
+
+/* Tra cứu (mobile): MCC chỉ ghi 4 số (không tên danh mục, tránh tràn khung); tab "Tra cứu thẻ" ẩn gợi ý. */
+@media (max-width: 899px) {
+    .cc-ui .lk-mcc-label { display: none; }
+    .cc-ui .lk-hints .chipbtn:not(.lk-tile) { justify-content: center; padding: 0 4px; }
+    .cc-ui .lk-hints.lk-hide-m { display: none; }
+}
+
+/* Trang Sao kê: hai tab "Sao kê" / "Phí thường niên và chi tiêu tích lũy" nổi bật hơn,
+   PC không xuống dòng (trước đây tab phí bị gãy thành 2 hàng). */
+.cc-ui .st-seg { display: inline-grid; align-self: flex-start; max-width: 100%; grid-auto-columns: auto; padding: 5px; gap: 6px; border-radius: 14px; background: #E7ECF3; }
+.cc-ui .st-seg > button { min-height: 46px; padding: 0 20px; border-radius: 11px; font-size: 15px; font-weight: 600; color: #344054; white-space: nowrap; }
+.cc-ui .st-seg > button:hover { background: rgba(255,255,255,.6); }
+.cc-ui .st-seg > button[aria-selected="true"] { background: var(--accent); color: #fff; font-weight: 700; box-shadow: 0 4px 10px rgba(4,120,87,.25); }
+@media (max-width: 639px) {
+    .cc-ui .st-seg { display: grid; align-self: stretch; grid-auto-columns: minmax(0, 1fr); }
+    .cc-ui .st-seg > button { padding: 6px 8px; font-size: 13.5px; white-space: normal; line-height: 1.25; }
+}
+
+/* Form "Cập nhật chi tiêu lũy kế": nhãn và ô nhập rõ hơn (trước đây chữ xám nhỏ, quá mờ). */
+.cc-ui .fee-form label { font-size: 14px; font-weight: 600; color: var(--ink); gap: 6px; }
+.cc-ui .fee-form input.f-money,
+.cc-ui .fee-form textarea { height: 48px; border: 1.5px solid #98A2B3; border-radius: 10px; background: #fff; color: var(--ink); font-size: 16px; font-weight: 600; }
+.cc-ui .fee-form textarea { height: auto; min-height: 48px; font-weight: 400; }
+.cc-ui .fee-form input.f-money::placeholder { color: #667085; font-weight: 400; }
+.cc-ui .fee-form input.f-money:focus,
+.cc-ui .fee-form textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(4,120,87,.15); outline: none; }
+.cc-ui .fee-form .fee-small { font-size: 13px; color: #344054 !important; line-height: 1.55; }

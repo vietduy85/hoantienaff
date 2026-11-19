@@ -35,6 +35,15 @@ class Setting extends Model
     public const REEL_MULTIPLIER_FACEBOOK = 'social.reel.multiplier.facebook';
     public const REEL_MULTIPLIER_INSTAGRAM = 'social.reel.multiplier.instagram';
 
+    /** Thông báo chào mừng ở chuông cho user mới: 'true' = mọi user mới; khác = chỉ Admin xem trước. */
+    public const WELCOME_NOTICES_ENABLED = 'notices.welcome.enabled';
+
+    /** Thông báo sự kiện ở chuông (đơn, ví, rút tiền, thẻ): 'true' = mọi user; khác = chỉ Admin xem trước. */
+    public const EVENT_NOTICES_ENABLED = 'notices.events.enabled';
+
+    /** Mốc bật thông báo sự kiện (Y-m-d H:i:s): sự kiện trước mốc này không thông báo cho user thường. */
+    public const EVENT_NOTICES_SINCE = 'notices.events.since';
+
     protected $fillable = [
         'key',
         'value',

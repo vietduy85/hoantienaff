@@ -184,7 +184,33 @@ class CreditCardOverviewService
      *     spend_qualification: array<string, mixed>|null
      * }>
      */
+    /**
+     * Bậc đích + rule + cap của các thẻ đang tính, nạp gộp 3 truy vấn cho cả trang thay
+     * vì 3 truy vấn MỖI thẻ trong {@see expectedResultsFor()}. Chỉ sống trong một lần
+     * {@see perCardFrom()}; dữ liệu và thứ tự y hệt cách đọc theo từng bậc.
+     *
+     * @var array{tiers: Collection<int, PolicyTier>, rules: array<int, array>, caps: array<int, array>}|null
+     */
+    private ?array $tierPreload = null;
+
     private function perCardFrom(Collection $cards, Collection $currentPeriods, array $boundsByCard, array $quotas): array
+    {
+        $tierIds = collect($quotas)->pluck('tier_id')->filter()->map(fn ($id): int => (int) $id)->unique()->values()->all();
+
+        $this->tierPreload = $tierIds === [] ? null : [
+            'tiers' => PolicyTier::query()->whereIn('id', $tierIds)->get()->keyBy('id'),
+            'rules' => $this->tiers->rulesForTiers($tierIds),
+            'caps' => $this->tiers->transactionCapsForTiers($tierIds),
+        ];
+
+        try {
+            return $this->buildPerCard($cards, $currentPeriods, $boundsByCard, $quotas);
+        } finally {
+            $this->tierPreload = null;
+        }
+    }
+
+    private function buildPerCard(Collection $cards, Collection $currentPeriods, array $boundsByCard, array $quotas): array
     {
         if ($cards->isEmpty()) {
             return [];
@@ -563,11 +589,16 @@ class CreditCardOverviewService
             return [];
         }
 
-        $tier = PolicyTier::query()->find((int) $tierId);
+        $preload = $this->tierPreload;
+        $tier = $preload !== null && $preload['tiers']->has((int) $tierId)
+            ? $preload['tiers']->get((int) $tierId)
+            : PolicyTier::query()->find((int) $tierId);
 
         if ($tier === null) {
             return [];
         }
+
+        $usePreload = $preload !== null && array_key_exists((int) $tier->id, $preload['rules']);
 
         // -------------------------------------------------------------------------
         // TÍNH LẠI TỪNG GIAO DỊCH, theo ĐÚNG rule của danh mục/combo của nó.
@@ -602,13 +633,13 @@ class CreditCardOverviewService
         // việc có đủ điều kiện nhận cashback hay không là quyết định của engine lúc
         // chốt kỳ, và nó đã hiện riêng ở vạch Min-Spend trên thanh tiến độ.
         return $this->calculator->calculate(
-            rules: $this->tiers->rulesForTier($tier),
+            rules: $usePreload ? $preload['rules'][(int) $tier->id] : $this->tiers->rulesForTier($tier),
             transactions: $lines,
             minTotalSpend: 0.0,
             maxCashbackPerPeriod: $tier->max_cashback_per_period === null
                 ? null
                 : (float) $tier->max_cashback_per_period,
-            transactionCaps: $this->tiers->transactionCapsForTier($tier),
+            transactionCaps: $usePreload ? $preload['caps'][(int) $tier->id] : $this->tiers->transactionCapsForTier($tier),
         );
     }
 

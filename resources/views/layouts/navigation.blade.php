@@ -51,6 +51,8 @@ $travelPlatforms = collect(config('travel.platforms'))
             ['Mẫu điều kiện hoàn tiền đặc biệt', 'admin.credit-card.spend-qualifications.index', 'admin.credit-card.spend-qualifications.*'],
             ['Quản lý MCC', 'admin.credit-card.mcc.index', 'admin.credit-card.mcc.*'],
             ['Mã MCC & danh mục', 'admin.credit-card.mcc-codes.index', 'admin.credit-card.mcc-codes.*'],
+            ['Merchant ↔ MCC', 'admin.credit-card.mcc-merchants.index', 'admin.credit-card.mcc-merchants.*'],
+            ['Đồng bộ dữ liệu RCGV', 'admin.credit-card.rcgv-sync.index', 'admin.credit-card.rcgv-sync.*'],
         ])) : [],
     ]);
     $navIsAdmin = request()->routeIs('admin.*');
@@ -93,6 +95,25 @@ $travelPlatforms = collect(config('travel.platforms'))
     $amInitials = mb_strtoupper(implode('', array_map(fn ($w) => mb_substr($w, 0, 1), array_slice($amNameWords, -2)))) ?: 'U';
     $amAdminCount = collect($navAdminGroups)->sum(fn ($items) => count($items));
     $amInCard = request()->routeIs('credit-cards.*');
+
+    // Chuông thông báo. Hai nguồn:
+    //  - "live" (đếm trực tiếp): đơn thời trang có thể cào xu, yêu cầu rút tiền chờ duyệt (Admin). Trạng thái đã đọc
+    //    nhớ trong trình duyệt; id kèm số lượng ⇒ có thêm đơn/yêu cầu thì hiện lại là chưa đọc. Bấm mục thời trang
+    //    KHÔNG xác nhận "Tôi đã biết" — cảnh báo trên trang Hoàn tiền giữ nguyên.
+    //  - "db" (bảng user_notifications, BellNotificationComposer): chào mừng, đơn hàng, ví, rút tiền, thẻ — đã đọc lưu
+    //    trên máy chủ (đồng bộ mọi thiết bị), tự xoá sau 30 ngày.
+    $bellItems = [];
+    if ($shopeeFashionBadgeCount > 0) {
+        $bellItems[] = ['id' => 'shopee-fashion-'.$shopeeFashionBadgeCount, 'source' => 'live', 'read' => false, 'icon' => '🪙', 'title' => 'Có '.$shopeeFashionBadgeCount.' đơn hàng Shopee có thể được cào xu', 'body' => 'Click để chuyển qua Shopee để xem đơn và cào xu (chỉ dùng trên điện thoại).', 'url' => \App\Models\Setting::shopeeFashionAlertDestinationUrl(), 'external' => true, 'tone' => 'warn', 'time' => null];
+    }
+    if ($pendingWithdrawCount > 0 && Route::has('admin.withdraw-requests.index')) {
+        $bellItems[] = ['id' => 'withdraw-'.$pendingWithdrawCount, 'source' => 'live', 'read' => false, 'icon' => '💸', 'title' => $pendingWithdrawCount.' yêu cầu rút tiền đang chờ xử lý', 'body' => 'Mở Quản lý rút tiền để duyệt.', 'url' => route('admin.withdraw-requests.index'), 'external' => false, 'tone' => 'warn', 'time' => null];
+    }
+    foreach (($bellNotifications ?? collect()) as $n) {
+        $bellItems[] = ['id' => 'n'.$n->id, 'source' => 'db', 'read' => $n->read_at !== null, 'icon' => $n->icon ?: '🔔', 'title' => $n->title, 'body' => $n->body, 'url' => $n->url, 'external' => (bool) $n->external, 'tone' => $n->category === \App\Models\UserNotification::CATEGORY_CARD ? 'card' : 'info', 'time' => $n->created_at];
+    }
+    $bellLiveIds = collect($bellItems)->where('source', 'live')->pluck('id')->values()->all();
+    $bellDbUnread = collect($bellItems)->where('source', 'db')->where('read', false)->pluck('id')->values()->all();
 @endphp
 
 <nav x-data="{ open: false, showMore: false, showSupport: false, showTravel: false, showUtil: false, accOpen: false, accTravel: false }"
@@ -140,7 +161,7 @@ $travelPlatforms = collect(config('travel.platforms'))
             <span class="hidden sm:block self-center w-px h-9 bg-white/20 me-3 xl:me-4" aria-hidden="true"></span>
 
             <div class="hidden sm:flex flex-1 min-w-0 items-center justify-evenly gap-1 overflow-x-auto lg:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                 x-init="$nextTick(() => { const el = $el.querySelector('[aria-current=\"page\"]'); if (el && el.scrollIntoView) el.scrollIntoView({ inline: 'nearest', block: 'nearest' }); })">
+                 x-init="$nextTick(() => { const el = $el.querySelector('[aria-current=page]'); if (el && el.scrollIntoView) el.scrollIntoView({ inline: 'nearest', block: 'nearest' }); })">
 
                 <!-- Hoàn tiền (trang chủ) -->
                 <a href="{{ route('dashboard') }}"
@@ -242,22 +263,34 @@ $travelPlatforms = collect(config('travel.platforms'))
 
             {{-- Menu tài khoản v2: PC = nút avatar + tên mở panel 460px; Mobile = avatar tròn mở panel gần full màn hình.
                  Gồm cả khối Quản trị (theo quyền) và Đăng xuất, thay cho dropdown Quản trị/tài khoản cũ. --}}
-            <div class="flex items-center sm:ms-4 gap-1 sm:gap-2">
-                {{-- PC: chuông (chấm đỏ khi có đơn Shopee thời trang cần xử lý hoặc yêu cầu rút tiền chờ duyệt), dẫn về trang Hoàn tiền. --}}
-                <a href="{{ route('dashboard') }}" class="hidden sm:inline-flex relative h-10 w-10 items-center justify-center rounded-full text-white/90 hover:bg-white/10 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70" data-testid="pc-bell" aria-label="Thông báo{{ $shopeeFashionBadgeCount > 0 ? ' ('.$shopeeFashionBadgeCount.' đơn cần xử lý)' : '' }}">
-                    {!! $amSvg('bell', 22, 1.8) !!}
-                    @if ($shopeeFashionBadgeCount > 0 || $pendingWithdrawCount > 0)
-                        <span class="absolute top-2 right-2.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[#0a7040]"></span>
-                    @endif
-                </a>
+            <div class="relative flex items-center sm:ms-4 gap-1 sm:gap-2">
+                {{-- Admin (PC): CPU / RAM máy chủ ngay dưới avatar, làm mới mỗi 60 giây khi tab đang mở (server cache 60 giây). --}}
+                @if ($navUser->hasRole('Admin'))
+                    <div class="hidden sm:block absolute right-0 bottom-0.5 whitespace-nowrap text-[10px] leading-3 font-semibold text-white/80 tabular-nums" data-testid="server-stats"
+                         x-data="{
+                            cpu: null, ram: null, total: null,
+                            async load() {
+                                if (document.hidden) return;
+                                try {
+                                    const r = await fetch(@js(route('admin.server-stats')), { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
+                                    if (!r.ok) throw new Error();
+                                    const d = await r.json();
+                                    this.cpu = d.cpu_percent; this.ram = d.ram_used_gb; this.total = d.ram_total_gb;
+                                } catch (e) { this.cpu = null; this.ram = null; this.total = null; }
+                            },
+                            init() { this.load(); setInterval(() => this.load(), 60000); }
+                         }"
+                         :title="'CPU ' + (cpu === null ? '—' : cpu + '%') + ' · RAM ' + (ram === null ? '—' : ram + '/' + total + ' GB')">
+                        CPU <span x-text="cpu === null ? '—' : cpu + '%'">—</span>
+                        <span class="opacity-60">·</span>
+                        RAM <span x-text="ram === null ? '—' : ram + '/' + total + ' GB'">—</span>
+                    </div>
+                @endif
+                {{-- Chuông: bấm mở danh sách thông báo (đơn thời trang cần cào xu, rút tiền chờ duyệt, chào mừng user mới). --}}
+                @include('layouts.partials.nav-bell', ['bellVariant' => 'pc'])
                 <span class="hidden sm:block h-9 w-px bg-white/20 mx-1" aria-hidden="true"></span>
                 @if ($navUiNew)
-                    <a href="{{ route('dashboard') }}" class="sm:hidden relative inline-flex items-center justify-center w-11 h-11 text-gray-700" aria-label="Thông báo{{ $shopeeFashionBadgeCount > 0 ? ' ('.$shopeeFashionBadgeCount.' đơn cần xử lý)' : '' }}">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"/></svg>
-                        @if ($shopeeFashionBadgeCount > 0 || $pendingWithdrawCount > 0)
-                            <span class="absolute top-2 right-2.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-white"></span>
-                        @endif
-                    </a>
+                    @include('layouts.partials.nav-bell', ['bellVariant' => 'mobile'])
                 @endif
 
                 <div class="am-wrap" data-testid="account-menu" @click.outside="accOpen = false">
@@ -305,8 +338,8 @@ $travelPlatforms = collect(config('travel.platforms'))
                             </a>
                             @if ($amAdminCount > 0)
                                 <details class="am-admin" data-testid="nav-admin-menu" @if ($navIsAdmin) open @endif
-                                         x-init="try { if (localStorage.getItem('accAdminOpen') === '1') $el.open = true } catch (e) {}"
-                                         @toggle="try { localStorage.setItem('accAdminOpen', $el.open ? '1' : '0') } catch (e) {}">
+                                         x-init="(() => { try { if (localStorage.getItem('accAdminOpen') === '1') $el.open = true } catch (e) {} })()"
+                                         @toggle="(() => { try { localStorage.setItem('accAdminOpen', $el.open ? '1' : '0') } catch (e) {} })()">
                                     <summary data-testid="nav-admin-trigger">
                                         <span class="am-admin-ic">{!! $amSvg('shield', 17) !!}</span>
                                         <span style="font-weight:600;flex:1">Quản trị</span>
@@ -362,7 +395,7 @@ $travelPlatforms = collect(config('travel.platforms'))
                                 @endforeach
                                 <button type="button" class="am-tile am-acc" @click="accOpen = false; showSupport = true">
                                     <span class="am-chip">{!! $amSvg('headset') !!}</span>
-                                    <span class="am-tile-t"><span class="am-tile-title">Hỗ trợ</span><span class="am-tile-sub">Zalo, email</span></span>
+                                    <span class="am-tile-t"><span class="am-tile-title">Hỗ trợ</span><span class="am-tile-sub">Zalo, Facebook, Email</span></span>
                                 </button>
                             </div>
                         </div>
@@ -503,6 +536,25 @@ $travelPlatforms = collect(config('travel.platforms'))
                aria-label="Mở Zalo hỗ trợ">
                 <span class="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-blue-600">Zalo</span>
                 Mở Zalo hỗ trợ
+            </a>
+        </div>
+
+        {{-- Facebook (ngay dưới Zalo cá nhân) --}}
+        <div class="space-y-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm" data-testid="support-facebook">
+            <div class="flex items-center gap-3">
+                <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1877F2]">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.6-1.5h1.6V4.4c-.3 0-1.2-.1-2.4-.1-2.4 0-4 1.4-4 4.1v2.1H7.5v3h2.8V21h3.2z"/></svg>
+                </span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-base font-bold text-gray-900">Kết nối Facebook</p>
+                    <p class="text-sm text-gray-500">Nhắn tin trực tiếp qua Facebook</p>
+                </div>
+                <span class="text-gray-400">{!! $amSvg('chevR', 20) !!}</span>
+            </div>
+            <a href="https://www.facebook.com/duong.n.duy" target="_blank" rel="noopener noreferrer"
+               class="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1877F2] text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#1468d8] focus:outline-none focus:ring-2 focus:ring-blue-300"
+               aria-label="Mở Facebook hỗ trợ">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.6-1.5h1.6V4.4c-.3 0-1.2-.1-2.4-.1-2.4 0-4 1.4-4 4.1v2.1H7.5v3h2.8V21h3.2z"/></svg>Mở Facebook
             </a>
         </div>
 

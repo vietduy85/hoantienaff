@@ -89,6 +89,66 @@ class TierResolverService
      *
      * @return array<int, array<string, mixed>>
      */
+    /**
+     * {@see rulesForTier()} cho NHIỀU bậc trong một truy vấn (màn chỉ đọc như Tổng quan
+     * gọi theo từng thẻ). Thứ tự rule trong từng bậc giữ đúng (sort_order, id).
+     *
+     * @param  array<int, int>  $tierIds
+     * @return array<int, array<int, array<string, mixed>>>  tier_id ⇒ rules
+     */
+    public function rulesForTiers(array $tierIds): array
+    {
+        $tierIds = array_values(array_unique(array_map('intval', $tierIds)));
+
+        if ($tierIds === []) {
+            return [];
+        }
+
+        $grouped = PolicyTierCategory::query()
+            ->whereIn('tier_id', $tierIds)
+            ->where('is_enabled', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('tier_id');
+
+        $result = [];
+        foreach ($tierIds as $tierId) {
+            $result[$tierId] = $this->hydrate($grouped->get($tierId) ?? collect());
+        }
+
+        return $result;
+    }
+
+    /**
+     * {@see transactionCapsForTier()} cho NHIỀU bậc trong một truy vấn.
+     *
+     * @param  array<int, int>  $tierIds
+     * @return array<int, array<int, array<string, mixed>>>  tier_id ⇒ caps
+     */
+    public function transactionCapsForTiers(array $tierIds): array
+    {
+        $tierIds = array_values(array_unique(array_map('intval', $tierIds)));
+
+        if ($tierIds === []) {
+            return [];
+        }
+
+        $grouped = PolicyTierCategoryTransactionCap::query()
+            ->whereIn('policy_tier_id', $tierIds)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('policy_tier_id');
+
+        $result = [];
+        foreach ($tierIds as $tierId) {
+            $result[$tierId] = $this->mapCaps($grouped->get($tierId) ?? collect());
+        }
+
+        return $result;
+    }
+
     public function rulesForTier(?PolicyTier $tier): array
     {
         if ($tier === null) {
@@ -118,13 +178,22 @@ class TierResolverService
             return [];
         }
 
-        return (TierReadCache::active()
+        return $this->mapCaps(TierReadCache::active()
             ? TierReadCache::capsOf((int) $tier->id)
             : PolicyTierCategoryTransactionCap::query()
                 ->where('policy_tier_id', $tier->id)
                 ->orderBy('sort_order')
                 ->orderBy('id')
-                ->get())
+                ->get());
+    }
+
+    /**
+     * @param  Collection<int, PolicyTierCategoryTransactionCap>  $caps
+     * @return array<int, array<string, mixed>>
+     */
+    private function mapCaps(Collection $caps): array
+    {
+        return $caps
             ->map(fn (PolicyTierCategoryTransactionCap $cap): array => [
                 'min_transaction_amount' => (float) $cap->min_transaction_amount,
                 'max_transaction_amount' => $cap->max_transaction_amount === null

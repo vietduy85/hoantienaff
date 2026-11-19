@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\CreditCard;
 
 use App\Http\Controllers\Controller;
+use App\Models\CreditCard\Policy;
 use App\Models\CreditCard\PolicyTemplate;
+use App\Models\CreditCard\PolicyTier;
+use App\Models\CreditCard\PolicyVersion;
 use App\Support\CreditCard\SystemPolicyPresenter;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -42,12 +45,69 @@ class PolicyTemplateController extends Controller
 
         $templates = PolicyTemplate::query()
             ->selectableBy((int) $request->user()->id)
+            ->with('defaultVersion')
             ->orderBy('name')
             ->get();
 
+        // Nạp sẵn blueprint + số bậc/số rule danh mục của MỌI mẫu trong vài truy vấn
+        // (trước đây truy vấn theo từng mẫu và từng bậc ⇒ ~190 truy vấn mỗi lần mở danh sách).
+        $preloaded = $this->preloadSummaries($templates);
+
         return response()->json([
-            'data' => $templates->map(fn (PolicyTemplate $template) => $this->present($template)),
+            'data' => $templates->map(fn (PolicyTemplate $template) => $this->present($template, preloaded: $preloaded[$template->id])),
         ]);
+    }
+
+    /**
+     * Blueprint "mặc định cho user mới" + số bậc/số rule danh mục của từng mẫu, tính gộp.
+     * Cùng quy tắc với {@see PolicyTemplate::defaultBlueprint()}: dùng version mặc định nếu
+     * còn hợp lệ (thuộc mẫu này, là blueprint rời), không thì version ACTIVE cao nhất.
+     *
+     * @param  \Illuminate\Support\Collection<int, PolicyTemplate>  $templates
+     * @return array<int, array{blueprint: PolicyVersion|null, tiers_count: int, categories_count: int}>
+     */
+    private function preloadSummaries($templates): array
+    {
+        $needCurrent = $templates->filter(function (PolicyTemplate $template): bool {
+            $default = $template->defaultVersion;
+
+            return ! ($default !== null && (int) $default->template_id === (int) $template->id && $default->user_card_id === null);
+        })->pluck('id');
+
+        $current = $needCurrent->isEmpty() ? collect() : PolicyVersion::query()
+            ->whereNull('user_card_id')
+            ->whereIn('template_id', $needCurrent)
+            ->where('status', Policy::STATUS_ACTIVE)
+            ->orderByDesc('version_no')
+            ->get()
+            ->unique('template_id')
+            ->keyBy('template_id');
+
+        $blueprints = [];
+        foreach ($templates as $template) {
+            $blueprints[$template->id] = $needCurrent->contains($template->id)
+                ? $current->get($template->id)
+                : $template->defaultVersion;
+        }
+
+        $blueprintIds = collect($blueprints)->filter()->map(fn ($b): int => (int) $b->id)->values();
+        $tiers = $blueprintIds->isEmpty() ? collect() : PolicyTier::query()
+            ->whereIn('policy_id', $blueprintIds)
+            ->withCount(['tierCategoryRules as category_specific_count' => fn ($q) => $q->categorySpecific()])
+            ->get(['id', 'policy_id'])
+            ->groupBy('policy_id');
+
+        $result = [];
+        foreach ($blueprints as $templateId => $blueprint) {
+            $own = $blueprint === null ? collect() : ($tiers->get($blueprint->id) ?? collect());
+            $result[$templateId] = [
+                'blueprint' => $blueprint,
+                'tiers_count' => $own->count(),
+                'categories_count' => (int) $own->sum('category_specific_count'),
+            ];
+        }
+
+        return $result;
     }
 
     /**
@@ -65,10 +125,10 @@ class PolicyTemplateController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function present(PolicyTemplate $template, bool $withDetails = false): array
+    private function present(PolicyTemplate $template, bool $withDetails = false, ?array $preloaded = null): array
     {
         // Bản "đang phát hành cho user mới" = version mặc định (nguồn clone).
-        $blueprint = $template->defaultBlueprint();
+        $blueprint = $preloaded !== null ? $preloaded['blueprint'] : $template->defaultBlueprint();
 
         $data = [
             'id' => $template->id,
@@ -88,7 +148,10 @@ class PolicyTemplateController extends Controller
             'categories_count' => 0,
         ];
 
-        if ($blueprint !== null) {
+        if ($preloaded !== null) {
+            $data['tiers_count'] = $preloaded['tiers_count'];
+            $data['categories_count'] = $preloaded['categories_count'];
+        } elseif ($blueprint !== null) {
             $tiers = $blueprint->tiers()->get();
             $data['tiers_count'] = $tiers->count();
             $data['categories_count'] = $tiers->sum(fn ($tier) => $tier->tierCategoryRules()->categorySpecific()->count());

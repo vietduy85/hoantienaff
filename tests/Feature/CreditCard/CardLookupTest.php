@@ -53,10 +53,12 @@ class CardLookupTest extends TestCase
         $response->assertSee('Tra cứu thẻ');
         $response->assertSee('Tra cứu MCC');
 
-        // Tab "Tra cứu thẻ": tiêu đề "Chọn thẻ", nút "Xem thẻ" (không còn nhãn "Thẻ" dư).
+        // Tab "Tra cứu thẻ": tiêu đề "Chọn thẻ" (không còn nhãn "Thẻ" dư). Chọn thẻ là tra luôn
+        // (19/11/2026) ⇒ không còn nút "Xem thẻ"; trang có watcher tự gọi runPolicy().
         $response->assertSee('Chọn thẻ');
         $response->assertDontSee('>Thẻ</label>', false);
-        $response->assertSee('Xem thẻ');
+        $response->assertDontSee('cc-lookup-policy-submit', false);
+        $response->assertSee("this.\$watch('policyId'", false);
 
         // Không còn dòng mô tả dài dòng / nhãn cũ "chính sách".
         $response->assertDontSee('Tra cứu thông tin chính sách và các MCC liên quan đã trích xuất từ tài liệu của thẻ.');

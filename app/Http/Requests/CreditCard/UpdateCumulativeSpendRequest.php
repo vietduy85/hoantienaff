@@ -41,6 +41,8 @@ class UpdateCumulativeSpendRequest extends FormRequest
         return [
             'cumulative_spend_baseline' => ['required', 'numeric', 'min:0', 'max:99999999999999.99'],
             'cumulative_spend_note' => ['nullable', 'string', 'max:1000'],
+            // "Chi tiêu cần đạt" (tuỳ chọn). Rỗng = dùng lại mặc định theo thông tin hệ thống.
+            'annual_fee_waiver_spend' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:99999999999999.99'],
         ];
     }
 
@@ -55,6 +57,9 @@ class UpdateCumulativeSpendRequest extends FormRequest
             'cumulative_spend_baseline.min' => 'Chi tiêu lũy kế tính đến hết kỳ trước không được âm.',
             'cumulative_spend_baseline.max' => 'Chi tiêu lũy kế tính đến hết kỳ trước quá lớn.',
             'cumulative_spend_note.max' => 'Ghi chú không được dài quá 1000 ký tự.',
+            'annual_fee_waiver_spend.numeric' => 'Chi tiêu cần đạt không hợp lệ.',
+            'annual_fee_waiver_spend.min' => 'Chi tiêu cần đạt không được âm.',
+            'annual_fee_waiver_spend.max' => 'Chi tiêu cần đạt vượt quá giới hạn lưu trữ.',
         ];
     }
 
@@ -68,9 +73,16 @@ class UpdateCumulativeSpendRequest extends FormRequest
      */
     public function payload(): array
     {
-        return [
+        $payload = [
             'cumulative_spend_baseline' => $this->input('cumulative_spend_baseline'),
             'cumulative_spend_note' => $this->input('cumulative_spend_note'),
         ];
+
+        // Chỉ chuyển khi client có gửi: không gửi ⇒ không đụng "chi tiêu cần đạt" đã lưu.
+        if ($this->has('annual_fee_waiver_spend')) {
+            $payload['annual_fee_waiver_spend'] = $this->input('annual_fee_waiver_spend');
+        }
+
+        return $payload;
     }
 }
