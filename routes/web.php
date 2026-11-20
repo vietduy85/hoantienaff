@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\CreditCard\MccCodeAdminController;
 use App\Http\Controllers\Admin\CreditCard\MccMerchantAdminController;
 use App\Http\Controllers\Admin\CreditCard\RcgvSyncController;
 use App\Http\Controllers\Admin\CreditCard\PolicyMccAdminController;
+use App\Http\Controllers\Admin\CreditCard\PolicyMccCategoryMapAdminController;
 use App\Http\Controllers\Admin\CreditCard\SpendQualificationAdminController;
 use App\Http\Controllers\Admin\CreditCard\SpendQualificationTemplateApiController;
 use App\Http\Controllers\Admin\CreditCard\SystemCategoryAdminController;
@@ -210,6 +211,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/so-sanh', [CreditCardController::class, 'compare'])->name('compare');
         Route::get('/so-sanh/de-xuat', [CreditCardController::class, 'recommendations'])->name('compare.recommend');
         Route::get('/so-sanh/toi-uu', [CreditCardController::class, 'optimize'])->name('compare.optimize');
+        Route::get('/so-sanh/quyen-loi', [CreditCardController::class, 'benefits'])->name('compare.benefits');
         // "Tra cứu" — chỉ đọc: tra chính sách hoàn tiền + MCC từ dữ liệu đã nhập.
         Route::get('/tra-cuu', [CreditCardLookupController::class, 'index'])->name('lookup');
         Route::get('/tra-cuu/chinh-sach', [CreditCardLookupController::class, 'policy'])->name('lookup.policy');
@@ -357,6 +359,10 @@ Route::middleware('auth')->group(function () {
             // Lịch sử chính sách hoàn tiền của thẻ (chỉ đọc). Đặt TRƯỚC
             // `chinh-sach/{policy}` để không bị nhầm `/thu-tu`/`/phien-ban`... thành id.
             Route::get('/the/{userCard}/lich-su-chinh-sach', [PolicyController::class, 'history'])->name('policies.history');
+            // Ánh xạ MCC → danh mục của chính sách (chỉ đọc; Admin sửa qua route admin).
+            Route::get('/the/{userCard}/anh-xa-mcc', [\App\Http\Controllers\CreditCard\MccCategoryMapController::class, 'forCard'])->name('mcc-maps.card');
+            Route::get('/mau-chinh-sach/{template}/anh-xa-mcc', [\App\Http\Controllers\CreditCard\MccCategoryMapController::class, 'forTemplate'])
+                ->whereNumber('template')->name('mcc-maps.template');
 
             // Mẫu chính sách: chỉ đọc. Mẫu mới tạo bằng `policies.templates.store`.
             Route::get('/mau-chinh-sach', [PolicyTemplateController::class, 'index'])->name('templates.index');
@@ -732,6 +738,17 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->middleware('role:Admin')
         ->name('credit-card.users.index');
 
+    // Lưu ý hồ sơ: thông tin còn thiếu của từng mẫu thẻ + ghi chú admin tự sửa.
+    Route::get('/credit-card/profile-notes', [App\Http\Controllers\Admin\CreditCard\ProfileNoteAdminController::class, 'index'])
+        ->middleware('permission:credit-cards.view')
+        ->name('credit-card.profile-notes.index');
+    Route::patch('/credit-card/profile-notes/{template}', [App\Http\Controllers\Admin\CreditCard\ProfileNoteAdminController::class, 'update'])
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.profile-notes.update');
+    Route::patch('/credit-card/profile-notes/{template}/specs', [App\Http\Controllers\Admin\CreditCard\ProfileNoteAdminController::class, 'updateSpecs'])
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.profile-notes.specs');
+
     Route::get('/credit-card/policies', [SystemPolicyAdminController::class, 'index'])
         ->middleware('permission:credit-cards.view')
         ->name('credit-card-policies.index');
@@ -896,6 +913,24 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->whereNumber('profile')
         ->middleware('permission:credit-cards.manage')
         ->name('credit-card.mcc.update');
+
+    // === "Ánh xạ MCC → danh mục" của chính sách: quyết định danh mục giao dịch có MCC ===
+    // Khối hiển thị nằm trong trang chính sách hoàn tiền; đây chỉ là các thao tác sửa (JSON).
+    Route::post('/credit-card/mcc-category-maps', [PolicyMccCategoryMapAdminController::class, 'store'])
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.mcc-category-maps.store');
+    Route::post('/credit-card/mcc-category-maps/rebuild/{template}', [PolicyMccCategoryMapAdminController::class, 'rebuild'])
+        ->whereNumber('template')
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.mcc-category-maps.rebuild');
+    Route::put('/credit-card/mcc-category-maps/{template}/category/{category}', [PolicyMccCategoryMapAdminController::class, 'syncCategory'])
+        ->whereNumber(['template', 'category'])
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.mcc-category-maps.sync-category');
+    Route::delete('/credit-card/mcc-category-maps/{map}', [PolicyMccCategoryMapAdminController::class, 'destroy'])
+        ->whereNumber('map')
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.mcc-category-maps.destroy');
 
     // === "Mã MCC & danh mục": bảng mã MCC + danh mục mặc định (Gợi ý thẻ theo MCC) ===
     Route::get('/credit-card/mcc-codes', [MccCodeAdminController::class, 'index'])

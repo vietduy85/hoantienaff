@@ -45,6 +45,40 @@
             </div>
         </div>
 
+        {{-- Hoạt động theo kỳ, so với cùng khoảng thời gian của kỳ trước --}}
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="cc-users-activity">
+            @foreach ($activity as $periodKey => $period)
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4" data-testid="cc-users-activity-{{ $periodKey }}">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <p class="text-sm font-semibold text-gray-900">{{ $period['label'] }}</p>
+                        <p class="text-xs text-gray-400">so với cùng kỳ {{ $period['prev_label'] }}</p>
+                    </div>
+                    <dl class="mt-2 divide-y divide-gray-100">
+                        @foreach ($period['metrics'] as $metricKey => $m)
+                            @php
+                                $diff = $m['now'] - $m['prev'];
+                                $pct = $m['prev'] > 0 ? round($diff / $m['prev'] * 100) : null;
+                            @endphp
+                            <div class="flex items-center justify-between gap-2 py-1.5 text-sm" data-testid="cc-users-activity-{{ $periodKey }}-{{ $metricKey }}">
+                                <dt class="text-gray-500">{{ $m['label'] }}</dt>
+                                <dd class="flex items-baseline gap-2 whitespace-nowrap">
+                                    <b class="text-gray-900">{{ $fmt($m['now']) }}</b>
+                                    <span class="text-xs w-24 text-right {{ $diff > 0 ? 'text-emerald-600' : ($diff < 0 ? 'text-red-600' : 'text-gray-400') }}"
+                                          title="{{ ucfirst($period['prev_label']) }} cùng kỳ: {{ $fmt($m['prev']) }}">
+                                        @if ($diff === 0)
+                                            =
+                                        @else
+                                            {{ $diff > 0 ? '▲' : '▼' }} {{ $fmt(abs($diff)) }}{{ $pct !== null ? ' ('.($pct > 0 ? '+' : '').$pct.'%)' : '' }}
+                                        @endif
+                                    </span>
+                                </dd>
+                            </div>
+                        @endforeach
+                    </dl>
+                </div>
+            @endforeach
+        </div>
+
         {{-- Tìm + sắp xếp --}}
         <form method="GET" action="{{ route('admin.credit-card.users.index') }}" class="flex flex-wrap items-center gap-2">
             <input type="text" name="q" value="{{ $search }}" placeholder="Tìm theo tên, username, email..."

@@ -95,8 +95,15 @@ class CardRecommendationService
         private readonly TierResolverService $tiers,
         private readonly CashbackCalculator $calculator,
         private readonly SpendQualificationService $qualifications,
-        private readonly MccEligibilityService $mcc,
+        private readonly MccCategoryResolver $mcc,
+        private readonly SpendCategoryTreatment $treatment,
     ) {}
+
+    /** MCC thuộc danh mục không hoàn tiền / không tính doanh số của thẻ. */
+    public const MCC_EXCLUDED = 'excluded';
+
+    /** MCC ngoài các danh mục hoàn tiền của thẻ ⇒ "Chi tiêu khác" (mức danh mục còn lại). */
+    public const MCC_OUTSIDE = 'outside';
 
     /**
      * Đề xuất cho một nhu cầu chi tiêu.
@@ -108,7 +115,7 @@ class CardRecommendationService
      *     market_cards: array<int, array<string, mixed>>
      * }
      */
-    public function recommend(int $userId, string $amount, int $categoryId, bool $splittable = false, ?string $mcc = null): array
+    public function recommend(int $userId, string $amount, int $categoryId, bool $splittable = false, ?string $mcc = null, bool $includeAnnualFee = false): array
     {
         $amount = Decimal::money($amount);
 
@@ -117,9 +124,14 @@ class CardRecommendationService
             : Category::query()->whereKey($categoryId)->value('name');
 
         // Nạp sẵn bậc/rule/cap của mọi policy (4 query) thay vì vài trăm query theo từng policy.
-        return TierReadCache::using(function () use ($userId, $amount, $categoryId, $categoryName, $splittable, $mcc): array {
+        return TierReadCache::using(function () use ($userId, $amount, $categoryId, $categoryName, $splittable, $mcc, $includeAnnualFee): array {
             $splitPlan = null;
             $myCards = $this->myCards($userId, $amount, $categoryId, $splittable, $splitPlan, $mcc);
+            $marketCards = $this->marketCards($amount, $categoryId, $mcc);
+
+            if ($includeAnnualFee) {
+                [$myCards, $marketCards] = $this->withAnnualFees($myCards, $marketCards, $amount);
+            }
 
             return [
                 'scenario' => [
@@ -132,9 +144,65 @@ class CardRecommendationService
                 ],
                 'my_cards' => $myCards,
                 'split_plan' => $splitPlan,
-                'market_cards' => $this->marketCards($amount, $categoryId, $mcc),
+                'market_cards' => $marketCards,
+                'include_annual_fee' => $includeAnnualFee,
             ];
         });
+    }
+
+    /**
+     * Tuỳ chọn "Tính phí thường niên" (hiện chỉ Admin): gắn `annual_fee` (phí quy về
+     * tháng, coi khoản chi đang hỏi là chi tiêu tháng của thẻ) + `net_cashback`
+     * (= hoàn − phí tháng) cho từng dòng, rồi xếp lại theo hoàn RÒNG. Thẻ của tôi
+     * vẫn ưu tiên thẻ hợp lệ trước. Không đổi số hoàn tiền.
+     *
+     * @param  array<int, array<string, mixed>>  $myCards
+     * @param  array<int, array<string, mixed>>  $marketCards
+     * @return array{0: array<int, array<string, mixed>>, 1: array<int, array<string, mixed>>}
+     */
+    private function withAnnualFees(array $myCards, array $marketCards, string $amount): array
+    {
+        $fees = app(MonthlyAnnualFeeService::class);
+
+        $templateByCard = [];
+
+        if ($myCards !== []) {
+            $cards = UserCard::query()
+                ->whereKey(array_column($myCards, 'card_id'))
+                ->with('currentPolicy:id,template_id')
+                ->get(['id', 'current_policy_id']);
+
+            foreach ($cards as $card) {
+                $templateId = $card->currentPolicy?->template_id;
+                $templateByCard[(int) $card->id] = $templateId === null ? null : (int) $templateId;
+            }
+        }
+
+        $cardFees = $fees->forCards($templateByCard);
+        $templateFees = $fees->forTemplates(array_column($marketCards, 'template_id'));
+
+        $attach = function (array $row, ?array $info) use ($amount): array {
+            $row['annual_fee'] = MonthlyAnnualFeeService::monthly($info, $amount);
+            $row['net_cashback'] = Decimal::subtract((string) $row['cashback'], $row['annual_fee']['monthly_fee']);
+
+            return $row;
+        };
+
+        foreach ($myCards as $i => $row) {
+            $myCards[$i] = $attach($row, $cardFees[(int) $row['card_id']] ?? null);
+        }
+
+        foreach ($marketCards as $i => $row) {
+            $marketCards[$i] = $attach($row, $templateFees[(int) $row['template_id']] ?? null);
+        }
+
+        usort($myCards, fn (array $a, array $b): int => [(int) $b['eligible'], (float) $b['net_cashback'], $a['card_name']]
+            <=> [(int) $a['eligible'], (float) $a['net_cashback'], $b['card_name']]);
+
+        usort($marketCards, fn (array $a, array $b): int => [(float) $b['net_cashback'], $b['max_rate'], $a['name']]
+            <=> [(float) $a['net_cashback'], $a['max_rate'], $b['name']]);
+
+        return [$myCards, $marketCards];
     }
 
     /**
@@ -239,7 +307,7 @@ class CardRecommendationService
             }
 
             // Thẻ loại trừ MCC đang chọn vẫn hiện (kèm lý do) để người dùng biết vì sao không nên quẹt.
-            if ($tiers === [] && ($row['mcc_verdict'] ?? null) !== MccEligibilityService::EXCLUDED) {
+            if ($tiers === [] && ($row['mcc_verdict'] ?? null) !== self::MCC_EXCLUDED) {
                 continue;
             }
 
@@ -297,7 +365,8 @@ class CardRecommendationService
         int $categoryId,
         ?string $mcc = null,
     ): array {
-        $templateId = $card->currentPolicy?->template_id;
+        // Cùng cách lưu giao dịch thật: thẻ đã chỉnh chính sách ⇒ không áp bảng ánh xạ.
+        $templateId = $this->mcc->templateIdFor($card);
         [$hypoLine, $verdict] = $this->hypotheticalLine(
             self::HYPOTHETICAL_ID_BASE + (int) $card->id,
             $end->toDateString(),
@@ -313,23 +382,41 @@ class CardRecommendationService
     }
 
     /**
-     * Giao dịch giả định của nhu cầu, áp hồ sơ MCC của template giống giao dịch thật
-     * (`CashbackRecordService::toLines`): MCC loại trừ ⇒ cờ `mccExcluded`; MCC ngoài
-     * mọi nhóm ưu đãi ⇒ danh mục "ngoài nhóm" để chỉ hưởng mức cơ bản.
+     * Giao dịch giả định của nhu cầu. Có MCC ⇒ quy về danh mục theo bảng ánh xạ của
+     * chính sách thẻ, GIỐNG lúc lưu giao dịch thật (`MccCategoryResolver`); danh mục
+     * loại trừ tự gắn cờ trong TransactionLine.
+     *
+     * Khi chọn theo MCC, danh mục `$categoryId` là danh mục MẶC ĐỊNH của MCC (hệ thống
+     * suy ra, không phải user chọn) ⇒ đối chiếu như giao dịch CHƯA chọn danh mục: MCC
+     * ngoài bảng ánh xạ của thẻ ⇒ "Chi tiêu khác" (đúng cách ngân hàng tính). Thẻ
+     * chưa có bảng ánh xạ ⇒ giữ danh mục mặc định.
+     *
+     * Verdict trả cho giao diện: `excluded` (MCC thuộc danh mục không hoàn / không tính
+     * doanh số), `outside` (MCC ngoài các danh mục hoàn tiền của thẻ), null.
      *
      * @return array{0: TransactionLine, 1: string|null} [dòng, verdict MCC]
      */
     private function hypotheticalLine(int $id, string $date, int $categoryId, string $amount, ?int $templateId, ?string $mcc): array
     {
-        $verdict = $mcc === null ? null : $this->mcc->verdict($templateId, $mcc);
+        $verdict = null;
+
+        if ($mcc !== null) {
+            $resolved = $this->mcc->resolve($templateId, $mcc, null);
+            $categoryId = (int) ($resolved['category_id'] ?? $categoryId);
+
+            if ($this->treatment->isNoSpend($categoryId) || $this->treatment->isNoCashback($categoryId)) {
+                $verdict = self::MCC_EXCLUDED;
+            } elseif ($resolved['status'] === MccCategoryResolver::OTHER) {
+                $verdict = self::MCC_OUTSIDE;
+            }
+        }
 
         return [
             new TransactionLine(
                 id: $id,
                 transactionDate: $date,
-                categoryId: $verdict === MccEligibilityService::OUTSIDE ? TransactionLine::CATEGORY_OUTSIDE_MCC_GROUPS : $categoryId,
+                categoryId: $categoryId,
                 amount: $amount,
-                mccExcluded: $verdict === MccEligibilityService::EXCLUDED,
             ),
             $verdict,
         ];

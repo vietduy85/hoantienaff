@@ -93,6 +93,26 @@ class CashbackCalculatorTest extends TestCase
     // =====================================================================
 
     #[Test]
+    public function outside_mcc_group_line_gets_the_fallback_rate_not_a_combo_rate(): void
+    {
+        // Giao dịch cũ có MCC ngoài nhóm ưu đãi ⇒ danh mục giả 0. Rule combo/fallback có
+        // category_id NULL — không được coi NULL là "danh mục 0" (lỗi cũ: ăn 12% của combo).
+        $combo = $this->rule(1, 0, 12.0, ['category_id' => null, 'combo_id' => 7, 'combo_category_ids' => [20, 21]]);
+        $results = $this->keyByTransaction($this->calculator->calculate(
+            rules: [$combo, $this->fallbackRule(2, 0.3)],
+            transactions: [
+                $this->line(1, '2026-10-05', '1000000', TransactionLine::CATEGORY_OUTSIDE_MCC_GROUPS),
+                $this->line(2, '2026-10-06', '1000000', 20),
+            ],
+            minTotalSpend: 0,
+            maxCashbackPerPeriod: null,
+        ));
+
+        $this->assertSame(3000.0, $results[1]->cashbackAmountAsFloat(), 'Ngoài nhóm ⇒ 0,3% fallback.');
+        $this->assertSame(120000.0, $results[2]->cashbackAmountAsFloat(), 'Thành viên combo vẫn 12%.');
+    }
+
+    #[Test]
     public function it_calculates_cashback_with_a_single_flat_rate(): void
     {
         $results = $this->calculator->calculate(

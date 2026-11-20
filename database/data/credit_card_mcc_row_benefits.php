@@ -1824,4 +1824,56 @@ return [
             'Giao dịch khác' => [['pct' => 0.1, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Lĩnh vực không được chọn và giao dịch khác. Trần 500.000 điểm/tháng gồm thẻ phụ.']],
         ],
     ],
+
+    // =====================================================================
+    // MSB Visa Travel — Điều khoản hoàn tiền (TnC-hoan-tien-the-Visa-Travel-202604-1.pdf), Điều 4
+    // =====================================================================
+    'msb-visa-travel' => [
+        'source_page' => '3',
+        'rows' => [
+            'Ăn uống ở nước ngoài' => [['pct' => 6, 'cap' => 600000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Chỉ ăn uống tại nước ngoài. Trần 600.000 điểm/kỳ dùng chung 6 lĩnh vực; 1 điểm = 1đ.']],
+            'Khách sạn' => [['pct' => 6, 'cap' => 600000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Trần 600.000 điểm/kỳ dùng chung 6 lĩnh vực; 1 điểm = 1đ.']],
+            'Hàng không' => [['pct' => 6, 'cap' => 600000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Trần 600.000 điểm/kỳ dùng chung 6 lĩnh vực; 1 điểm = 1đ.']],
+            'Phương tiện giao thông (Grab, Be, Xanh SM, taxi…)' => [['pct' => 6, 'cap' => 600000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Trần 600.000 điểm/kỳ dùng chung 6 lĩnh vực; 1 điểm = 1đ.']],
+            'Du lịch – Cửa hàng miễn thuế (Duty Free)' => [['pct' => 6, 'cap' => 600000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Trần 600.000 điểm/kỳ dùng chung 6 lĩnh vực; 1 điểm = 1đ.']],
+            'Du lịch (Traveloka, Agoda, Booking.vn…)' => [['pct' => 6, 'cap' => 600000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => 'Trần 600.000 điểm/kỳ dùng chung 6 lĩnh vực; 1 điểm = 1đ.']],
+        ],
+    ],
+
+    // =====================================================================
+    // Eximbank Visa Platinum Cash Back — Điều kiện và điều khoản hiệu lực 01/07/2025, mục 4–5
+    // =====================================================================
+    'eximbank-visa-platinum-cashback' => [
+        'source_page' => '1',
+        'rows' => [
+            'Bệnh viện' => [['pct' => 8, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Giáo dục' => [['pct' => 8, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Nhà hàng, quán ăn, quán bar' => [['pct' => 5, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Taxi, gọi xe công nghệ (Grab, Be, Mai Linh, Vinasun…)' => [['pct' => 5, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Bảo hiểm' => [['pct' => 3, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Chi tiêu khác' => [['pct' => 0.3, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch; mức tối thiểu để được hoàn 100.000đ/tháng.']],
+        ],
+    ],
+
+    // SeABank Visa FlexCard — chọn 1–3/6 danh mục; trần chung theo chi tiêu tháng.
+    'seabank-visa-flexcard' => (function (): array {
+        $tiers = fn (float $pct, string $cond): array => [
+            ['pct' => $pct, 'min' => 50000000, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => $cond.' Chi tiêu tháng trên 50 triệu: tối đa 1.000.000đ.'],
+            ['pct' => $pct, 'min' => 10000000, 'max' => 50000000, 'cap' => 600000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => $cond.' Chi tiêu tháng 10–50 triệu: tối đa 600.000đ.'],
+            ['pct' => $pct, 'min' => 5000000, 'max' => 10000000, 'cap' => 300000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => $cond.' Chi tiêu tháng 5–dưới 10 triệu: tối đa 300.000đ; dưới 5 triệu không hoàn.'],
+        ];
+
+        return [
+            'source_page' => '1',
+            'rows' => [
+                'Siêu thị, cửa hàng tiện lợi' => $tiers(15, 'Khi chọn danh mục này.'),
+                'Mua sắm trực tuyến – TikTok Shop' => $tiers(10, 'Khi chọn danh mục Mua sắm trực tuyến; nhận diện theo nội dung giao dịch.'),
+                'Mua sắm trực tuyến (website, sàn TMĐT)' => $tiers(1, 'Khi chọn danh mục Mua sắm trực tuyến (mặc định); trừ MCC 5960, 6300.'),
+                'Ăn uống (đồ ăn nhanh)' => $tiers(8, 'Khi chọn danh mục này; chỉ MCC 5814.'),
+                'Giáo dục' => $tiers(5, 'Khi chọn danh mục này.'),
+                'Bảo hiểm' => $tiers(3, 'Khi chọn danh mục này; 3% đối tác liên kết SeABank, 2% bảo hiểm khác.'),
+                'Du lịch, hàng không, khách sạn' => $tiers(3, 'Khi chọn danh mục này; 3% nước ngoài, 2% nội địa.'),
+            ],
+        ];
+    })(),
 ];

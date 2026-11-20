@@ -2,6 +2,7 @@
 
 namespace App\Models\CreditCard;
 
+use App\Services\CreditCard\MccCategoryResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -66,14 +67,19 @@ class Transaction extends CreditCardModel
     // MCC của giao dịch nằm trong danh sách loại trừ của hồ sơ MCC chính sách.
     public const REASON_MCC_EXCLUDED = 'mcc_excluded';
 
+    // Danh mục "Chi tiêu không hoàn tiền": không hoàn, vẫn tính vào doanh số.
+    public const REASON_NO_CASHBACK_CATEGORY = 'no_cashback_category';
+
     protected $table = 'credit_card_transactions';
 
     protected $fillable = [
         'user_card_id',
         'statement_period_id',
         'category_id',
+        'user_category_id',
         'merchant',
         'mcc',
+        'mcc_resolution',
         'amount',
         'note',
         'transaction_date',
@@ -98,6 +104,7 @@ class Transaction extends CreditCardModel
             'user_card_id' => 'integer',
             'statement_period_id' => 'integer',
             'category_id' => 'integer',
+            'user_category_id' => 'integer',
             'amount' => 'decimal:2',
             'transaction_date' => 'date',
             'posted_date' => 'date',
@@ -114,11 +121,32 @@ class Transaction extends CreditCardModel
     }
 
     /**
-     * Câu giải thích khi MCC làm giao dịch mất hoặc giảm cashback (hiện ⚠ ở lịch
-     * sử giao dịch / sao kê). `null` = MCC không ảnh hưởng.
+     * Câu giải thích khi MCC làm đổi danh mục hoặc làm giao dịch mất/giảm cashback
+     * (hiện ⚠ ở lịch sử giao dịch / sao kê). `null` = MCC không ảnh hưởng.
      */
     public function mccWarning(): ?string
     {
+        $categoryName = $this->category?->name;
+
+        switch ($this->mcc_resolution) {
+            case MccCategoryResolver::CHANGED:
+                return 'MCC '.$this->mcc.' thuộc danh mục "'.$categoryName.'" theo chính sách của thẻ — hệ thống đã đổi danh mục.';
+            case MccCategoryResolver::OTHER:
+                return 'MCC '.$this->mcc.' không thuộc danh mục hoàn tiền nào của thẻ — đã xếp vào "'.$categoryName.'".';
+            case MccCategoryResolver::UNMAPPED:
+                return 'MCC '.$this->mcc.' không có trong danh mục hoàn tiền của thẻ — kiểm tra lại danh mục "'.$categoryName.'", ngân hàng có thể chỉ hoàn theo mức danh mục còn lại.';
+            case MccCategoryResolver::USER_KEPT:
+                return 'Bạn giữ danh mục "'.$categoryName.'" dù MCC '.$this->mcc.' thuộc danh mục khác — chương trình đang ước tính cashback theo danh mục – MCC chuẩn của thẻ nên cashback dự kiến có thể khác số ngân hàng trả thực tế.';
+            case MccCategoryResolver::KEPT:
+            case MccCategoryResolver::NONE:
+                return null;
+        }
+
+        // Giao dịch cũ (chưa đối chiếu theo bảng ánh xạ) — giải thích theo cách tính cũ.
+        if ($this->mcc === null || $this->mcc === '' || $this->mcc_resolution !== null) {
+            return null;
+        }
+
         if ($this->ineligible_reason === self::REASON_MCC_EXCLUDED) {
             return 'MCC '.$this->mcc.' thuộc danh sách loại trừ của thẻ — giao dịch không được hoàn tiền.';
         }

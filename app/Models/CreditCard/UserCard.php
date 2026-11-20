@@ -127,6 +127,8 @@ class UserCard extends CreditCardModel
             'statement_period_end' => 'date',
             'closed_at' => 'date',
             'current_policy_id' => 'integer',
+            // Áp bảng ánh xạ MCC → danh mục: null = tự động (khớp mẫu mới áp), true = luôn, false = không.
+            'mcc_mapping_enabled' => 'boolean',
             'private_note' => 'encrypted',
         ];
     }

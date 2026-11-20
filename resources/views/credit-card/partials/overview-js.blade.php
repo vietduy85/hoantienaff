@@ -537,6 +537,12 @@
                     duplicateOpen: false,
                     duplicates: [],
                     duplicateToken: '',
+                    // Popup đối chiếu MCC (server trả 409 `mcc_confirm`). `mccAck` = user đã đồng ý.
+                    mccConfirmOpen: false,
+                    mccCheck: null,
+                    mccAck: false,
+                    // `mccKeep` = user bấm "Giữ danh mục bạn chọn" (lưu theo danh mục đã chọn).
+                    mccKeep: false,
                     pendingIntent: 'save_and_close',
                     submissionId: '',
 
@@ -1260,6 +1266,8 @@
                         this.duplicateOpen = false;
                         this.duplicates = [];
                         this.duplicateToken = '';
+                        this.mccConfirmOpen = false;
+                        this.mccCheck = null;
 
                         // Khoá cuộn trang phía sau (xem `lockPageScroll`).
                         this.lockPageScroll();
@@ -1291,6 +1299,8 @@
                         this.duplicateOpen = false;
                         this.duplicates = [];
                         this.duplicateToken = '';
+                        this.mccConfirmOpen = false;
+                        this.mccCheck = null;
                         this.submissionId = '';
                         this.unlockPageScroll();
 
@@ -1360,7 +1370,66 @@
 
                         if (!this.validate()) return;
 
+                        // Mỗi lần bấm Lưu đối chiếu MCC lại từ đầu (user có thể đã sửa MCC/danh mục).
+                        this.mccAck = false;
+                        this.mccKeep = false;
+
                         await this.sendTransaction(null);
+                    },
+
+                    /** Popup MCC: "Giữ danh mục bạn chọn" ⇒ lưu theo danh mục user chọn, kèm lưu ý. */
+                    async mccKeepChosen() {
+                        this.mccConfirmOpen = false;
+                        this.mccKeep = true;
+
+                        await this.sendTransaction(null);
+                    },
+
+                    /** Chỉ hiện "Giữ danh mục bạn chọn" khi hệ thống sắp ĐỔI danh mục user đã chọn. */
+                    mccCanKeep() {
+                        const check = this.mccCheck || {};
+
+                        return check.status !== 'unmapped' && !!check.chosen_category;
+                    },
+
+                    /** Popup MCC: "Đồng ý" ⇒ lưu, danh mục theo chính sách ngân hàng. */
+                    async mccAccept() {
+                        this.mccConfirmOpen = false;
+                        this.mccAck = true;
+
+                        await this.sendTransaction(null);
+                    },
+
+                    /** Popup MCC: "Nhập MCC khác" ⇒ quay lại ô MCC, chưa lưu. */
+                    mccEdit() {
+                        this.mccConfirmOpen = false;
+                        this.mccCheck = null;
+
+                        this.$nextTick(() => {
+                            const input = document.getElementById('tx-mcc');
+                            input?.focus();
+                            input?.select();
+                        });
+                    },
+
+                    /** Popup MCC: "Bỏ trống MCC" ⇒ lưu theo danh mục user đã chọn. */
+                    async mccClear() {
+                        this.mccConfirmOpen = false;
+                        this.mccCheck = null;
+                        this.form.mcc = '';
+
+                        await this.sendTransaction(null);
+                    },
+
+                    /** Nhãn nút đồng ý theo trường hợp: đổi danh mục hay giữ danh mục. */
+                    mccAcceptLabel() {
+                        const check = this.mccCheck || {};
+
+                        if (check.status === 'unmapped') {
+                            return 'Vẫn lưu với “' + (check.chosen_category?.name || 'danh mục đã chọn') + '”';
+                        }
+
+                        return 'Đồng ý chuyển sang “' + (check.target_category?.name || '') + '”';
                     },
 
                     /**
@@ -1386,12 +1455,14 @@
                                     mcc: (this.form.mcc || '').trim() || null,
                                     save_intent: this.pendingIntent,
                                     duplicate_ack: duplicateAck,
+                                    mcc_ack: this.mccAck,
+                                    mcc_keep: this.mccKeep,
                                     submission_id: this.submissionId || null,
                                 }),
                             });
 
-                            // Cảnh báo trùng: `request()` đã mở modal.
-                            if (payload === 'duplicate') return;
+                            // Cảnh báo trùng / đối chiếu MCC: `request()` đã mở popup, chưa lưu.
+                            if (payload === 'duplicate' || payload === 'mcc_confirm') return;
 
                             // Lỗi (mạng/422/500): `request()` đã đặt thông báo.
                             if (!payload) return;
@@ -1401,12 +1472,16 @@
                             this.duplicateToken = '';
                             window.htTrack?.('cc_tx_saved');
 
+                            // Có MCC ⇒ server có thể đã đổi danh mục theo chính sách thẻ: báo ngay.
+                            const mccNote = payload?.data?.mcc_warning ? ' ' + payload.data.mcc_warning : '';
+
                             if (this.pendingIntent === 'save_and_continue') {
                                 this.continueAfterSave();
+                                this.notice += mccNote;
                                 await this.refreshOverview();
                             } else {
                                 this.closeForm();
-                                this.notice = 'Đã lưu giao dịch.';
+                                this.notice = 'Đã lưu giao dịch.' + mccNote;
                                 await this.refreshOverview();
                             }
                         } finally {
@@ -1525,6 +1600,16 @@
                                     this.error = '';
 
                                     return 'duplicate';
+                                }
+
+                                // 409 + cờ `mcc_confirm` ⇒ MCC lệch danh mục theo chính sách thẻ:
+                                // mở popup cho user chọn Đồng ý / Nhập MCC khác / Bỏ trống MCC.
+                                if (response.status === 409 && payload.mcc_confirm) {
+                                    this.mccCheck = payload.mcc_check ?? null;
+                                    this.mccConfirmOpen = true;
+                                    this.error = '';
+
+                                    return 'mcc_confirm';
                                 }
 
                                 // 422 ⇒ gắn lỗi đúng ô để người dùng biết sửa chỗ nào, và

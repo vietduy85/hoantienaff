@@ -59,184 +59,186 @@
         </h2>
     </div>
 
-    {{-- Form giữ NGUYÊN toàn bộ field + handler cũ; chỉ đổi vỏ bọc.
-         5 ô theo thứ tự đọc tự nhiên trên điện thoại: NGÀY → SỐ TIỀN →
-         THẺ → DANH MỤC → GHI CHÚ. KHÔNG có ô cashback, policy, tier, cap
-         hay chọn kỳ sao kê — những thứ đó hệ thống tự resolve.
-
-         Mobile: 1 cột, mọi input cao `h-12`, nút cao `h-14` để bấm được
-         bằng ngón cái; `<select>` native để hệ điều hành mở bảng chọn. --}}
+    {{-- BỐ CỤC GỌN "MỘT MÀN HÌNH" (thiết kế 19/11/2026): AI lên đầu (Nói / Tải ảnh), rồi
+         NGÀY + SỐ TIỀN một hàng, THẺ, DANH MỤC + MCC một hàng, GHI CHÚ một dòng, hai nút Lưu
+         nằm ngay trong khung — điện thoại 390×844 lẫn PC đều không phải cuộn. Vùng giữa vẫn
+         `overflow-y-auto` để màn hình rất thấp (hoặc khi dropdown mở) vẫn cuộn được.
+         Giữ NGUYÊN mọi field id / x-model / handler / data-testid cũ. --}}
     <form x-show="formOpen" x-cloak @submit.prevent="save('save_and_close')"
-          class="flex-1 min-h-0 flex flex-col" novalidate
+          class="flex-1 min-h-0 flex flex-col bg-gray-50" novalidate
           data-testid="transaction-form">
-        {{-- VÙNG DUY NHẤT CHỊU TRÁCH NHIỆM CUỘN. `flex-1 min-h-0` để nó co
-             lại đúng phần còn lại giữa header và footer thay vì đẩy footer
-             ra ngoài khung. `overscroll-y-contain` chặn cuộn lan sang trang
-             phía sau khi đã cuộn tới đáy. --}}
-        <div class="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] px-4 sm:px-6 pt-4 pb-8 space-y-4">
-            <p class="text-xs text-gray-500">
-                Kỳ sao kê, bậc và quy tắc hoàn tiền do hệ thống tự xử lý.
-            </p>
+        <div class="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] px-3 sm:px-6 py-3 sm:py-8"
+             style="padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));">
+            <div class="mx-auto w-full max-w-2xl bg-white rounded-2xl border border-gray-100 shadow-sm p-3 sm:p-6 space-y-3 sm:space-y-4">
 
-            {{-- Lỗi chung (mạng/500). KHÔNG in exception/stack trace ra UI. --}}
-            <div x-show="error" x-cloak class="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-                <p class="text-sm text-red-700 break-words" x-text="error"></p>
-            </div>
+                {{-- Nhập nhanh bằng giọng nói / ảnh. Chỉ hiện khi server có key AI.
+                     AI chỉ điền NHÁP: luôn qua màn hình xác nhận rồi mới lưu.
+                     Hướng dẫn chi tiết (cách nói, số ảnh, phí AI) gập sau nút ⓘ. --}}
+                <div x-show="aiEnabled" x-cloak data-testid="ai-entry" x-data="{ aiHelp: false }"
+                     class="rounded-2xl bg-emerald-50 border border-emerald-100 p-2.5 sm:p-3 space-y-2">
+                    <div x-show="! aiRecording && ! aiBusy" class="flex items-center gap-2">
+                        <button type="button" @click="aiHelp = ! aiHelp" :aria-expanded="aiHelp.toString()"
+                                class="min-w-0 flex-1 flex items-center gap-1.5 text-left min-h-11" aria-label="Nhập nhanh bằng AI — xem hướng dẫn">
+                            <svg class="shrink-0 w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/></svg>
+                            <span class="font-bold text-emerald-800 text-sm sm:text-base leading-tight">Nhập nhanh bằng AI</span>
+                        </button>
+                        <button type="button" data-testid="ai-voice-button" @click="aiChooseVoice()"
+                                class="shrink-0 h-11 px-3 sm:px-5 rounded-xl bg-white border border-emerald-300 text-emerald-700 text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm active:bg-emerald-50">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+                            Nói
+                        </button>
+                        <label @click="aiGuardImage($event)" class="shrink-0 h-11 px-3 sm:px-5 rounded-xl bg-white border border-emerald-300 text-emerald-700 text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm active:bg-emerald-50 cursor-pointer whitespace-nowrap">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                            Tải ảnh
+                            <input type="file" accept="image/*" multiple class="sr-only" data-testid="ai-image-input" @change="aiPickImage($event)">
+                        </label>
+                    </div>
 
-            {{-- Ngày giao dịch: ĐẦU TIÊN vì mọi thứ còn lại (kỳ sao kế, bậc,
-                 quota) đều bám theo ngày này.
-                 KHÔNG giới hạn: không `min`/`max`, không khoá theo kỳ sao kê,
-                 không chặn ngày tương lai. Người dùng chọn BẤT KỲ ngày nào;
-                 `StatementPeriodService::resolvePeriodForDate()` tự suy ra
-                 kỳ chứa ngày đó (luồng import Excel vốn đã vậy). Mặc định
-                 hôm nay chỉ là TIỆN ÍCH, không phải ràng buộc. --}}
-            <div class="space-y-1.5">
-                <label for="tx-transaction-date" class="block text-sm font-semibold text-gray-700">Ngày giao dịch</label>
-                <input id="tx-transaction-date" type="date" required
-                       x-model="form.transaction_date"
-                       class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                <p class="text-xs text-gray-500">Kỳ sao kê được tự xác định theo ngày đã chọn.</p>
-                <p class="text-xs text-red-600" x-show="fieldErrors.transaction_date" x-cloak x-text="fieldErrors.transaction_date"></p>
-            </div>
+                    <p x-show="aiHelp && ! aiRecording && ! aiBusy" x-cloak class="text-xs text-gray-600 leading-relaxed">
+                        Nói tự do, có thể nhiều giao dịch ở nhiều thẻ, ví dụ: “ăn uống 300 nghìn thẻ VP Cake, siêu thị 1 triệu 2 thẻ Shinhan”.
+                        Ngày chọn trước áp cho mọi giao dịch AI đọc được; thẻ chọn trước dùng cho dòng AI không nhận ra thẻ.
+                        Tải được tối đa {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }} ảnh một lần. Bạn sẽ xem và sửa lại trước khi lưu.
+                        Phí AI (vài đồng mỗi lượt) được trừ vào ví ngay sau mỗi lượt.
+                    </p>
 
-            {{-- Số tiền --}}
-            <div class="space-y-1.5">
-                <label for="tx-amount" class="block text-sm font-semibold text-gray-700">Số tiền</label>
-                <x-credit-card.money-input
-                    id="tx-amount"
-                    expr="form.amount"
-                    example="1555000"
-                    required
-                    class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
-                <p class="text-xs text-red-600" x-show="fieldErrors.amount" x-cloak x-text="fieldErrors.amount"></p>
-            </div>
+                    <div x-show="aiRecording" x-cloak class="space-y-2" data-testid="ai-recording">
+                        <p class="text-sm text-red-700 font-semibold">● Đang ghi âm <span x-text="aiClock()"></span> <span class="font-normal text-xs text-gray-500">· im lặng 5 giây là tự gửi</span></p>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" @click="aiStopRecording()"
+                                    class="h-11 rounded-xl bg-emerald-500 text-white text-sm font-bold active:bg-emerald-600">Dừng và gửi</button>
+                            <button type="button" @click="aiCancelRecording()"
+                                    class="h-11 rounded-xl bg-white border border-gray-300 text-gray-600 text-sm font-semibold">Hủy</button>
+                        </div>
+                    </div>
 
-            {{-- Thẻ: chỉ thẻ CÒN DÙNG ĐƯỢC của chính user. Ngày giao dịch độc
-                 lập với thẻ nên đổi thẻ KHÔNG cần chỉnh lại ngày. --}}
-            <div class="space-y-1.5">
-                <label for="tx-card" class="block text-sm font-semibold text-gray-700">Thẻ tín dụng</label>
-                <x-credit-card.searchable-select
-                    id="tx-card"
-                    x-model="form.user_card_id"
-                    :options="$cardOptions"
-                    placeholder="— Chọn thẻ —"
-                    search-placeholder="Tìm theo tên thẻ, ngân hàng, 4 số cuối…"
-                    empty-text="Không tìm thấy thẻ nào khớp."
-                    class="w-full" />
-                <p class="text-xs text-red-600" x-show="fieldErrors.user_card_id" x-cloak x-text="fieldErrors.user_card_id"></p>
-            </div>
-
-            {{-- Nhập nhanh bằng giọng nói / ảnh. Chỉ hiện khi server có key AI.
-                 AI chỉ điền NHÁP: luôn qua màn hình xác nhận rồi mới lưu. --}}
-            <div x-show="aiEnabled" x-cloak data-testid="ai-entry"
-                 class="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
-                <p class="text-sm font-semibold text-emerald-800">Nhập nhanh bằng AI</p>
-
-                <div x-show="! aiRecording && ! aiBusy" class="grid grid-cols-2 gap-2">
-                    <button type="button" data-testid="ai-voice-button" @click="aiChooseVoice()"
-                            class="h-12 rounded-xl bg-white border border-emerald-300 text-emerald-700 text-sm font-bold inline-flex items-center justify-center gap-2 active:bg-emerald-50">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
-                        Nói
-                    </button>
-                    <label @click="aiGuardImage($event)" class="h-12 rounded-xl bg-white border border-emerald-300 text-emerald-700 text-sm font-bold inline-flex items-center justify-center gap-2 active:bg-emerald-50 cursor-pointer">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                        Tải ảnh
-                        <input type="file" accept="image/*" multiple class="sr-only" data-testid="ai-image-input" @change="aiPickImage($event)">
-                    </label>
+                    <p x-show="aiBusy" x-cloak class="text-sm text-emerald-700 font-semibold py-2">AI đang đọc, vui lòng đợi vài giây…</p>
+                    <p x-show="aiError" x-cloak class="text-sm text-red-700" x-text="aiError"></p>
                 </div>
 
-                <div x-show="aiRecording" x-cloak class="space-y-2" data-testid="ai-recording">
-                    <p class="text-sm text-red-700 font-semibold">● Đang ghi âm <span x-text="aiClock()"></span></p>
-                    <p class="text-xs text-gray-500">Im lặng 5 giây là tự dừng và gửi.</p>
-                    <div class="grid grid-cols-2 gap-2">
-                        <button type="button" @click="aiStopRecording()"
-                                class="h-12 rounded-xl bg-emerald-500 text-white text-sm font-bold active:bg-emerald-600">Dừng và gửi</button>
-                        <button type="button" @click="aiCancelRecording()"
-                                class="h-12 rounded-xl bg-white border border-gray-300 text-gray-600 text-sm font-semibold">Hủy</button>
+                {{-- Lỗi chung (mạng/500). KHÔNG in exception/stack trace ra UI. --}}
+                <div x-show="error" x-cloak class="rounded-xl border border-red-200 bg-red-50 px-3 py-2">
+                    <p class="text-sm text-red-700 break-words" x-text="error"></p>
+                </div>
+
+                {{-- NGÀY + SỐ TIỀN cùng hàng. Ngày vẫn đứng TRƯỚC số tiền (mọi thứ bám theo ngày).
+                     KHÔNG giới hạn ngày: không `min`/`max`; `StatementPeriodService::resolvePeriodForDate()`
+                     tự suy ra kỳ chứa ngày đó. --}}
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="min-w-0 space-y-1">
+                        <label for="tx-transaction-date" class="flex items-center gap-1.5 text-sm font-semibold text-gray-700">
+                            <svg class="shrink-0 w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                            Ngày giao dịch
+                        </label>
+                        <input id="tx-transaction-date" type="date" required
+                               x-model="form.transaction_date"
+                               class="w-full h-12 rounded-xl border-gray-300 text-base px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                        <p class="text-xs text-red-600" x-show="fieldErrors.transaction_date" x-cloak x-text="fieldErrors.transaction_date"></p>
+                    </div>
+                    <div class="min-w-0 space-y-1">
+                        <label for="tx-amount" class="flex items-center gap-1.5 text-sm font-semibold text-gray-700">
+                            <svg class="shrink-0 w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="9" cy="6" rx="6" ry="3"/><path d="M3 6v6c0 1.66 2.69 3 6 3s6-1.34 6-3V6M3 12v6c0 1.66 2.69 3 6 3 1.3 0 2.5-.2 3.5-.6"/><circle cx="18" cy="16" r="4"/></svg>
+                            Số tiền
+                        </label>
+                        <x-credit-card.money-input
+                            id="tx-amount"
+                            expr="form.amount"
+                            example="1555000"
+                            required
+                            class="w-full h-12 rounded-xl border-gray-300 text-base font-semibold px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
+                        <p class="text-xs text-red-600" x-show="fieldErrors.amount" x-cloak x-text="fieldErrors.amount"></p>
                     </div>
                 </div>
 
-                <p x-show="aiBusy" x-cloak class="text-sm text-emerald-700 font-semibold">AI đang đọc, vui lòng đợi vài giây…</p>
-                <p x-show="! aiRecording && ! aiBusy" class="text-xs text-gray-500">
-                    Chọn trước <strong>ngày</strong> ở trên nếu muốn áp cho tất cả giao dịch AI đọc được; <strong>thẻ</strong> chọn trước chỉ dùng cho dòng AI không nhận ra thẻ (vẫn sửa được từng dòng).
-                    Nói tự do, có thể nhiều giao dịch ở nhiều thẻ, ví dụ: “ăn uống 300 nghìn thẻ VP Cake, siêu thị 1 triệu 2 thẻ Shinhan” hoặc “thẻ VP Cake: ăn uống 300 nghìn, xăng 200 nghìn”.
-                    Tải được nhiều ảnh một lần (tối đa {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }} ảnh, ví dụ các ảnh chụp cuộn sao kê). Bạn sẽ xem và sửa lại trước khi lưu.
-                    Phí AI (vài đồng mỗi lượt) được trừ vào ví ngay sau mỗi lượt và hiện trong lịch sử giao dịch của ví.
-                </p>
-                <p x-show="aiError" x-cloak class="text-sm text-red-700" x-text="aiError"></p>
-            </div>
+                {{-- Thẻ: chỉ thẻ CÒN DÙNG ĐƯỢC của chính user. Nút "Lưu ý" chính sách của thẻ
+                     đang chọn nằm cùng hàng nhãn (tự ẩn khi thẻ không có lưu ý). --}}
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="tx-card" class="flex items-center gap-1.5 text-sm font-semibold text-gray-700">
+                            <svg class="shrink-0 w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>
+                            Thẻ tín dụng
+                        </label>
+                        <x-credit-card.notice-button card="form.user_card_id" />
+                    </div>
+                    <x-credit-card.searchable-select
+                        id="tx-card"
+                        x-model="form.user_card_id"
+                        :options="$cardOptions"
+                        placeholder="— Chọn thẻ —"
+                        search-placeholder="Tìm theo tên thẻ, ngân hàng, 4 số cuối…"
+                        empty-text="Không tìm thấy thẻ nào khớp."
+                        class="w-full" />
+                    <p class="text-xs text-red-600" x-show="fieldErrors.user_card_id" x-cloak x-text="fieldErrors.user_card_id"></p>
+                </div>
 
-            {{-- Danh mục: chỉ danh mục hệ thống + danh mục riêng của chính user
-                 (server đã lọc `selectableBy()`; form này chỉ hiển thị lại). --}}
-            <div class="space-y-1.5">
-                <label for="tx-category" class="block text-sm font-semibold text-gray-700">Danh mục</label>
-                <x-credit-card.searchable-select
-                    id="tx-category"
-                    x-model="form.category_id"
-                    :options="$categoryOptions"
-                    placeholder="— Chọn danh mục —"
-                    search-placeholder="Tìm danh mục…"
-                    empty-text="Không tìm thấy danh mục nào khớp."
-                    class="w-full" />
-                <p class="text-xs text-red-600" x-show="fieldErrors.category_id" x-cloak x-text="fieldErrors.category_id"></p>
-            </div>
+                {{-- DANH MỤC + MCC cùng hàng. MCC tuỳ chọn: có MCC thì lúc lưu, danh mục được đổi
+                     theo bảng ánh xạ MCC của chính sách thẻ (hỏi lại nếu lệch). Giải thích gập sau ⓘ. --}}
+                <div class="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3" x-data="{ mccHelp: false }">
+                    <div class="min-w-0 space-y-1">
+                        <label for="tx-category" class="flex items-center gap-1.5 text-sm font-semibold text-gray-700">
+                            <svg class="shrink-0 w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+                            Danh mục
+                        </label>
+                        <x-credit-card.searchable-select
+                            id="tx-category"
+                            x-model="form.category_id"
+                            :options="$categoryOptions"
+                            placeholder="— Chọn —"
+                            search-placeholder="Tìm danh mục…"
+                            empty-text="Không tìm thấy danh mục nào khớp."
+                            class="w-full" />
+                        <p class="text-xs text-red-600" x-show="fieldErrors.category_id" x-cloak x-text="fieldErrors.category_id"></p>
+                    </div>
+                    <div class="min-w-0 space-y-1">
+                        <label for="tx-mcc" class="flex items-center gap-1.5 text-sm font-semibold text-gray-700">
+                            <svg class="shrink-0 w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                            MCC
+                        </label>
+                        <div class="relative">
+                            <input id="tx-mcc" type="text" inputmode="numeric" maxlength="4" pattern="\d{4}"
+                                   x-model="form.mcc" data-testid="tx-mcc-input"
+                                   placeholder="Tuỳ chọn"
+                                   class="w-full h-12 rounded-xl border-gray-300 text-base pl-3 pr-11 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                            <button type="button" @click="mccHelp = ! mccHelp" :aria-expanded="mccHelp.toString()" aria-label="MCC là gì?"
+                                    class="absolute inset-y-0 right-0 w-11 grid place-items-center text-gray-400 hover:text-emerald-600">
+                                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                            </button>
+                        </div>
+                        <p class="text-xs text-red-600" x-show="fieldErrors.mcc" x-cloak x-text="fieldErrors.mcc"></p>
+                    </div>
+                    <p x-show="mccHelp" x-cloak class="col-span-2 -mt-1 text-xs text-gray-600 bg-gray-50 rounded-lg px-3 py-2">
+                        MCC: 4 số trên sao kê/SMS (không bắt buộc). Khi lưu, hệ thống đối chiếu MCC với chính sách của thẻ và hỏi lại nếu MCC lệch danh mục.
+                    </p>
+                </div>
 
-            {{-- Ghi chú: tuỳ chọn, CHỈ để ghi chú. Không dùng để xác định
-                 danh mục hay tính cashback. --}}
-            <div class="space-y-1.5">
-                <label for="tx-note" class="block text-sm font-semibold text-gray-700">
-                    Ghi chú <span class="font-normal text-gray-400">(không bắt buộc)</span>
-                </label>
-                <textarea id="tx-note" rows="2" maxlength="1000" x-model="form.note"
-                          placeholder="Ví dụ: cà phê, xăng…"
-                          class="w-full rounded-xl border-gray-300 text-base px-4 py-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500"></textarea>
-            </div>
+                {{-- Ghi chú: tuỳ chọn, CHỈ để ghi chú, không dùng để tính cashback. Một dòng. --}}
+                <div class="space-y-1">
+                    <label for="tx-note" class="flex items-center gap-1.5 text-sm font-semibold text-gray-700">
+                        <svg class="shrink-0 w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h5M14 2v6h6M20 8v3M8 13h5M8 17h3"/><path d="m18.4 14.6 2 2L15 22h-2v-2z"/></svg>
+                        Ghi chú <span class="font-normal text-gray-400">(không bắt buộc)</span>
+                    </label>
+                    <input id="tx-note" type="text" maxlength="1000" x-model="form.note"
+                           placeholder="Ví dụ: cà phê, xăng…"
+                           class="w-full h-12 rounded-xl border-gray-300 text-base px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                </div>
 
-            {{-- MCC: tuỳ chọn. Có MCC thì cashback đối chiếu hồ sơ MCC của thẻ (mã bị
-                 loại trừ ⇒ không hoàn; ngoài nhóm ưu đãi ⇒ mức cơ bản). Trống ⇒ tính
-                 theo danh mục như cũ. --}}
-            <div class="space-y-1.5">
-                <label for="tx-mcc" class="block text-sm font-semibold text-gray-700">
-                    MCC <span class="font-normal text-gray-400">(không bắt buộc, 4 số trên sao kê/SMS)</span>
-                </label>
-                <input id="tx-mcc" type="text" inputmode="numeric" maxlength="4" pattern="\d{4}"
-                       x-model="form.mcc" data-testid="tx-mcc-input"
-                       placeholder="Ví dụ: 5262"
-                       class="w-full rounded-xl border-gray-300 text-base px-4 py-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
-                <p class="text-xs text-red-600" x-show="fieldErrors.mcc" x-cloak x-text="fieldErrors.mcc"></p>
-                {{-- Lưu ý chính sách của THẺ ĐANG CHỌN (loại trừ MCC, danh mục…). --}}
-                <x-credit-card.notice-button card="form.user_card_id" />
-            </div>
-        </div>{{-- /vùng cuộn --}}
-
-        {{-- Thanh hành động dính đáy: nút to, chạm bằng ngón cái, luôn thấy
-             dù form dài đến mấy.
-
-             `shrink-0` giữ footer KHỎI CUỘN (nó là sibling của vùng cuộn).
-             Cộng `env(safe-area-inset-bottom)` để nút Lưu không bị thanh
-             điều hướng dưới của Safari che — trên iPhone phần safe-area là
-             khoảng trống hệ thống, đệm vào đó nút nằm cao hơn mép màn
-             hình. `env(..., 0px)` để máy không có safe-area thì về 0. --}}
-        {{-- Hai lối lưu: "Lưu" giữ ngày + thẻ để nhập tiếp; "Lưu và đóng"
-             giữ nguyên luồng cũ. Cả hai đều qua cùng một đường (cảnh báo
-             trùng + chống double-submit). --}}
-        <div class="shrink-0 px-4 sm:px-6 pt-3 bg-white/95 backdrop-blur border-t border-gray-100"
-             style="padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button type="button"
-                        data-testid="save-transaction-button"
-                        :disabled="busy"
-                        @click="save('save_and_continue')"
-                        class="w-full h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 disabled:bg-emerald-300 disabled:cursor-not-allowed text-white text-base font-bold shadow-sm transition-colors">
-                    <span x-show="! busy">Lưu</span>
-                    <span x-show="busy" x-cloak>Đang lưu…</span>
-                </button>
-                <button type="submit"
-                        data-testid="save-and-close-button"
-                        :disabled="busy"
-                        class="w-full h-14 rounded-2xl bg-white border border-emerald-500 text-emerald-600 hover:bg-emerald-50 active:bg-emerald-100 disabled:opacity-60 disabled:cursor-not-allowed text-base font-bold shadow-sm transition-colors">
-                    Lưu và đóng
-                </button>
+                {{-- Hai lối lưu ngay trong khung: "Lưu và đóng" (viền) | "Lưu" (đặc, giữ ngày + thẻ
+                     để nhập tiếp). Cả hai qua cùng một đường (cảnh báo trùng + chống double-submit). --}}
+                <div class="grid grid-cols-2 gap-3 pt-1">
+                    <button type="submit"
+                            data-testid="save-and-close-button"
+                            :disabled="busy"
+                            class="w-full h-12 sm:h-14 rounded-2xl bg-white border-2 border-emerald-500 text-emerald-700 hover:bg-emerald-50 active:bg-emerald-100 disabled:opacity-60 disabled:cursor-not-allowed text-base font-bold transition-colors">
+                        Lưu và đóng
+                    </button>
+                    <button type="button"
+                            data-testid="save-transaction-button"
+                            :disabled="busy"
+                            @click="save('save_and_continue')"
+                            class="w-full h-12 sm:h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 disabled:bg-emerald-300 disabled:cursor-not-allowed text-white text-base font-bold shadow-sm transition-colors">
+                        <span x-show="! busy">Lưu</span>
+                        <span x-show="busy" x-cloak>Đang lưu…</span>
+                    </button>
+                </div>
             </div>
         </div>
     </form>
@@ -273,6 +275,62 @@
                     <span x-show="! busy">Vẫn lưu giao dịch</span>
                     <span x-show="busy" x-cloak>Đang lưu…</span>
                 </button>
+            </div>
+        </div>
+    </div>
+
+    {{-- Đối chiếu MCC: server trả 409 `mcc_confirm` khi MCC lệch danh mục đã chọn hoặc không
+         có trong bảng ánh xạ của thẻ. Chưa lưu gì cho tới khi user chọn một nút (Đồng ý · Giữ danh mục
+         bạn chọn — chỉ khi hệ thống sắp đổi danh mục · Nhập MCC khác · Bỏ trống MCC). --}}
+    <div x-show="mccConfirmOpen" x-cloak data-testid="mcc-confirm-dialog"
+         class="absolute inset-0 z-30 bg-black/40 flex items-end sm:items-center justify-center p-4"
+         role="dialog" aria-modal="true" aria-labelledby="tx-mcc-confirm-title">
+        <div class="w-full sm:max-w-md bg-white rounded-2xl shadow-xl max-h-[80dvh] flex flex-col overflow-hidden">
+            <div class="p-4 space-y-3 overflow-y-auto">
+                <h3 id="tx-mcc-confirm-title" class="font-bold text-gray-800"
+                    x-text="mccCheck?.status === 'unmapped' ? 'MCC không có trong chính sách của thẻ' : 'Hệ thống sẽ chuyển danh mục'"></h3>
+                <p class="text-sm text-gray-600" x-text="mccCheck?.message"></p>
+                <div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm space-y-1">
+                    <p class="flex justify-between gap-3">
+                        <span class="text-gray-500 whitespace-nowrap">MCC</span>
+                        <span class="font-semibold text-gray-800" x-text="mccCheck?.mcc"></span>
+                    </p>
+                    <p class="flex justify-between gap-3" x-show="mccCheck?.chosen_category">
+                        <span class="text-gray-500 whitespace-nowrap">Bạn chọn</span>
+                        <span class="font-semibold text-gray-800 text-right" x-text="mccCheck?.chosen_category?.name"></span>
+                    </p>
+                    <p class="flex justify-between gap-3" x-show="mccCheck?.status !== 'unmapped' && mccCheck?.target_category">
+                        <span class="text-gray-500 whitespace-nowrap">Theo ngân hàng</span>
+                        <span class="font-semibold text-emerald-700 text-right" x-text="mccCheck?.target_category?.name"></span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="p-4 border-t border-gray-100 flex flex-col gap-2">
+                <button type="button" data-testid="mcc-confirm-accept" :disabled="busy" @click="mccAccept()"
+                        class="w-full inline-flex items-center justify-center min-h-12 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-300 disabled:cursor-not-allowed text-white text-sm font-bold">
+                    <span x-show="! busy" x-text="mccAcceptLabel()"></span>
+                    <span x-show="busy" x-cloak>Đang lưu…</span>
+                </button>
+                <div x-show="mccCanKeep()" class="space-y-1">
+                    <button type="button" data-testid="mcc-confirm-keep" :disabled="busy" @click="mccKeepChosen()"
+                            class="w-full inline-flex items-center justify-center min-h-12 px-4 py-2 rounded-xl bg-white border border-gray-200 text-gray-700 text-sm font-semibold disabled:opacity-60">
+                        <span x-text="'Giữ danh mục bạn chọn “' + (mccCheck?.chosen_category?.name || '') + '”'"></span>
+                    </button>
+                    <p class="text-xs text-amber-700 px-1">
+                        Lưu ý: chương trình đang ước tính cashback theo danh mục – MCC chuẩn của thẻ nên cashback dự kiến có thể khác số ngân hàng trả thực tế.
+                    </p>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" data-testid="mcc-confirm-edit" @click="mccEdit()"
+                            class="inline-flex items-center justify-center h-12 px-3 rounded-xl bg-white border border-gray-200 text-gray-700 text-sm font-semibold">
+                        Nhập MCC khác
+                    </button>
+                    <button type="button" data-testid="mcc-confirm-clear" :disabled="busy" @click="mccClear()"
+                            class="inline-flex items-center justify-center h-12 px-3 rounded-xl bg-white border border-gray-200 text-gray-700 text-sm font-semibold disabled:opacity-60">
+                        Bỏ trống MCC
+                    </button>
+                </div>
             </div>
         </div>
     </div>

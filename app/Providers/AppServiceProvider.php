@@ -50,6 +50,12 @@ class AppServiceProvider extends ServiceProvider
         // Dùng chung một instance để cache mã SubID đã tra khi importer xử lý nhiều dòng.
         $this->app->singleton(\App\Services\Affiliate\AffiliateSubId::class);
 
+        // Thẻ tín dụng: id 3 danh mục đặc biệt + ánh xạ MCC tra một lần mỗi request/job.
+        $this->app->scoped(\App\Services\CreditCard\SpendCategoryTreatment::class);
+        $this->app->scoped(\App\Services\CreditCard\MccCategoryResolver::class);
+        // Nhớ chữ ký chính sách trong MỘT request/job (thẻ có thể chỉnh chính sách giữa hai request).
+        $this->app->scoped(\App\Services\CreditCard\CardPolicyTemplateMatch::class);
+
         $this->app->tag([
             ShopeeProvider::class,
             LazadaProvider::class,

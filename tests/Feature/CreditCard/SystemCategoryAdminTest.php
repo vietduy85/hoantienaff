@@ -9,6 +9,7 @@ use App\Models\CreditCard\PolicyTierCategory;
 use App\Models\User;
 use App\Services\CreditCard\CategoryComboService;
 use App\Services\CreditCard\PolicyService;
+use App\Services\CreditCard\SpendCategoryTreatment;
 use Carbon\CarbonImmutable;
 use Database\Seeders\CreditCardSeeder;
 use Illuminate\Support\Facades\Route;
@@ -49,6 +50,10 @@ class SystemCategoryAdminTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpCreditCardTestCase();
+
+        // Các test ở đây đếm/sắp xếp trên bảng danh mục hệ thống TRỐNG; bỏ 3 danh mục
+        // đặc biệt mà migration 19/11/2026 tạo sẵn (chúng được test ở MccCategoryMappingTest).
+        Category::query()->whereIn('slug', SpendCategoryTreatment::SLUGS)->delete();
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 

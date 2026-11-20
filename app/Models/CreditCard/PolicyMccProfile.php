@@ -51,6 +51,18 @@ class PolicyMccProfile extends CreditCardModel
         'annual_fee_primary',
         'annual_fee_supplementary',
         'annual_spend_for_annual_fee_waiver',
+        // Thông số thẻ (tham khảo, không tính hoàn tiền) — xem CardProductSpecsService.
+        'annual_fee_cycle_months',
+        'foreign_fee_percent',
+        'lounge_visits_per_year',
+        'annual_fee_note',
+        'welcome_offer',
+        'welcome_offer_until',
+        'online_application',
+        'card_to_card_issuance',
+        'availability_note',
+        'info_source_url',
+        'info_checked_at',
     ];
 
     protected function casts(): array
@@ -60,6 +72,13 @@ class PolicyMccProfile extends CreditCardModel
             'annual_fee_primary' => 'decimal:2',
             'annual_fee_supplementary' => 'decimal:2',
             'annual_spend_for_annual_fee_waiver' => 'decimal:2',
+            'annual_fee_cycle_months' => 'integer',
+            'foreign_fee_percent' => 'decimal:2',
+            'lounge_visits_per_year' => 'integer',
+            'welcome_offer_until' => 'immutable_date',
+            'online_application' => 'boolean',
+            'card_to_card_issuance' => 'boolean',
+            'info_checked_at' => 'immutable_date',
         ];
     }
 
@@ -105,6 +124,16 @@ class PolicyMccProfile extends CreditCardModel
     public function templateLinks(): HasMany
     {
         return $this->hasMany(PolicyMccProfileTemplateLink::class, 'policy_mcc_profile_id');
+    }
+
+    /**
+     * Thông số thẻ RIÊNG theo từng mẫu (hạng thẻ) của hồ sơ — ghi đè giá trị chung.
+     *
+     * @return HasMany<PolicyMccProfileTemplateFee, $this>
+     */
+    public function templateFees(): HasMany
+    {
+        return $this->hasMany(PolicyMccProfileTemplateFee::class, 'policy_mcc_profile_id');
     }
 
     /**

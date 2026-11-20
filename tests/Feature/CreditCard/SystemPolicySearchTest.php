@@ -268,15 +268,20 @@ class SystemPolicySearchTest extends TestCase
         $this->actingAs($this->viewer)
             ->get(route('admin.credit-card-policies.index', ['q' => 'Shinhan']))
             ->assertOk()
-            ->assertSee('data-testid="policy-search-clear"', false);
+            ->assertSee('data-testid="policy-search-clear"', false)
+            // Tìm-khi-gõ: script thay khối `#policy-results` bằng kết quả server trả về.
+            ->assertSee('id="policy-results"', false)
+            ->assertSee('data-policy-search-form', false);
 
-        // Không từ khoá (hoặc q rỗng): danh sách đầy đủ, không còn nút xoá.
-        $this->actingAs($this->viewer)
+        // Không từ khoá (hoặc q rỗng): danh sách đầy đủ, nút xoá bị ẩn (vẫn trong DOM để
+        // tìm-khi-gõ bật lại được mà không tải trang).
+        $html = $this->actingAs($this->viewer)
             ->get(route('admin.credit-card-policies.index'))
             ->assertOk()
             ->assertSee('Shinhan Supreme Visa')
             ->assertSee('Cashback phổ thông')
-            ->assertDontSee('data-testid="policy-search-clear"', false);
+            ->getContent();
+        $this->assertMatchesRegularExpression('/data-testid="policy-search-clear"\s+class="[^"]*\bhidden\b/', $html);
 
         $this->actingAs($this->viewer)
             ->get(route('admin.credit-card-policies.index', ['q' => '']))

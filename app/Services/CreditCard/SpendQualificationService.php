@@ -332,8 +332,14 @@ class SpendQualificationService
     public function totalSpend(Collection $transactions): float
     {
         $total = 0.0;
+        $treatment = SpendCategoryTreatment::current();
 
         foreach ($transactions as $transaction) {
+            // "Chi tiêu không tính doanh số" không vào doanh số của điều kiện.
+            if ($treatment?->isNoSpend($transaction->category_id === null ? null : (int) $transaction->category_id)) {
+                continue;
+            }
+
             $total += (float) $transaction->amount;
         }
 
@@ -457,8 +463,14 @@ class SpendQualificationService
     private function totalSpendFromRows(Collection $rows): float
     {
         $total = 0.0;
+        $treatment = SpendCategoryTreatment::current();
 
         foreach ($rows as $row) {
+            // "Chi tiêu không tính doanh số" không vào doanh số của điều kiện.
+            if ($treatment?->isNoSpend($row->categoryId)) {
+                continue;
+            }
+
             $total += (float) $row->amount;
         }
 

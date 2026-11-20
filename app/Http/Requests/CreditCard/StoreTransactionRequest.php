@@ -89,6 +89,10 @@ class StoreTransactionRequest extends FormRequest
             // Xác nhận "vẫn lưu" khi client đã thấy cảnh báo trùng. Là token HMAC
             // của ĐÚNG tập giao dịch nghi trùng hiện tại; server so lại.
             'duplicate_ack' => ['nullable', 'string', 'max:255'],
+            // User đã xem popup đối chiếu MCC và bấm "Đồng ý" ⇒ lưu theo danh mục hệ thống chọn.
+            'mcc_ack' => ['nullable', 'boolean'],
+            // User bấm "Giữ danh mục bạn chọn" ⇒ lưu theo danh mục đã chọn dù MCC lệch.
+            'mcc_keep' => ['nullable', 'boolean'],
             // Mã thao tác do client sinh MỘT LẦN khi mở form (đổi sau mỗi lần lưu
             // thành công). Cùng `submission_id` + cùng payload gửi hai lần (double
             // submit, retry mạng) chỉ tạo ĐÚNG một giao dịch.
@@ -148,6 +152,18 @@ class StoreTransactionRequest extends FormRequest
         $ack = $this->input('duplicate_ack');
 
         return is_string($ack) && $ack !== '' ? $ack : null;
+    }
+
+    /** User đã xác nhận popup đối chiếu MCC ("Đồng ý" hoặc "Giữ danh mục bạn chọn"). */
+    public function mccAck(): bool
+    {
+        return $this->boolean('mcc_ack') || $this->mccKeep();
+    }
+
+    /** User chọn "Giữ danh mục bạn chọn" trong popup đối chiếu MCC. */
+    public function mccKeep(): bool
+    {
+        return $this->boolean('mcc_keep');
     }
 
     /** Mã thao tác chống double-submit (rỗng ⇒ không dùng). */

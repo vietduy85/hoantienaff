@@ -344,6 +344,10 @@
                             </div>
                         </template>
 
+                        {{-- Ánh xạ MCC → danh mục của chính sách đang áp dụng (thu gọn; user chỉ xem, Admin sửa). --}}
+                        <x-credit-card.mcc-category-map
+                            :url="'cardId ? '.\Illuminate\Support\Js::from(route('credit-cards.api.mcc-maps.card', ['userCard' => '__CARD__'])).'.replace(\'__CARD__\', cardId) : null'" />
+
                         <template x-if="isEditable">
                             <div class="bg-white rounded-2xl shadow-sm border border-dashed border-gray-300 p-4 sm:p-5 space-y-3">
                                 <h3 class="font-semibold text-gray-800 text-sm">Thêm vào phiên bản này</h3>

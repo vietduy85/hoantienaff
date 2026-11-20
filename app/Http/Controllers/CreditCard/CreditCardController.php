@@ -23,6 +23,7 @@ use App\Services\CreditCard\CreditCardUserSettingService;
 use App\Services\CreditCard\Optimizer\OptimizationCriterion;
 use App\Services\CreditCard\Optimizer\OptimizerScope;
 use App\Services\CreditCard\Optimizer\PortfolioOptimizerService;
+use App\Services\CreditCard\SpendCategoryTreatment;
 use App\Services\CreditCard\SpendingProfileService;
 use App\Services\CreditCard\SpendQualificationService;
 use App\Services\CreditCard\TransactionLine;
@@ -117,6 +118,8 @@ class CreditCardController extends Controller
                     // Đánh dấu danh mục hệ thống / riêng để UI hiển thị cho rõ,
                     // không phải để quyết định quyền (quyền đã lọc ở truy vấn).
                     'scope' => $category->scope,
+                    // Biểu tượng chỉ để trình bày (ô chọn danh mục của form nhập giao dịch).
+                    'icon' => \App\Support\CreditCard\CategoryIcon::for($category),
                 ])
                 ->values()
                 ->all(),
@@ -385,14 +388,15 @@ class CreditCardController extends Controller
         $mcc = $validated['mcc'] ?? null;
 
         // Chọn theo MCC ⇒ danh mục do MCC quyết định (người dùng không chọn lại, kể cả
-        // gửi kèm category_id): danh mục mặc định admin gán, hoặc "ngoài nhóm" (0) để
-        // mỗi thẻ chỉ tính mức cơ bản khi MCC chưa có danh mục.
+        // gửi kèm category_id): danh mục mặc định admin gán, hoặc "Chi tiêu khác". Mỗi thẻ
+        // sau đó quy MCC về danh mục theo bảng ánh xạ của chính sách thẻ đó.
         if ($mcc !== null) {
             $categoryId = (int) (MccCode::query()->forCode($mcc)->value('default_category_id')
+                ?? app(SpendCategoryTreatment::class)->otherId()
                 ?? TransactionLine::CATEGORY_OUTSIDE_MCC_GROUPS);
 
             return response()->json([
-                'data' => $this->recommendations->recommend($userId, (string) $validated['amount'], $categoryId, $request->boolean('splittable'), $mcc),
+                'data' => $this->recommendations->recommend($userId, (string) $validated['amount'], $categoryId, $request->boolean('splittable'), $mcc, $this->includeAnnualFee($request)),
             ]);
         }
 
@@ -412,8 +416,29 @@ class CreditCardController extends Controller
         }
 
         return response()->json([
-            'data' => $this->recommendations->recommend($userId, (string) $validated['amount'], $categoryId, $request->boolean('splittable')),
+            'data' => $this->recommendations->recommend($userId, (string) $validated['amount'], $categoryId, $request->boolean('splittable'), null, $this->includeAnnualFee($request)),
         ]);
+    }
+
+    /**
+     * GET /thetindung/so-sanh/quyen-loi — JSON cho tab "Tìm thẻ theo quyền lợi":
+     * danh sách mẫu thẻ hệ thống + thông số sản phẩm + mức hoàn cao nhất theo danh mục.
+     * CHỈ ĐỌC; lọc/sắp xếp làm ở trình duyệt.
+     */
+    public function benefits(\App\Services\CreditCard\CardBenefitSearchService $search): JsonResponse
+    {
+        return response()->json([
+            'data' => $search->catalog((int) auth()->id()),
+        ]);
+    }
+
+    /**
+     * Tuỳ chọn "Tính phí thường niên" — hiện CHỈ Admin (đang thử nghiệm). User
+     * thường gửi tham số cũng bị bỏ qua ⇒ hành vi cũ.
+     */
+    private function includeAnnualFee(Request $request): bool
+    {
+        return $request->boolean('include_annual_fee') && (bool) $request->user()?->isAdmin();
     }
 
     /**
@@ -477,7 +502,9 @@ class CreditCardController extends Controller
         );
 
         return response()->json([
-            'data' => $this->optimizer->optimize($userId, $scope, $criterion, $amounts, $maxCopies, $maxDesiredCards),
+            'data' => $this->optimizer
+                ->withAnnualFee($this->includeAnnualFee($request))
+                ->optimize($userId, $scope, $criterion, $amounts, $maxCopies, $maxDesiredCards),
         ]);
     }
 

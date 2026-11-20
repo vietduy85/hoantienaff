@@ -40,6 +40,9 @@ final class CategoryIcon
         'lazada' => '📦',
         'tiktok' => '🎵',
         'san-thuong-mai-dien-tu' => '🛒',
+        'chi-tieu-khac' => '🧾',
+        'chi-tieu-khong-hoan-tien' => '🚫',
+        'chi-tieu-khong-tinh-doanh-so' => '⛔',
     ];
 
     public const DEFAULT = '🏷️';

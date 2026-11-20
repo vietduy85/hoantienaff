@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property int $sort_order
  * @property int|null $applicable_bank_id
  * @property string|null $applicable_product_match
+ * @property string|null $profile_todo
  */
 class PolicyTemplate extends CreditCardModel
 {
@@ -56,6 +57,8 @@ class PolicyTemplate extends CreditCardModel
         // hiện cho người dùng khi chọn chính sách ở form thẻ.
         'user_notice',
         'option_hint',
+        // "Lưu ý hồ sơ" — admin ghi các thông tin còn thiếu của mẫu thẻ (chỉ trang quản trị).
+        'profile_todo',
         'cashback_cycle',
         'is_builtin',
         'is_active',

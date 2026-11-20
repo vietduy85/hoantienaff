@@ -17,6 +17,15 @@
     window.__PWA_ENABLED = {{ config('pwa.enabled') ? 'true' : 'false' }};
 </script>
 @if(config('pwa.enabled'))
+<script>
+    // Android/PC Chrome bắn `beforeinstallprompt` rất sớm (có thể trước khi app.js nạp xong) ⇒ giữ lại ở đây
+    // để nút "Cài ứng dụng" (store `pwa` trong app.js) gọi hộp cài của Chrome khi người dùng bấm.
+    window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__pwaPrompt = e;
+        window.dispatchEvent(new Event('pwa-prompt-ready'));
+    });
+</script>
 <link rel="manifest" href="{{ $pwaManifest }}">
 <meta name="theme-color" content="{{ $pwaThemeColor }}">
 <meta name="application-name" content="{{ $pwaAppName }}">

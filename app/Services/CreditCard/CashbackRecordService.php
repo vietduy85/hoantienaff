@@ -286,7 +286,8 @@ class CashbackRecordService
             // Ghi lại MCC đã làm giao dịch bị hạ về mức cơ bản — để màn hình lịch sử
             // giải thích "vì sao cashback thấp hơn dự kiến" (`Transaction::mccWarning()`).
             $meta = $result->meta;
-            if ($this->mcc->verdict($templateId, $transaction->mcc) === MccEligibilityService::OUTSIDE) {
+            if (self::usesLegacyMccRule($transaction)
+                && $this->mcc->verdict($templateId, $transaction->mcc) === MccEligibilityService::OUTSIDE) {
                 $meta['mcc'] = ['code' => $transaction->mcc, 'verdict' => MccEligibilityService::OUTSIDE];
             }
 
@@ -361,9 +362,13 @@ class CashbackRecordService
     }
 
     /**
-     * Giao dịch có MCC được đối chiếu hồ sơ MCC của template mà version clone từ
-     * (`MccEligibilityService`): MCC loại trừ ⇒ cờ `mccExcluded`; MCC ngoài mọi nhóm
-     * ưu đãi ⇒ danh mục "ngoài nhóm" để chỉ hưởng fallback. Không có MCC ⇒ như cũ.
+     * Engine tính theo DANH MỤC của giao dịch. MCC đã được quy về danh mục lúc lưu
+     * (`MccCategoryResolver`), còn ba danh mục đặc biệt tự gắn cờ trong TransactionLine.
+     *
+     * Ngoại lệ chuyển tiếp: giao dịch CŨ có MCC nhưng chưa đối chiếu theo bảng ánh xạ
+     * (`mcc_resolution` NULL) vẫn theo cách cũ — hồ sơ MCC (`MccEligibilityService`):
+     * MCC loại trừ ⇒ `mccExcluded`; MCC ngoài mọi nhóm ưu đãi ⇒ chỉ hưởng fallback —
+     * để kết quả không đổi cho tới khi admin duyệt việc xử lý lại.
      *
      * @param  Collection<int, Transaction>  $transactions
      * @return array<int, TransactionLine>
@@ -374,8 +379,8 @@ class CashbackRecordService
 
         return $transactions
             ->map(function (Transaction $t) use ($templateId): TransactionLine {
-                $verdict = $this->mcc->verdict($templateId, $t->mcc);
                 $categoryId = $t->category_id === null ? null : (int) $t->category_id;
+                $verdict = self::usesLegacyMccRule($t) ? $this->mcc->verdict($templateId, $t->mcc) : null;
 
                 if ($verdict === MccEligibilityService::OUTSIDE && $categoryId !== null) {
                     $categoryId = TransactionLine::CATEGORY_OUTSIDE_MCC_GROUPS;
@@ -386,10 +391,16 @@ class CashbackRecordService
                     transactionDate: $t->transaction_date->toDateString(),
                     categoryId: $categoryId,
                     amount: (string) $t->amount,
-                    mccExcluded: $verdict === MccEligibilityService::EXCLUDED,
+                    mccExcluded: $verdict === MccEligibilityService::EXCLUDED ? true : null,
                 );
             })
             ->all();
+    }
+
+    /** Giao dịch cũ: có MCC nhưng chưa từng đối chiếu theo bảng ánh xạ MCC → danh mục. */
+    public static function usesLegacyMccRule(Transaction $transaction): bool
+    {
+        return $transaction->mcc !== null && $transaction->mcc !== '' && $transaction->mcc_resolution === null;
     }
 
     /**
@@ -430,6 +441,13 @@ class CashbackRecordService
 
         foreach ($lines as $line) {
             if ($line->categoryId === null || $line->mccExcluded) {
+                continue;
+            }
+
+            // "Chi tiêu không hoàn tiền": không có rule nhưng vẫn là doanh số ⇒ luôn cộng.
+            if ($line->noCashback) {
+                $total += $line->amountAsFloat();
+
                 continue;
             }
 

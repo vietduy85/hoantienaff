@@ -67,7 +67,12 @@
         aria-haspopup="listbox"
         class="w-full min-h-12 rounded-xl border border-gray-300 bg-white text-base px-4 py-3 shadow-sm flex items-center justify-between gap-2 text-left focus:border-emerald-500 focus:ring-emerald-500"
     >
-        <span class="min-w-0 truncate" :class="hasValue ? 'text-gray-800' : 'text-gray-400'" x-text="selectedLabel"></span>
+        {{-- Hình đầu dòng TUỲ CHỌN: `color` (ô màu thẻ) hoặc `icon` (biểu tượng danh mục). --}}
+        <span class="min-w-0 flex items-center gap-2.5">
+            <span x-show="selectedOption?.color" x-cloak class="shrink-0 w-9 h-6 rounded-md" :style="selectedOption?.color ? 'background:' + selectedOption.color : ''" aria-hidden="true"></span>
+            <span x-show="selectedOption?.icon" x-cloak class="shrink-0 w-8 h-8 -my-1 rounded-lg bg-emerald-50 grid place-items-center text-base" x-text="selectedOption?.icon" aria-hidden="true"></span>
+            <span class="min-w-0 truncate" :class="hasValue ? 'text-gray-800' : 'text-gray-400'" x-text="selectedLabel"></span>
+        </span>
         <span class="shrink-0 text-gray-400" aria-hidden="true">
             <span x-show="! open">▾</span>
             <span x-show="open" x-cloak>▴</span>
@@ -106,7 +111,11 @@
                             :class="isSelected(option)
                                 ? 'bg-emerald-50 text-emerald-700 font-semibold'
                                 : (highlight === index ? 'bg-gray-50 text-gray-700' : 'text-gray-700 active:bg-gray-50')">
-                        <span class="min-w-0 truncate" x-text="option.label"></span>
+                        <span class="min-w-0 flex items-center gap-2.5">
+                            <span x-show="option.color" class="shrink-0 w-7 h-5 rounded" :style="option.color ? 'background:' + option.color : ''" aria-hidden="true"></span>
+                            <span x-show="option.icon" class="shrink-0 w-6 text-center" x-text="option.icon" aria-hidden="true"></span>
+                            <span class="min-w-0 truncate" x-text="option.label"></span>
+                        </span>
                         <span x-show="option.sublabel" class="shrink-0 text-xs text-gray-400" x-text="option.sublabel"></span>
                     </button>
                 </li>
@@ -189,8 +198,12 @@
                     return this.value !== null && this.value !== undefined && this.value !== '';
                 },
 
+                get selectedOption() {
+                    return this.options.find((option) => this.isSelected(option)) ?? null;
+                },
+
                 get selectedLabel() {
-                    const selected = this.options.find((option) => this.isSelected(option));
+                    const selected = this.selectedOption;
 
                     return selected ? selected.label : this.placeholder;
                 },

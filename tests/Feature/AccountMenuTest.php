@@ -30,6 +30,24 @@ class AccountMenuTest extends TestCase
         return substr($html, $start);
     }
 
+    public function test_install_app_tile_and_guide_follow_the_pwa_switch(): void
+    {
+        $user = User::factory()->create();
+        $user->assignRole('Member');
+
+        config(['pwa.enabled' => true]);
+        $html = $this->actingAs($user)->get(route('wallet.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('data-testid="pwa-install-tile"', $html);
+        $this->assertStringContainsString('data-testid="pwa-install-guide"', $html);
+        $this->assertStringContainsString('Cài app Hoàn Tiền', $html);
+        $this->assertStringContainsString("addEventListener('beforeinstallprompt'", $html);
+
+        config(['pwa.enabled' => false]);
+        $html = $this->actingAs($user)->get(route('wallet.index'))->assertOk()->getContent();
+        $this->assertStringNotContainsString('data-testid="pwa-install-tile"', $html);
+        $this->assertStringNotContainsString('data-testid="pwa-install-guide"', $html);
+    }
+
     public function test_menu_links_and_user_info_for_regular_user(): void
     {
         $user = User::factory()->create(['name' => 'Dương Duy', 'email' => 'duy@example.test']);

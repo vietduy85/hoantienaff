@@ -49,6 +49,9 @@ class CashbackCalculator
 
     public const REASON_MCC_EXCLUDED = 'mcc_excluded';
 
+    // "Chi tiêu không hoàn tiền": không hoàn nhưng vẫn tính vào doanh số kỳ.
+    public const REASON_NO_CASHBACK_CATEGORY = 'no_cashback_category';
+
     /**
      * Rule đã resolve (dạng mảng, đã hydrate từ DB) cho một danh mục trong một tier.
      *
@@ -87,6 +90,9 @@ class CashbackCalculator
         // ---- BƯỚC 1: giao dịch nào "eligible" về mặt rule (không phụ thuộc cap) ----
         $eligible = [];
         $categoryTotals = [];
+        // "Chi tiêu không hoàn tiền": không vào tổng theo danh mục (không chọn rule),
+        // nhưng vẫn cộng vào doanh số để xét mốc chi tiêu tối thiểu.
+        $nonCashbackSpend = 0.0;
 
         foreach ($transactions as $line) {
             $result = $this->evaluate($line, $rules);
@@ -95,6 +101,8 @@ class CashbackCalculator
 
             if ($result['is_eligible']) {
                 $categoryTotals[$line->categoryId] = ($categoryTotals[$line->categoryId] ?? 0.0) + $line->amountAsFloat();
+            } elseif ($result['reason'] === self::REASON_NO_CASHBACK_CATEGORY) {
+                $nonCashbackSpend += $line->amountAsFloat();
             }
         }
 
@@ -123,7 +131,7 @@ class CashbackCalculator
         }
 
         // ---- BƯỚC 3: minimum spend của CARD POLICY ----
-        $totalEligibleSpend = array_sum($categoryTotals);
+        $totalEligibleSpend = array_sum($categoryTotals) + $nonCashbackSpend;
 
         if ($totalEligibleSpend < $minTotalSpend) {
             return $this->allIneligible($eligible, self::REASON_BELOW_MINIMUM_SPEND, $totalEligibleSpend);
@@ -143,6 +151,11 @@ class CashbackCalculator
                     isEligible: false,
                     cashbackAmount: '0.00',
                     ineligibleReason: $evaluated['reason'],
+                    // Dòng "không hoàn tiền" vẫn là doanh số ⇒ mang tổng kỳ như dòng eligible,
+                    // để caller đọc `total_eligible_spend` khi kỳ chỉ có dòng loại này.
+                    meta: $evaluated['reason'] === self::REASON_NO_CASHBACK_CATEGORY
+                        ? ['total_eligible_spend' => round($totalEligibleSpend, 2)]
+                        : [],
                 );
 
                 continue;
@@ -294,10 +307,15 @@ class CashbackCalculator
      */
     private function evaluate(TransactionLine $line, array $rules): array
     {
-        // MCC bị chính sách loại trừ: không hoàn, không vào tổng kỳ (quyết định
-        // ở tầng DB — `MccEligibilityService`; calculator chỉ đọc cờ).
+        // "Chi tiêu không tính doanh số" (hoặc MCC loại trừ của giao dịch cũ): không
+        // hoàn, không vào tổng kỳ. Cờ được quyết định ở ngoài — calculator chỉ đọc cờ.
         if ($line->mccExcluded) {
             return ['is_eligible' => false, 'reason' => self::REASON_MCC_EXCLUDED];
+        }
+
+        // "Chi tiêu không hoàn tiền": không hoàn, nhưng `calculate()` vẫn cộng vào doanh số.
+        if ($line->noCashback) {
+            return ['is_eligible' => false, 'reason' => self::REASON_NO_CASHBACK_CATEGORY];
         }
 
         if ($line->categoryId === null) {
@@ -355,7 +373,7 @@ class CashbackCalculator
                 ($rule['combo_id'] ?? null) !== null => $memberOfCombo !== null
                     && $this->comboContains($rule, $memberOfCombo),
                 // Rule danh mục cụ thể.
-                $categoryId !== null => array_key_exists('category_id', $rule)
+                $categoryId !== null => ($rule['category_id'] ?? null) !== null
                     && (int) $rule['category_id'] === $categoryId,
                 // Fallback.
                 default => ($rule['scope_type'] ?? PolicyTierCategory::SCOPE_CATEGORY)
@@ -454,9 +472,9 @@ class CashbackCalculator
      * Chọn rule danh mục cụ thể (category_id khớp) chứa khoảng chi tiêu
      * `$categorySpend`.
      *
-     * Rule COMBO có `category_id = NULL` nên `(int) null = 0` không bao giờ khớp
-     * id danh mục hợp lệ — không cần lọc riêng. Vẫn dùng `array_key_exists` để không
-     * phụ thuộc vào việc caller có truyền khoá `category_id` hay không.
+     * Rule COMBO / fallback có `category_id = NULL` ⇒ PHẢI bỏ qua: `(int) null = 0`
+     * trùng danh mục giả `CATEGORY_OUTSIDE_MCC_GROUPS = 0` (giao dịch cũ có MCC ngoài
+     * nhóm ưu đãi) và từng làm giao dịch đó ăn tỷ lệ combo (sửa 19/11/2026).
      *
      * @param  array<int, array<string, mixed>>  $rules
      * @return array<string, mixed>|null
@@ -466,7 +484,7 @@ class CashbackCalculator
         $candidates = [];
 
         foreach ($rules as $rule) {
-            if (! array_key_exists('category_id', $rule)) {
+            if (($rule['category_id'] ?? null) === null) {
                 continue;
             }
 

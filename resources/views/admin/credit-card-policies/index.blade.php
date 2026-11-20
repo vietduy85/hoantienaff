@@ -68,7 +68,7 @@
             </div>
         </div>
 
-        <form method="GET" action="{{ route('admin.credit-card-policies.index') }}" role="search">
+        <form method="GET" action="{{ route('admin.credit-card-policies.index') }}" role="search" data-policy-search-form>
             @if ($bankFilter !== '')
                 <input type="hidden" name="bank" value="{{ $bankFilter }}">
             @endif
@@ -88,22 +88,22 @@
                        value="{{ $search }}"
                        data-testid="policy-search-input"
                        placeholder="Tìm theo tên chính sách, ngân hàng hoặc sản phẩm..."
-                       class="w-full h-11 pl-10 {{ $search !== '' ? 'pr-9' : 'pr-3' }} rounded-xl border border-gray-200 bg-white text-base sm:text-sm text-gray-800 placeholder:text-gray-400 focus:border-emerald-500 focus:ring-emerald-500">
-                @if ($search !== '')
-                    <a href="{{ route('admin.credit-card-policies.index', array_filter(['bank' => $bankFilter, 'cycle' => $cycleFilter])) }}"
-                       aria-label="Xóa từ khóa tìm kiếm"
-                       title="Xóa từ khóa tìm kiếm"
-                       data-testid="policy-search-clear"
-                       class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600">
-                        <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                            <path fill-rule="evenodd" d="M6.28 4.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 4.22z" clip-rule="evenodd" />
-                        </svg>
-                    </a>
-                @endif
+                       autocomplete="off"
+                       class="w-full h-11 pl-10 pr-9 rounded-xl border border-gray-200 bg-white text-base sm:text-sm text-gray-800 placeholder:text-gray-400 focus:border-emerald-500 focus:ring-emerald-500">
+                {{-- Luôn có trong DOM (ẩn khi rỗng) để JS bật/tắt khi gõ; không JS thì vẫn là link xoá lọc. --}}
+                <a href="{{ route('admin.credit-card-policies.index', array_filter(['bank' => $bankFilter, 'cycle' => $cycleFilter])) }}"
+                   aria-label="Xóa từ khóa tìm kiếm"
+                   title="Xóa từ khóa tìm kiếm"
+                   data-testid="policy-search-clear"
+                   class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600 {{ $search === '' ? 'hidden' : '' }}">
+                    <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path fill-rule="evenodd" d="M6.28 4.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 4.22z" clip-rule="evenodd" />
+                    </svg>
+                </a>
             </label>
         </form>
 
-        <div class="grid gap-4 sm:grid-cols-2">
+        <div id="policy-results" class="grid gap-4 sm:grid-cols-2">
             @forelse ($templates as $template)
                 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-3">
                     <div class="flex items-start justify-between gap-3">
@@ -174,4 +174,63 @@
             @endforelse
         </div>
     </div>
+
+    @push('scripts')
+        <script>
+            // Tìm ngay khi gõ (giống ô tìm thẻ): gọi lại CHÍNH trang này với `?q=` rồi thay khối
+            // thống kê + danh sách tại chỗ — lọc vẫn ở server nên kết quả giống hệt bấm Enter.
+            (() => {
+                const form = document.querySelector('[data-policy-search-form]');
+                if (!form) return;
+                const input = form.querySelector('input[name="q"]');
+                const clear = form.querySelector('[data-testid="policy-search-clear"]');
+                let timer = null;
+                let seq = 0;
+
+                const run = async () => {
+                    const url = new URL(form.action, window.location.href);
+                    new FormData(form).forEach((value, key) => {
+                        if (String(value).trim() !== '') url.searchParams.set(key, String(value).trim());
+                    });
+                    const mine = ++seq;
+
+                    try {
+                        const response = await fetch(url, { headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' } });
+                        if (!response.ok) throw new Error(String(response.status));
+                        const html = await response.text();
+                        if (mine !== seq) return; // đã có lần gõ mới hơn
+
+                        const doc = new DOMParser().parseFromString(html, 'text/html');
+                        for (const selector of ['#policy-results', '[data-testid="policy-stats"]']) {
+                            const fresh = doc.querySelector(selector);
+                            const current = document.querySelector(selector);
+                            if (fresh && current) current.replaceWith(fresh);
+                        }
+                        history.replaceState(null, '', url);
+                    } catch (e) {
+                        if (mine === seq) HTMLFormElement.prototype.submit.call(form); // lỗi ⇒ tải trang như cũ
+                    }
+                };
+
+                input.addEventListener('input', () => {
+                    clear.classList.toggle('hidden', input.value.trim() === '');
+                    clearTimeout(timer);
+                    timer = setTimeout(run, 200);
+                });
+                form.addEventListener('submit', (event) => {
+                    event.preventDefault();
+                    clearTimeout(timer);
+                    run();
+                });
+                clear.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    input.value = '';
+                    clear.classList.add('hidden');
+                    clearTimeout(timer);
+                    run();
+                    input.focus();
+                });
+            })();
+        </script>
+    @endpush
 </x-app-layout>

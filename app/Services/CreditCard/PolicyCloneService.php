@@ -5,6 +5,7 @@ namespace App\Services\CreditCard;
 use App\Models\CreditCard\Category;
 use App\Models\CreditCard\CategoryCombo;
 use App\Models\CreditCard\Policy;
+use App\Models\CreditCard\PolicyMccCategoryMap;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\PolicyTierCategory;
@@ -574,8 +575,35 @@ class PolicyCloneService
 
             $template->forceFill(['default_version_id' => $defaultId])->save();
 
+            $this->copyMccCategoryMaps($source, $template);
+
             return $template->refresh();
         });
+    }
+
+    /**
+     * Chép bảng "Ánh xạ MCC → danh mục" của chính sách nguồn sang bản clone. Bản clone KHÔNG
+     * có hồ sơ MCC riêng ⇒ ghi là dòng admin, để "Sinh lại từ hồ sơ MCC" không xoá mất.
+     */
+    private function copyMccCategoryMaps(PolicyTemplate $source, PolicyTemplate $target): void
+    {
+        $now = now();
+        $rows = PolicyMccCategoryMap::query()->where('policy_template_id', $source->id)->orderBy('id')->get()
+            ->map(fn (PolicyMccCategoryMap $m): array => [
+                'policy_template_id' => $target->id,
+                'mcc' => $m->mcc,
+                'category_id' => $m->category_id,
+                'is_primary' => $m->is_primary,
+                'source' => PolicyMccCategoryMap::SOURCE_ADMIN,
+                'policy_mcc_row_id' => null,
+                'note' => $m->note,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+        foreach ($rows->chunk(500) as $chunk) {
+            PolicyMccCategoryMap::query()->insert($chunk->values()->all());
+        }
     }
 
     /**

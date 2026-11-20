@@ -46,6 +46,7 @@ $travelPlatforms = collect(config('travel.platforms'))
         'Thẻ tín dụng' => $navUser->can('credit-cards.view') ? array_values(array_filter([
             $navUser->hasRole('Admin') ? ['Người dùng thẻ tín dụng', 'admin.credit-card.users.index', 'admin.credit-card.users.*'] : null,
             ['Chính sách hoàn tiền', 'admin.credit-card-policies.index', 'admin.credit-card-policies.*'],
+            ['Lưu ý hồ sơ', 'admin.credit-card.profile-notes.index', 'admin.credit-card.profile-notes.*'],
             ['Danh mục hệ thống', 'admin.credit-card.system-categories.index', 'admin.credit-card.system-categories.*'],
             ['Combo danh mục', 'admin.credit-card.system-combos.index', 'admin.credit-card.system-combos.*'],
             ['Mẫu điều kiện hoàn tiền đặc biệt', 'admin.credit-card.spend-qualifications.index', 'admin.credit-card.spend-qualifications.*'],
@@ -397,6 +398,15 @@ $travelPlatforms = collect(config('travel.platforms'))
                                     <span class="am-chip">{!! $amSvg('headset') !!}</span>
                                     <span class="am-tile-t"><span class="am-tile-title">Hỗ trợ</span><span class="am-tile-sub">Zalo, Facebook, Email</span></span>
                                 </button>
+                                {{-- Cài app ra màn hình chính (PWA). Ẩn khi đang mở từ app đã cài. Xem layouts/partials/pwa-install. --}}
+                                @if (config('pwa.enabled'))
+                                    <button type="button" class="am-tile am-acc" data-testid="pwa-install-tile"
+                                            x-show="! $store.pwa.installed" x-cloak
+                                            @click="accOpen = false; $store.pwa.install()">
+                                        <span class="am-chip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 7v7M9 11l3 3 3-3M10 18h4"/></svg></span>
+                                        <span class="am-tile-t"><span class="am-tile-title">Cài ứng dụng</span><span class="am-tile-sub">{{ $amInCard ? 'App Thẻ tín dụng' : 'Ra màn hình chính' }}</span></span>
+                                    </button>
+                                @endif
                             </div>
                         </div>
 
@@ -442,6 +452,10 @@ $travelPlatforms = collect(config('travel.platforms'))
             </div>
         </div>
     </div>
+
+    @if (config('pwa.enabled'))
+        @include('layouts.partials.pwa-install', ['pwaAppLabel' => $amInCard ? 'Thẻ tín dụng' : 'Hoàn Tiền'])
+    @endif
 
     {{-- Mobile: bottom sheet "Thêm" (tài khoản, hướng dẫn, công cụ phụ, admin). --}}
     <div class="sm:hidden">

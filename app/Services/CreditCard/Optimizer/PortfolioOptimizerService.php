@@ -191,6 +191,21 @@ class PortfolioOptimizerService
     /** True khi một mốc kiểm soát thời gian đã kích hoạt trong lần chạy này. */
     private bool $computationTimedOut = false;
 
+    /**
+     * Tuỳ chọn "Tính phí thường niên" (hiện chỉ Admin): trừ phí quy về tháng của
+     * từng thẻ trong phương án và XẾP HẠNG theo hoàn tiền RÒNG. Không đổi cách
+     * sinh phân bổ (giai đoạn 1) và không đổi số hoàn tiền gộp.
+     */
+    private bool $includeAnnualFee = false;
+
+    /** Bật/tắt tuỳ chọn "Tính phí thường niên" cho các lần `optimize()` sau đó. */
+    public function withAnnualFee(bool $include): static
+    {
+        $this->includeAnnualFee = $include;
+
+        return $this;
+    }
+
     /** Chuẩn hoá số bản/sản phẩm về khoảng [1, MAX_COPIES_LIMIT]. */
     public static function clampCopies(int $copies): int
     {
@@ -333,6 +348,11 @@ class PortfolioOptimizerService
         }
 
         $distinct = $this->distinct($plans);
+
+        if ($this->includeAnnualFee) {
+            $distinct = $this->attachAnnualFees($candidates, $distinct);
+        }
+
         $distinct = $this->rank($distinct, $criterion);
 
         $planCount = count($distinct);
@@ -372,7 +392,65 @@ class PortfolioOptimizerService
             'computation_time_seconds' => (float) number_format($elapsedSeconds, 2, '.', ''),
             'computation_time_label' => $this->formatDuration($elapsedSeconds),
             'max_computation_seconds' => self::MAX_COMPUTATION_SECONDS,
+            'include_annual_fee' => $this->includeAnnualFee,
         ];
+    }
+
+    /**
+     * Gắn phí thường niên quy về tháng cho từng thẻ của mỗi phương án:
+     * `fees[key]`, `fee_total`, `net_total` (= hoàn tiền gộp − phí). Mức miễn phí
+     * xét theo chi tiêu tháng phân bổ cho thẻ × 12.
+     *
+     * @param  array<string, CardScaffold>  $candidates
+     * @param  array<int, array<string, mixed>>  $plans
+     * @return array<int, array<string, mixed>>
+     */
+    private function attachAnnualFees(array $candidates, array $plans): array
+    {
+        $service = app(\App\Services\CreditCard\MonthlyAnnualFeeService::class);
+
+        $templateByCard = [];
+        $templateIds = [];
+
+        foreach ($plans as $plan) {
+            foreach (array_keys($plan['allocation']) as $key) {
+                $scaffold = $candidates[$key] ?? null;
+
+                if ($scaffold === null) {
+                    continue;
+                }
+
+                if ($scaffold->isOwned && $scaffold->cardId !== null) {
+                    $templateByCard[$scaffold->cardId] = $scaffold->templateId;
+                } elseif ($scaffold->templateId !== null) {
+                    $templateIds[] = $scaffold->templateId;
+                }
+            }
+        }
+
+        $cardFees = $service->forCards($templateByCard);
+        $templateFees = $service->forTemplates($templateIds);
+
+        foreach ($plans as $i => $plan) {
+            $feeTotal = '0.00';
+            $fees = [];
+
+            foreach ($plan['allocation'] as $key => $cats) {
+                $scaffold = $candidates[$key] ?? null;
+                $info = $scaffold === null ? null : ($scaffold->isOwned
+                    ? ($cardFees[$scaffold->cardId] ?? null)
+                    : ($templateFees[$scaffold->templateId] ?? null));
+
+                $fees[$key] = \App\Services\CreditCard\MonthlyAnnualFeeService::monthly($info, (string) (int) array_sum($cats));
+                $feeTotal = Decimal::add($feeTotal, $fees[$key]['monthly_fee']);
+            }
+
+            $plans[$i]['fees'] = $fees;
+            $plans[$i]['fee_total'] = $feeTotal;
+            $plans[$i]['net_total'] = (float) Decimal::subtract(number_format((float) $plan['total'], 2, '.', ''), $feeTotal);
+        }
+
+        return $plans;
     }
 
     /**
@@ -3169,34 +3247,37 @@ class PortfolioOptimizerService
      */
     private function rank(array $plans, string $criterion): array
     {
-        usort($plans, function (array $a, array $b) use ($criterion): int {
+        // Bật "Tính phí thường niên" ⇒ so theo hoàn tiền RÒNG (`net_total`); tắt ⇒ gộp như cũ.
+        $value = fn (array $plan): float => (float) ($plan['net_total'] ?? $plan['total']);
+
+        usort($plans, function (array $a, array $b) use ($criterion, $value): int {
             switch ($criterion) {
                 case OptimizationCriterion::FEWEST_CARDS:
-                    return [$a['count'], -(float) $a['total']]
-                        <=> [$b['count'], -(float) $b['total']];
+                    return [$a['count'], -$value($a)]
+                        <=> [$b['count'], -$value($b)];
 
                 case OptimizationCriterion::EASY_CONDITIONS:
-                    return [$a['min_spend_score'], -(float) $a['total']]
-                        <=> [$b['min_spend_score'], -(float) $b['total']];
+                    return [$a['min_spend_score'], -$value($a)]
+                        <=> [$b['min_spend_score'], -$value($b)];
 
                 case OptimizationCriterion::MY_CARDS:
                     $aOwnedRatio = $a['total'] > 0.0 ? $a['owned_total'] / $a['total'] : 0.0;
                     $bOwnedRatio = $b['total'] > 0.0 ? $b['owned_total'] / $b['total'] : 0.0;
 
-                    return [-(float) $a['total'], -$aOwnedRatio, $a['count']]
-                        <=> [-(float) $b['total'], -$bOwnedRatio, $b['count']];
+                    return [-$value($a), -$aOwnedRatio, $a['count']]
+                        <=> [-$value($b), -$bOwnedRatio, $b['count']];
 
                 case OptimizationCriterion::NEW_CARDS:
                     $aMarketRatio = $a['total'] > 0.0 ? $a['market_total'] / $a['total'] : 0.0;
                     $bMarketRatio = $b['total'] > 0.0 ? $b['market_total'] / $b['total'] : 0.0;
 
-                    return [-(float) $a['total'], -$aMarketRatio, $a['count']]
-                        <=> [-(float) $b['total'], -$bMarketRatio, $b['count']];
+                    return [-$value($a), -$aMarketRatio, $a['count']]
+                        <=> [-$value($b), -$bMarketRatio, $b['count']];
 
                 case OptimizationCriterion::BALANCE:
                 case OptimizationCriterion::MAX_CASHBACK:
                 default:
-                    return [-(float) $a['total'], $a['count']] <=> [-(float) $b['total'], $b['count']];
+                    return [-$value($a), $a['count']] <=> [-$value($b), $b['count']];
             }
         });
 
@@ -3491,6 +3572,8 @@ class PortfolioOptimizerService
                     $activationExcess,
                 ),
                 'categories' => $categories,
+                // Chỉ có khi bật "Tính phí thường niên" (xem attachAnnualFees).
+                'annual_fee' => $plan['fees'][$key] ?? null,
             ];
         }
 
@@ -3562,6 +3645,11 @@ class PortfolioOptimizerService
             'card_limit_reached' => $this->activeMaxCards !== null && $plan['count'] >= $this->activeMaxCards,
             'distinct_products' => count($groupCounts),
             'total_cashback' => $totalCashback,
+            'annual_fee_total' => $plan['fee_total'] ?? null,
+            'net_cashback' => isset($plan['net_total']) ? Decimal::money(number_format((float) $plan['net_total'], 2, '.', '')) : null,
+            'annual_fee_unknown' => isset($plan['fees'])
+                ? count(array_filter($plan['fees'], fn (array $f): bool => ! $f['known']))
+                : 0,
             'total_rate' => $this->rate($plan['total'], $totalInput),
             'total_allocated' => Decimal::money((string) (int) $allocatedTotal),
             'unallocated_total' => Decimal::money((string) (int) $unallocatedTotal),

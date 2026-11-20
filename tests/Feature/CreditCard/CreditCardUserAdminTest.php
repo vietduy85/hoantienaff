@@ -71,6 +71,45 @@ class CreditCardUserAdminTest extends TestCase
     }
 
     #[Test]
+    public function activity_compares_each_period_with_the_same_elapsed_span_before(): void
+    {
+        // Thứ Năm 19/11 15:00 ⇒ hôm qua cùng kỳ = 18/11 00:00–15:00; tuần từ thứ Hai 16/11.
+        \Illuminate\Support\Carbon::setTestNow('2026-11-19 15:00:00');
+
+        try {
+            $ann = User::factory()->create();
+            $bob = User::factory()->create();
+            $old = $this->makeUserCard($ann->id);
+            $old->forceFill(['created_at' => '2026-10-05 10:00:00'])->save(); // tháng trước, cùng kỳ (≤ 19/10 15:00)
+            $this->makeUserCard($ann->id)->forceFill(['created_at' => '2026-11-19 09:00:00'])->save(); // không phải người mới
+            $this->makeUserCard($bob->id)->forceFill(['created_at' => '2026-11-18 10:00:00'])->save(); // hôm qua, cùng kỳ
+
+            $this->addTransactions($old, 3, '2026-11-19 08:00:00');
+            $this->addTransactions($old, 1, '2026-11-18 16:00:00'); // hôm qua nhưng SAU 15:00 ⇒ không tính vào so sánh ngày
+            $this->addTransactions($old, 2, '2026-11-10 09:00:00'); // tuần trước, cùng kỳ
+            Transaction::where('user_card_id', $old->id)->where('created_at', '2026-11-19 08:00:00')->first()->delete();
+
+            \App\Models\GeminiUsageLog::forceCreate(['user_id' => $ann->id, 'kind' => 'audio', 'feature' => 'card',
+                'cost_usd' => 0, 'usd_vnd' => 25000, 'markup' => 1, 'cost_vnd' => 0, 'charge_vnd' => 0, 'created_at' => '2026-11-19 11:00:00']);
+
+            \App\Models\LinkRequest::create(['user_id' => $bob->id, 'original_url' => 'https://shopee.vn/x', 'platform' => 'Shopee', 'status' => 'completed'])->forceFill(['created_at' => '2026-11-18 09:00:00'])->save();
+
+            $activity = $this->actingAs($this->admin)->get(route('admin.credit-card.users.index'))
+                ->assertOk()
+                ->assertSee('so với cùng kỳ hôm qua')
+                ->viewData('activity');
+
+            $pick = fn (string $period) => array_map(fn ($m) => [$m['now'], $m['prev']], $activity[$period]['metrics']);
+
+            $this->assertSame(['users' => [0, 1], 'cards' => [1, 1], 'transactions' => [2, 0], 'ai' => [1, 0], 'links' => [0, 1]], $pick('day'));
+            $this->assertSame(['users' => [1, 0], 'cards' => [2, 0], 'transactions' => [3, 2], 'ai' => [1, 0], 'links' => [1, 0]], $pick('week'));
+            $this->assertSame(['users' => [1, 1], 'cards' => [2, 1], 'transactions' => [5, 0], 'ai' => [1, 0], 'links' => [1, 0]], $pick('month'));
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+    }
+
+    #[Test]
     public function counts_cards_and_non_deleted_transactions_per_user(): void
     {
         $ann = User::factory()->create(['name' => 'Ann', 'username' => 'ann']);

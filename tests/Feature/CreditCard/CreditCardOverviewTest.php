@@ -987,7 +987,11 @@ class CreditCardOverviewTest extends TestCase
         // Danh mục hệ thống + danh mục RIÊNG của user; không có của người khác.
         // `assertEqualsCanonicalizing` vì `sort()` so sánh theo byte nên tiếng Việt
         // có dấu không sort như mong đợi.
-        $this->assertEqualsCanonicalizing(['Ăn uống hệ thống', 'Du lịch của tôi'], $names);
+        // 3 danh mục đặc biệt (migration 19/11/2026) là danh mục hệ thống user chọn được.
+        $this->assertEqualsCanonicalizing([
+            'Ăn uống hệ thống', 'Du lịch của tôi',
+            'Chi tiêu khác', 'Chi tiêu không hoàn tiền', 'Chi tiêu không tính doanh số',
+        ], $names);
     }
 
     // =====================================================================

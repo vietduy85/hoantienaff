@@ -137,6 +137,9 @@ class CreditCardModuleTest extends TestCase
             // "Xoá thẻ" trong form Sửa = ẩn thẻ (soft delete).
             'credit-cards.api.cards.hide',
             'credit-cards.api.cards.reorder',
+            // Ánh xạ MCC → danh mục trong trang chính sách hoàn tiền (chỉ đọc).
+            'credit-cards.api.mcc-maps.card',
+            'credit-cards.api.mcc-maps.template',
             // API danh mục (Phase 1B)
             'credit-cards.api.categories.index',
             'credit-cards.api.categories.store',
@@ -313,6 +316,27 @@ class CreditCardModuleTest extends TestCase
      *   3. gọi `openCreate()` — dùng lại form sẵn có, không tạo form thứ hai,
      *   4. không bị ẩn sẵn bởi CSS (`style="display:none"`).
      */
+    #[Test]
+    public function manage_page_sends_brand_and_english_bank_names_for_search(): void
+    {
+        $user = User::factory()->create();
+        $this->makeBank(['name' => 'Kỹ Thương', 'short_name' => 'TCB', 'slug' => 'tcb']);
+        $this->makeBank(['name' => 'Ngân hàng Lạ', 'short_name' => 'LA', 'slug' => 'la']);
+
+        $html = $this->actingAs($user)->get(route('credit-cards.manage'))->assertOk()->getContent();
+
+        // Tên thương hiệu + tiếng Anh đi kèm payload ⇒ gõ "Techcombank" / "Technological" vẫn ra "Kỹ Thương".
+        // assertTrue + thông báo ngắn: tránh in cả trang HTML khi hỏng.
+        $this->assertTrue(str_contains($html, 'Techcombank'), 'Thiếu tên thương hiệu Techcombank');
+        $this->assertTrue(str_contains($html, 'Vietnam Technological and Commercial Bank'), 'Thiếu tên tiếng Anh');
+        // Ngân hàng chưa có trong bảng thương hiệu: brand null — vẫn tìm theo tên/mã như cũ.
+        $this->assertSame(1, preg_match('/(\\\\u0022|&quot;|")brand\1:null/', $html), 'Ngân hàng lạ phải có brand null');
+        // Lọc bỏ dấu + khớp bỏ khoảng trắng + đầu từ.
+        foreach (['bankSearchText', 'bankDisplayName', 's.tokens.some((t) => t.startsWith(w))'] as $needle) {
+            $this->assertTrue(str_contains($html, $needle), 'Thiếu logic '.$needle);
+        }
+    }
+
     #[Test]
     public function manage_page_offers_the_add_card_form(): void
     {

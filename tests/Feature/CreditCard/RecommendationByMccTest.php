@@ -7,8 +7,9 @@ use App\Models\CreditCard\MccCode;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\Transaction;
 use App\Models\User;
-use App\Services\CreditCard\MccEligibilityService;
+use App\Services\CreditCard\CardRecommendationService;
 use App\Services\CreditCard\PolicyCloneService;
+use App\Services\CreditCard\PolicyMccCategoryMapBuilder;
 use App\Services\CreditCard\PolicyMccProfileService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\CreditCardSeeder;
@@ -17,8 +18,9 @@ use Tests\Concerns\InteractsWithCreditCardDatabase;
 use Tests\TestCase;
 
 /**
- * "Lựa chọn thẻ → Gợi ý thẻ" chọn theo mã MCC: MCC ⇒ danh mục mặc định, rồi áp hồ
- * sơ MCC của từng thẻ (loại trừ ⇒ 0đ; ngoài nhóm ưu đãi ⇒ mức cơ bản).
+ * "Lựa chọn thẻ → Gợi ý thẻ" chọn theo mã MCC: MCC ⇒ danh mục mặc định, rồi mỗi thẻ quy
+ * MCC về danh mục theo bảng ánh xạ của chính sách (sinh từ hồ sơ MCC): MCC loại trừ ⇒
+ * "Chi tiêu không hoàn tiền" (0đ); MCC ngoài bảng ⇒ "Chi tiêu khác" (mức cơ bản).
  */
 class RecommendationByMccTest extends TestCase
 {
@@ -51,6 +53,7 @@ class RecommendationByMccTest extends TestCase
             ],
             'excluded' => [['category_name' => 'Rút tiền mặt', 'codes' => ['6011']]],
         ]);
+        app(PolicyMccCategoryMapBuilder::class)->build($shinhan, write: true);
 
         // Mục tiêu chi tiêu 20 triệu ⇒ gợi ý tính theo bậc cao nhất.
         $card = $this->makeUserCard($this->user->id, ['name' => 'Shinhan Supreme', 'desired_spend' => 20000000]);
@@ -80,7 +83,7 @@ class RecommendationByMccTest extends TestCase
         $response = $this->recommend(['amount' => 1000000, 'mcc' => '5399']);
         $row = collect($response->json('data.my_cards'))->firstWhere('card_id', $this->cardId);
 
-        $this->assertSame(MccEligibilityService::OUTSIDE, $row['mcc_verdict']);
+        $this->assertSame(CardRecommendationService::MCC_OUTSIDE, $row['mcc_verdict']);
         $this->assertSame('0.300', $row['cashback_percent']);
         $this->assertSame('5399', $response->json('data.scenario.mcc'));
     }
@@ -92,10 +95,11 @@ class RecommendationByMccTest extends TestCase
         // Vẫn hiện trong danh sách, kèm lý do, để người dùng biết vì sao không nên quẹt.
         $row = $this->myCard(['amount' => 1000000, 'mcc' => '6011', 'category_id' => $tmdt]);
 
-        $this->assertSame(MccEligibilityService::EXCLUDED, $row['mcc_verdict']);
+        $this->assertSame(CardRecommendationService::MCC_EXCLUDED, $row['mcc_verdict']);
         $this->assertSame('0.00', $row['cashback']);
         $this->assertFalse($row['eligible']);
-        $this->assertSame(Transaction::REASON_MCC_EXCLUDED, $row['reason']);
+        // Hồ sơ ghi "Rút tiền mặt" (không hoàn tiền) ⇒ "Chi tiêu không hoàn tiền".
+        $this->assertSame(Transaction::REASON_NO_CASHBACK_CATEGORY, $row['reason']);
     }
 
     #[Test]
@@ -106,7 +110,7 @@ class RecommendationByMccTest extends TestCase
         $response = $this->recommend(['amount' => 1000000, 'mcc' => '7399'])->assertOk();
         $row = collect($response->json('data.my_cards'))->firstWhere('card_id', $this->cardId);
 
-        $this->assertSame('Chưa gán danh mục (tính mức cơ bản)', $response->json('data.scenario.category_name'));
+        $this->assertSame('Chi tiêu khác', $response->json('data.scenario.category_name'));
         // Thẻ duy nhất chỉ còn mức "còn lại" 0,3% ⇒ chế độ tỷ lệ thấp vẫn hiện thẻ.
         $this->assertNotNull($row);
         $this->assertSame('0.300', $row['cashback_percent']);

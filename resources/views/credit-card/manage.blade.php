@@ -57,6 +57,9 @@
                     // lẫn mã cũ (ví dụ gõ "scb" ra Sacombank, "stb" cũng ra).
                     'slug' => $bank->slug,
                     'aliases' => array_values((array) $bank->aliases),
+                    // Tên thương hiệu / tiếng Anh (Techcombank, Maritime Bank…) để tìm kiểu gì cũng ra.
+                    'brand' => \App\Support\CreditCard\BankSearchTerms::brand($bank),
+                    'terms' => \App\Support\CreditCard\BankSearchTerms::terms($bank),
                 ])
                 ->values(),
             'cards' => $userCreditCards
@@ -543,7 +546,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                        x-ref="bankSearch"
                                        x-model="bankQuery"
                                        data-testid="bank-search"
-                                       placeholder="Tìm theo tên hoặc mã (VIB, SCB…)"
+                                       placeholder="Gõ tên, mã hoặc tên tiếng Anh: Techcombank, VCB, Á Châu…"
                                        autocomplete="off"
                                        autocapitalize="off"
                                        autocorrect="off"
@@ -568,7 +571,10 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                                 :class="form.bank_id === bank.id
                                                     ? 'bg-emerald-50 text-emerald-700 font-semibold'
                                                     : 'text-gray-700 active:bg-gray-50'">
-                                            <span class="min-w-0 truncate" x-text="bank.name"></span>
+                                            <span class="min-w-0">
+                                                <span class="block truncate" x-text="bank.brand || bank.name"></span>
+                                                <span x-show="bank.brand && bank.brand !== bank.name" class="block truncate text-xs font-normal text-gray-500" x-text="bank.name"></span>
+                                            </span>
                                             <span class="shrink-0 text-xs text-gray-400" x-text="bank.short_name"></span>
                                         </button>
                                     </li>
@@ -1452,10 +1458,14 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
 
                         const bank = this.banks.find((b) => Number(b.id) === Number(t.applicable_bank_id));
                         const haystack = ccNormalizeSearch([
-                            t.name, t.applicable_product_match, bank?.name, bank?.short_name,
+                            t.name, t.applicable_product_match, bank?.name, bank?.short_name, ...(bank?.terms || []),
                         ].filter(Boolean).join(' '));
 
-                        return keyword.split(/\s+/).every((word) => haystack.includes(word));
+                        // Như ô ngân hàng: thêm khớp bỏ khoảng trắng ("vp bank" ↔ "VPBank").
+                        const compact = keyword.replace(/[^a-z0-9]/g, '');
+
+                        return keyword.split(/\s+/).every((word) => haystack.includes(word))
+                            || (compact !== '' && haystack.replace(/[^a-z0-9]/g, '').includes(compact));
                     },
 
                     /** Nhóm hiển thị trong dropdown, đã lọc theo từ khoá; bỏ nhóm rỗng. */
@@ -1583,24 +1593,53 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                      * Nhờ vậy gõ mã "scb" vẫn ra Sacombank (mã nằm trong `aliases`).
                      */
                     get filteredBanks() {
-                        const keyword = this.bankKeyword;
+                        const keyword = ccNormalizeSearch(this.bankKeyword);
 
                         if (keyword === '') {
                             return this.banks;
                         }
 
-                        return this.banks.filter((bank) => {
-                            const haystacks = [
-                                bank.name,
-                                bank.short_name,
-                                bank.slug,
-                                ...(bank.aliases || []),
-                            ];
+                        // Khớp: mọi từ gõ đều có trong chuỗi tìm, HOẶC chuỗi gõ bỏ khoảng trắng khớp chuỗi tìm
+                        // bỏ khoảng trắng ("vp bank" ↔ "VPBank", "techcom" ↔ "Techcombank").
+                        // Ngân hàng có MÃ / tên thương hiệu BẮT ĐẦU bằng chuỗi gõ lên trước ("vp" ⇒ VPBank đầu tiên).
+                        // Mỗi từ gõ phải là ĐẦU của một từ trong chuỗi tìm ("mb" không khớp giữa "Techcombank").
+                        const words = keyword.split(/[^a-z0-9]+/).filter(Boolean);
+                        const compact = keyword.replace(/[^a-z0-9]/g, '');
 
-                            return haystacks.some(
-                                (value) => value != null && String(value).toLowerCase().includes(keyword)
-                            );
-                        });
+                        return this.banks
+                            .map((bank) => {
+                                const s = this.bankSearchText(bank);
+                                const hit = (words.length > 0 && words.every((w) => s.tokens.some((t) => t.startsWith(w))))
+                                    || (compact !== '' && s.compact.includes(compact));
+
+                                return hit ? { bank, rank: compact !== '' && s.heads.some((h) => h.startsWith(compact)) ? 0 : 1 } : null;
+                            })
+                            .filter(Boolean)
+                            .sort((a, b) => a.rank - b.rank)
+                            .map((row) => row.bank);
+                    },
+
+                    /** Chuỗi tìm (bỏ dấu) của một ngân hàng: tên VN, mã, slug, mã cũ, tên thương hiệu / tiếng Anh. */
+                    bankSearchText(bank) {
+                        // Cache NGOÀI state Alpine (không ghi vào object reactive trong getter).
+                        const cache = window.__ccBankSearch || (window.__ccBankSearch = new Map());
+                        if (! cache.has(bank.id)) {
+                            const heads = [bank.short_name, bank.slug, ...(bank.aliases || []), ...(bank.terms || [])]
+                                .filter(Boolean).map((v) => ccNormalizeSearch(v).replace(/[^a-z0-9]/g, ''));
+                            const text = ccNormalizeSearch([bank.name, bank.short_name, bank.slug, ...(bank.aliases || []), ...(bank.terms || [])]
+                                .filter(Boolean).join(' | '));
+                            cache.set(bank.id, { tokens: text.split(/[^a-z0-9]+/).filter(Boolean), compact: text.replace(/[^a-z0-9|]/g, ''), heads });
+                        }
+
+                        return cache.get(bank.id);
+                    },
+
+                    /** Tên hiển thị của ngân hàng: "Techcombank – Kỹ Thương"; chưa có tên thương hiệu thì giữ tên VN. */
+                    bankDisplayName(bank) {
+                        if (! bank) return '';
+                        if (! bank.brand || ccNormalizeSearch(bank.brand) === ccNormalizeSearch(bank.name)) return bank.name;
+
+                        return bank.brand + ' – ' + bank.name;
                     },
 
                     /**
@@ -1614,7 +1653,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
 
                         const bank = this.banks.find((b) => b.id === this.form.bank_id);
 
-                        return bank ? bank.name : 'Chưa biết / Không chọn';
+                        return bank ? this.bankDisplayName(bank) : 'Chưa biết / Không chọn';
                     },
 
                     toggleBankPicker() {

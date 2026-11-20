@@ -45,6 +45,7 @@ class CreditCardTransactionService
     public function __construct(
         private readonly StatementPeriodService $periods,
         private readonly CashbackRecordService $records,
+        private readonly MccCategoryResolver $mccCategories,
     ) {}
 
     /**
@@ -105,18 +106,20 @@ class CreditCardTransactionService
         $this->assertCardUsable($userCard);
 
         $categoryId = $this->resolveCategoryId($userCard, $attributes['category_id'] ?? null);
+        $mcc = MccEligibilityService::normalize($attributes['mcc'] ?? null);
+        $byMcc = $this->categoryByMcc($userCard, $mcc, $categoryId, (bool) ($attributes['mcc_keep'] ?? false));
 
-        return DB::connection('creditcard')->transaction(function () use ($userCard, $attributes, $categoryId): Transaction {
+        return DB::connection('creditcard')->transaction(function () use ($userCard, $attributes, $mcc, $byMcc): Transaction {
             $transaction = Transaction::create([
                 'user_card_id' => $userCard->id,
                 'statement_period_id' => null,
-                'category_id' => $categoryId,
                 'transaction_date' => $this->parseDate($attributes['transaction_date'], 'transaction_date')->toDateString(),
                 'posted_date' => $this->parseOptionalDate($attributes['posted_date'] ?? null, 'posted_date'),
                 'amount' => $this->normalizeAmount($attributes['amount']),
                 'merchant' => $this->nullableTrim($attributes['merchant'] ?? null),
-                'mcc' => MccEligibilityService::normalize($attributes['mcc'] ?? null),
+                'mcc' => $mcc,
                 'note' => $this->nullableTrim($attributes['note'] ?? null),
+                ...$byMcc,
                 'source' => Transaction::SOURCE_MANUAL,
                 // Nhập bằng ảnh có giờ phút ⇒ ghi lại để lần sau phân biệt trùng theo giờ.
                 'source_reference' => self::capturedTimeReference($attributes['captured_time'] ?? null),
@@ -159,16 +162,23 @@ class CreditCardTransactionService
                 $transaction->amount = $this->normalizeAmount($attributes['amount']);
             }
 
-            if (array_key_exists('category_id', $attributes)) {
-                $transaction->category_id = $this->resolveCategoryId($userCard, $attributes['category_id']);
+            $categoryChanged = array_key_exists('category_id', $attributes);
+            $mccChanged = array_key_exists('mcc', $attributes);
+
+            if ($categoryChanged || $mccChanged) {
+                // Danh mục user muốn dùng: vừa chọn lại, hoặc danh mục họ chọn ban đầu
+                // (trước khi hệ thống đổi theo MCC cũ), hoặc danh mục đang có.
+                $chosen = $categoryChanged
+                    ? $this->resolveCategoryId($userCard, $attributes['category_id'])
+                    : ($transaction->user_category_id ?? $transaction->category_id);
+                $mcc = $mccChanged ? MccEligibilityService::normalize($attributes['mcc']) : $transaction->mcc;
+
+                $transaction->mcc = $mcc;
+                $transaction->forceFill($this->categoryByMcc($userCard, $mcc, $chosen === null ? null : (int) $chosen));
             }
 
             if (array_key_exists('merchant', $attributes)) {
                 $transaction->merchant = $this->nullableTrim($attributes['merchant']);
-            }
-
-            if (array_key_exists('mcc', $attributes)) {
-                $transaction->mcc = MccEligibilityService::normalize($attributes['mcc']);
             }
 
             if (array_key_exists('note', $attributes)) {
@@ -407,6 +417,88 @@ class CreditCardTransactionService
         }
 
         return (int) $categoryId;
+    }
+
+    /**
+     * Có cần hỏi user trước khi lưu không: MCC lệch với danh mục đã chọn (hệ thống sẽ đổi
+     * danh mục), hoặc MCC không có trong bảng ánh xạ của thẻ. CHỈ đọc, không ghi gì.
+     * Null ⇒ không có MCC / MCC khớp / thẻ chưa có bảng ánh xạ.
+     *
+     * @return array{status: string, mcc: string, chosen_category: array{id:int, name:string}|null, target_category: array{id:int, name:string}|null, message: string}|null
+     */
+    public function mccConfirmation(UserCard $userCard, array $attributes): ?array
+    {
+        $mcc = MccEligibilityService::normalize($attributes['mcc'] ?? null);
+
+        if ($mcc === null) {
+            return null;
+        }
+
+        $chosenId = $this->resolveCategoryId($userCard, $attributes['category_id'] ?? null);
+        $resolved = $this->mccCategories->resolve($this->mccCategories->templateIdFor($userCard), $mcc, $chosenId);
+
+        if (! in_array($resolved['status'], [MccCategoryResolver::CHANGED, MccCategoryResolver::OTHER, MccCategoryResolver::UNMAPPED], true)) {
+            return null;
+        }
+
+        $names = Category::query()
+            ->whereIn('id', array_filter([$chosenId, $resolved['category_id']]))
+            ->pluck('name', 'id');
+        $pack = fn (?int $id): ?array => $id === null || ! isset($names[$id]) ? null : ['id' => $id, 'name' => (string) $names[$id]];
+        $chosen = $pack($chosenId);
+        $target = $pack($resolved['category_id']);
+
+        $message = match ($resolved['status']) {
+            MccCategoryResolver::CHANGED => 'Theo chính sách ngân hàng của thẻ này, MCC '.$mcc.' thuộc danh mục "'.($target['name'] ?? '').'"'
+                .($chosen === null ? '' : ', không phải "'.$chosen['name'].'"').'. Hệ thống sẽ chuyển giao dịch sang "'.($target['name'] ?? '').'".',
+            MccCategoryResolver::OTHER => 'MCC '.$mcc.' không thuộc danh mục hoàn tiền nào của thẻ. Hệ thống sẽ xếp giao dịch vào "'.($target['name'] ?? '').'".',
+            default => 'MCC '.$mcc.' không có trong danh mục hoàn tiền của thẻ. Nếu vẫn lưu với danh mục "'.($chosen['name'] ?? '').'", ngân hàng có thể chỉ hoàn theo mức danh mục còn lại.',
+        };
+
+        return [
+            'status' => $resolved['status'],
+            'mcc' => $mcc,
+            'chosen_category' => $chosen,
+            'target_category' => $target,
+            'message' => $message,
+        ];
+    }
+
+    /**
+     * Danh mục cuối cùng của giao dịch sau khi đối chiếu MCC với bảng ánh xạ của chính
+     * sách thẻ (MccCategoryResolver). `user_category_id` chỉ ghi khi hệ thống đổi danh mục.
+     *
+     * `$keepChosen` = user bấm "Giữ danh mục bạn chọn" ở popup: MCC lệch (sẽ bị đổi danh
+     * mục) nhưng vẫn lưu theo danh mục đã chọn, đánh dấu `user_kept` để hiện lưu ý.
+     *
+     * @return array{category_id: int|null, user_category_id: int|null, mcc_resolution: string|null}
+     */
+    private function categoryByMcc(UserCard $userCard, ?string $mcc, ?int $chosenCategoryId, bool $keepChosen = false): array
+    {
+        $resolved = $this->mccCategories->resolve(
+            $mcc === null ? null : $this->mccCategories->templateIdFor($userCard),
+            $mcc,
+            $chosenCategoryId,
+        );
+
+        if ($keepChosen && $chosenCategoryId !== null
+            && in_array($resolved['status'], [MccCategoryResolver::CHANGED, MccCategoryResolver::OTHER], true)) {
+            return [
+                'category_id' => $chosenCategoryId,
+                'user_category_id' => null,
+                'mcc_resolution' => MccCategoryResolver::USER_KEPT,
+            ];
+        }
+
+        $changed = $resolved['category_id'] !== $chosenCategoryId;
+
+        return [
+            'category_id' => $resolved['category_id'],
+            'user_category_id' => $changed ? $chosenCategoryId : null,
+            // Thẻ chưa có bảng ánh xạ ⇒ để NULL: engine giữ cách tính cũ theo hồ sơ MCC, và
+            // `credit-card:mcc-recategorize` xử lý lại khi bảng ánh xạ đã được tạo.
+            'mcc_resolution' => $resolved['status'] === MccCategoryResolver::NONE ? null : $resolved['status'],
+        ];
     }
 
     private function recalculateDetachedPeriod(UserCard $userCard, ?int $oldPeriodId, Transaction $transaction): void

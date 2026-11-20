@@ -68,6 +68,11 @@
                     @click="setTab('optimize')">
                 <span><b>Tối ưu bộ thẻ</b><small>Nhiều danh mục · phương án cả tháng</small></span>
             </button>
+            <button type="button" role="tab" data-testid="compare-mode-benefits"
+                    :aria-selected="tab === 'benefits' ? 'true' : 'false'"
+                    @click="setTab('benefits')">
+                <span><b>Tìm thẻ theo quyền lợi</b><small>Phí ngoại tệ · phòng chờ · phí · hoàn tiền</small></span>
+            </button>
         </div>
 
         {{-- ================= CHẾ ĐỘ 1 — GỢI Ý THẺ ================= --}}
@@ -144,6 +149,13 @@
                         <input type="checkbox" x-model="need.splittable">
                         <span>Có thể chia nhỏ số tiền cho nhiều thẻ</span>
                     </label>
+                    @if (auth()->user()?->isAdmin())
+                        {{-- Đang thử nghiệm: chỉ Admin thấy. Server cũng bỏ qua cờ với user thường. --}}
+                        <label class="cs-split-tick" data-testid="compare-include-fee">
+                            <input type="checkbox" x-model="need.include_fee">
+                            <span>Tính phí thường niên (quy về tháng) · Admin thử nghiệm</span>
+                        </label>
+                    @endif
                     <p class="cs-err" x-show="fieldErrors.amount" x-cloak x-text="fieldErrors.amount"></p>
                 </div>
 
@@ -228,6 +240,8 @@
                                         <div>Nên chi tối đa<b x-text="bestMine().max_spend && bestMine().max_spend.amount ? ccShort(bestMine().max_spend.amount) : '—'"></b></div>
                                         <div>Hoàn trên khoản này<b x-text="bestMine().cashback_percent ? ccNumber(bestMine().cashback_percent) + '%' : '—'"></b></div>
                                     </div>
+                                    <p class="muted" style="margin:6px 0 0;font-size:12px" x-show="bestMine().annual_fee" x-cloak
+                                       x-text="feeLabel(bestMine().annual_fee, bestMine().net_cashback)"></p>
                                     <ul class="notes">
                                         <template x-for="(n, i) in notesFor(bestMine())" :key="i">
                                             <li :class="'n-' + n[0]" x-text="n[1]"></li>
@@ -283,6 +297,7 @@
                                             <span class="e">
                                                 <span :class="Number(row.cashback) > 0 ? '' : 'zero'" x-text="(Number(row.cashback) > 0 ? '+' : '') + ccMoneyVnd(row.cashback)"></span>
                                                 <small x-show="Number(row.cashback) > 0" x-text="ccNumber(row.rate) + '% trên chi tiêu'"></small>
+                                                <small x-show="row.annual_fee" x-cloak x-text="feeLabel(row.annual_fee, row.net_cashback)"></small>
                                                 <span class="pill pill-warn" x-show="! row.eligible">Không nên</span>
                                             </span>
                                         </summary>
@@ -358,6 +373,7 @@
                                             <span class="e">
                                                 <span x-text="'+' + ccMoneyVnd(row.cashback)"></span>
                                                 <small x-text="ccNumber(row.rate) + '% trên chi tiêu'"></small>
+                                                <small x-show="row.annual_fee" x-cloak x-text="feeLabel(row.annual_fee, row.net_cashback)"></small>
                                             </span>
                                         </summary>
                                         <div class="cs-li-body">
@@ -519,6 +535,19 @@
                                 quá trình tối ưu, không phải cắt bớt sau khi tính.
                             </span>
                         </label>
+                        @if (auth()->user()?->isAdmin())
+                            {{-- Đang thử nghiệm: chỉ Admin thấy. Server cũng bỏ qua cờ với user thường. --}}
+                            <label class="cs-split-tick" style="margin:0" data-testid="optimize-include-fee">
+                                <input type="checkbox" x-model="budget.include_fee">
+                                <span>
+                                    Tính phí thường niên (quy về tháng) · Admin thử nghiệm
+                                    <span class="muted" style="display:block;font-weight:400;font-size:12px">
+                                        Trừ phí năm/12 của mỗi thẻ trong phương án (miễn nếu chi tiêu tháng × 12 đạt mức miễn phí)
+                                        rồi xếp hạng theo hoàn tiền ròng.
+                                    </span>
+                                </span>
+                            </label>
+                        @endif
                     </div>
                 </details>
 
@@ -548,6 +577,8 @@
                             <small>Cashback tối đa với phương án đề xuất</small>
                             <div class="big" x-text="ccMoneyVnd(proposed().total_cashback)"></div>
                             <small x-text="'Tỷ lệ hoàn ' + ccNumber(proposed().total_rate) + '% · ' + (proposed().cards_count ?? 0) + ' thẻ'"></small>
+                            <small style="display:block" x-show="proposed().net_cashback !== null && proposed().net_cashback !== undefined" x-cloak
+                                   x-text="'Phí thường niên −' + ccMoneyVnd(proposed().annual_fee_total) + '/tháng · ròng ' + ccMoneyVnd(proposed().net_cashback)"></small>
                         </div>
                         <div style="text-align:right">
                             <small>Chi tiêu chưa phân bổ</small>
@@ -631,6 +662,14 @@
                                 <div class="text-right shrink-0">
                                     <p class="font-extrabold text-emerald-700" x-text="ccMoneyVnd(plan.total_cashback)"></p>
                                     <p class="text-xs text-gray-500" x-text="'hoàn ' + ccNumber(plan.total_rate) + '% tổng chi'"></p>
+                                    <template x-if="plan.net_cashback !== null && plan.net_cashback !== undefined">
+                                        <div>
+                                            <p class="text-xs text-red-600" x-text="'phí −' + ccMoneyVnd(plan.annual_fee_total) + '/tháng'"></p>
+                                            <p class="text-xs font-bold text-gray-800" x-text="'ròng ' + ccMoneyVnd(plan.net_cashback)"></p>
+                                            <p class="text-xs text-amber-700" x-show="plan.annual_fee_unknown > 0"
+                                               x-text="plan.annual_fee_unknown + ' thẻ chưa có dữ liệu phí'"></p>
+                                        </div>
+                                    </template>
                                 </div>
                             </div>
 
@@ -657,6 +696,9 @@
                                                     phân bổ
                                                     <span class="tabular-nums" x-text="ccMoneyVnd(card.allocated_total)"></span>
                                                 </p>
+                                                <p class="text-xs" x-show="card.annual_fee" x-cloak
+                                                   :class="card.annual_fee && card.annual_fee.known ? 'text-gray-500' : 'text-amber-700'"
+                                                   x-text="feeLabel(card.annual_fee)"></p>
                                             </div>
                                         </div>
 
@@ -1078,6 +1120,9 @@
             </section>
         </div>{{-- /tab optimize --}}
 
+        {{-- ================= CHẾ ĐỘ 3 — TÌM THẺ THEO QUYỀN LỢI ================= --}}
+        @include('credit-card.partials.benefit-search')
+
     </div>
 
     @once
@@ -1096,7 +1141,8 @@
                     below_minimum_spend: 'Chưa đạt mức chi tiêu tối thiểu của chính sách.',
                     no_category_rule: 'Chính sách không hoàn tiền cho danh mục này.',
                     below_min_transaction_amount: 'Giao dịch dưới mức tối thiểu của quy tắc.',
-                    mcc_excluded: 'MCC của giao dịch thuộc danh sách loại trừ của thẻ.',
+                    mcc_excluded: 'Chi tiêu không tính doanh số — không được hoàn tiền.',
+                    no_cashback_category: 'Chi tiêu không hoàn tiền (vẫn tính vào doanh số).',
                     no_category: 'Giao dịch chưa có danh mục.',
                 };
 
@@ -1157,14 +1203,14 @@
                     scopes: config.scopes,
                     criteria: config.criteria,
                     tab: 'need',
-                    need: { amount: '', category_id: '', useMcc: false, mcc: '', splittable: false },
+                    need: { amount: '', category_id: '', useMcc: false, mcc: '', splittable: false, include_fee: false },
                     /** mcc ⇒ danh mục mặc định (admin gán ở "Mã MCC & danh mục"). */
                     mccDefaults: Object.fromEntries((config.mccOptions ?? []).map((o) => [o.id, o.default_category_id])),
                     loading: false,
                     error: '',
                     fieldErrors: { amount: '', category_id: '', mcc: '' },
                     result: null,
-                    budget: { scope: 'compare', criterion: 'balance', amounts: {}, filter: '', max_copies: 1, max_desired_cards: {{ \App\Services\CreditCard\Optimizer\PortfolioOptimizerService::MAX_DESIRED_CARDS_LIMIT }} },
+                    budget: { scope: 'compare', criterion: 'balance', amounts: {}, filter: '', max_copies: 1, max_desired_cards: {{ \App\Services\CreditCard\Optimizer\PortfolioOptimizerService::MAX_DESIRED_CARDS_LIMIT }}, include_fee: false },
                     optimizeLoading: false,
                     optimizeError: '',
                     optimizeFieldErrors: {},
@@ -1186,6 +1232,10 @@
                     init() {
                         if (config.initialTab === 'optimize' || window.location.hash === '#toi-uu') {
                             this.tab = 'optimize';
+                        }
+
+                        if (config.initialTab === 'benefits' || window.location.hash === '#quyen-loi') {
+                            this.tab = 'benefits';
                         }
 
                         if (config.initialCategoryId) {
@@ -1213,9 +1263,10 @@
                             this.autoRun();
                         });
                         this.$watch('need.splittable', () => this.autoRun());
+                        this.$watch('need.include_fee', () => this.autoRun());
 
                         window.addEventListener('hashchange', () => {
-                            this.tab = window.location.hash === '#toi-uu' ? 'optimize' : 'need';
+                            this.tab = { '#toi-uu': 'optimize', '#quyen-loi': 'benefits' }[window.location.hash] ?? 'need';
                         });
 
                         if (config.initialProfileId && this.profiles.some((p) => p.id === config.initialProfileId)) {
@@ -1227,7 +1278,8 @@
                     /** Đổi chế độ + giữ `#toi-uu` trên URL (link từ Báo cáo mở thẳng tab Tối ưu). */
                     setTab(next) {
                         this.tab = next;
-                        history.replaceState(null, '', next === 'optimize' ? '#toi-uu' : window.location.pathname + window.location.search);
+                        const hash = { optimize: '#toi-uu', benefits: '#quyen-loi' }[next];
+                        history.replaceState(null, '', hash ?? window.location.pathname + window.location.search);
                     },
 
                     pickCategory(id) {
@@ -1262,6 +1314,28 @@
                         if (n >= 1e3) return Math.round(n / 1e3) + 'K';
 
                         return Math.round(n) + 'đ';
+                    },
+
+                    /**
+                     * Nhãn phí thường niên quy về tháng (chỉ có khi Admin bật "Tính phí thường niên").
+                     * `fee` = object `annual_fee` từ server; `net` = hoàn ròng (tuỳ chọn).
+                     */
+                    feeLabel(fee, net = null) {
+                        if (! fee) {
+                            return '';
+                        }
+
+                        let text;
+
+                        if (! fee.known) {
+                            text = 'Phí thường niên: chưa có dữ liệu';
+                        } else if (fee.waived) {
+                            text = 'Phí ' + ccMoneyVnd(fee.monthly_fee_full) + '/tháng — được miễn (đủ chi tiêu ' + this.ccShort(fee.waiver_spend) + '/năm)';
+                        } else {
+                            text = 'Phí −' + ccMoneyVnd(fee.monthly_fee) + '/tháng (' + ccMoneyVnd(fee.annual_fee) + '/năm)';
+                        }
+
+                        return net === null ? text : text + ' · ròng ' + ccMoneyVnd(net);
                     },
 
                     /** Thẻ của tôi tốt nhất cho khoản chi (server đã xếp hạng). */
@@ -1514,6 +1588,10 @@
                                 url.searchParams.set('splittable', '1');
                             }
 
+                            if (this.need.include_fee) {
+                                url.searchParams.set('include_annual_fee', '1');
+                            }
+
                             const response = await fetch(url.toString(), {
                                 headers: {
                                     'Accept': 'application/json',
@@ -1601,6 +1679,10 @@
 
                             const maxDesiredCards = Number(this.budget.max_desired_cards);
                             url.searchParams.set('max_desired_cards', String(maxDesiredCards > 0 ? maxDesiredCards : {{ \App\Services\CreditCard\Optimizer\PortfolioOptimizerService::MAX_DESIRED_CARDS_LIMIT }}));
+
+                            if (this.budget.include_fee) {
+                                url.searchParams.set('include_annual_fee', '1');
+                            }
 
                             for (const [categoryId, amount] of Object.entries(amounts)) {
                                 url.searchParams.set('amounts[' + categoryId + ']', String(amount));

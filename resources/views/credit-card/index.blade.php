@@ -62,12 +62,15 @@
                 $card->bank?->name,
                 $card->card_number_last4 ? '•••• '.$card->card_number_last4 : null,
             ])->filter()->implode(' · '),
+            // Ô màu thẻ (cùng màu với Tổng quan) hiện đầu dòng trong ô chọn.
+            'color' => \App\Support\CreditCard\CardColor::for($card),
         ])->values()->all();
 
         $categoryOptions = collect($transactionCategories)->map(fn (array $category): array => [
             'id' => $category['id'],
             'label' => $category['name'],
             'sublabel' => $category['scope'] === 'user' ? 'Của tôi' : 'Hệ thống',
+            'icon' => $category['icon'] ?? null,
         ])->values()->all();
 
         // Ô "Điều kiện hoàn tiền đặc biệt" chỉ có khi ít nhất một thẻ có khối thật.

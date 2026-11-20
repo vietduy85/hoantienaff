@@ -7,6 +7,11 @@
 > Mục đích: để phiên OpenCode/ChatGPT kế tiếp kế thừa đúng quy trình *nghiên cứu → thiết kế →
 > seed → kiểm thử → quản trị* các chính sách hoàn tiền hệ thống của module Thẻ tín dụng mà
 > không phải đoán lại từ đầu.
+>
+> **Thêm thẻ mới: dùng quy trình rút gọn, cập nhật 20/11/2026, tại
+> [`CREDIT_CARD_ADD_CARD_PLAYBOOK.md`](CREDIT_CARD_ADD_CARD_PLAYBOOK.md).** Quy trình này có lệnh
+> `credit-card:seed-templates` thay cho bước gọi seeder bằng reflection ở mục 4.2, kèm hồ sơ MCC,
+> bảng ánh xạ MCC và trang "Lưu ý hồ sơ".
 
 ---
 

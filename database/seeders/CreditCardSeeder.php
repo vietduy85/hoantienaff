@@ -1326,8 +1326,10 @@ class CreditCardSeeder extends Seeder
      * @param  array<string, Bank>  $banks  (slug ⇒ Bank)
      * @param  array<string, Category>  $categories  (slug ⇒ Category)
      * @param  array<string, CategoryCombo>  $combos  (combo slug ⇒ CategoryCombo)
+     *
+     * Public để lệnh `credit-card:seed-templates` gọi riêng (kèm `$onlySlugs`) trên DB đang chạy.
      */
-    private function seedResearchedTemplates(array $banks, array $categories, array $combos): void
+    public function seedResearchedTemplates(array $banks, array $categories, array $combos): void
     {
 
         $plans = [
@@ -2686,6 +2688,148 @@ class CreditCardSeeder extends Seeder
                         'rules' => [
                             ['category' => 'shopee', 'percent' => '5.000', 'cap_cat' => 400000, 'counts_cap' => true],
                             ['combo' => 'shinhan-hi-point-sieu-thi-am-thuc-quoc-te', 'percent' => '2.000', 'cap_cat' => 200000, 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // MSB VISA TRAVEL
+            // -----------------------------------------------------------------
+            // Nguồn: MSB "Điều khoản điều kiện hoàn tiền cho chủ thẻ tín dụng MSB
+            // Visa Travel" (TnC-hoan-tien-the-Visa-Travel-202604-1.pdf, tra
+            // 20/11/2026). Hoàn 6% (điểm Loyalty, 1 điểm = 1đ) cho 6 lĩnh vực: ăn
+            // uống Ở NƯỚC NGOÀI (5812–5814), khách sạn (7011), hàng không (4511,
+            // 4582, 3000–3298), phương tiện giao thông (4121, 4131, 4011, 4111,
+            // 4112, 4789), cửa hàng miễn thuế (5309), du lịch (4722). Chi tiêu
+            // khác không hoàn. Tối đa 600.000đ/kỳ sao kê dùng chung.
+            // Giới hạn mô hình: "ăn uống ở nước ngoài" xấp xỉ bằng danh mục Chi
+            // tiêu nước ngoài Offline (mua sắm ở nước ngoài bị tính 6% nếu user
+            // chọn danh mục này); ngưỡng đổi điểm 600.000 và hạn 12 tháng không
+            // cấu hình.
+            [
+                'slug' => 'msb-visa-travel',
+                'name' => 'MSB Visa Travel',
+                'sort_order' => 82,
+                'bank' => 'msb',
+                'match' => 'travel',
+                'description' => 'MSB Visa Travel: hoàn 6% (điểm Loyalty, 1 điểm = 1đ) cho ăn uống ở nước ngoài, khách sạn, hàng không, phương tiện giao thông (Grab, Be, taxi…), cửa hàng miễn thuế, du lịch (Traveloka, Agoda, Booking…); chi tiêu khác không hoàn; tối đa 600.000đ/kỳ sao kê. Đủ 600.000 điểm mới đổi được, điểm hết hạn sau 12 tháng.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '600000.00',
+                        'fallback' => [
+                            'percent' => '0.000',
+                            'counts_cap' => false,
+                        ],
+                        'rules' => [
+                            ['category' => 'chi-tieu-nuoc-ngoai-offline', 'percent' => '6.000', 'counts_cap' => true],
+                            ['category' => 've-may-bay-du-lich', 'percent' => '6.000', 'counts_cap' => true],
+                            ['category' => 'khach-san-luu-tru', 'percent' => '6.000', 'counts_cap' => true],
+                            ['category' => 'goi-xe-di-chuyen', 'percent' => '6.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // EXIMBANK VISA PLATINUM CASH BACK
+            // -----------------------------------------------------------------
+            // Nguồn: Eximbank "Điều kiện và điều khoản chương trình hoàn tiền cho
+            // chủ thẻ Visa Platinum Cash Back" (hiệu lực từ 01/07/2025 — bản mới
+            // nhất tìm được, tra 20/11/2026). Bệnh viện (8062) 8%, giáo dục (8211,
+            // 8220, 8299) 8%, nhà hàng (5812–5814) 5%, bảo hiểm (6300) 3%, taxi/gọi
+            // xe (4121) 5%, chi tiêu khác 0,3%; tối đa 1.000.000đ/tháng (tháng
+            // dương lịch). Giới hạn mô hình: "mức tối thiểu để hoàn tiền 100.000đ/
+            // tháng" không cấu hình.
+            [
+                'slug' => 'eximbank-visa-platinum-cashback',
+                'name' => 'Eximbank Visa Platinum Cash Back',
+                'sort_order' => 83,
+                'bank' => 'eib',
+                'match' => 'cash',
+                'description' => 'Eximbank Visa Platinum Cash Back (thể lệ hiệu lực 01/07/2025): bệnh viện 8%, giáo dục 8%, nhà hàng 5%, taxi/gọi xe công nghệ 5%, bảo hiểm 3%, chi tiêu khác 0,3%; tối đa 1.000.000đ/tháng dương lịch. Mức tối thiểu để được hoàn 100.000đ/tháng không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '1000000.00',
+                        'fallback' => [
+                            'percent' => '0.300',
+                            'counts_cap' => true,
+                        ],
+                        'rules' => [
+                            ['category' => 'y-te-benh-vien', 'percent' => '8.000', 'counts_cap' => true],
+                            ['category' => 'giao-duc-hoc-phi', 'percent' => '8.000', 'counts_cap' => true],
+                            ['category' => 'am-thuc-an-uong', 'percent' => '5.000', 'counts_cap' => true],
+                            ['category' => 'goi-xe-di-chuyen', 'percent' => '5.000', 'counts_cap' => true],
+                            ['category' => 'bao-hiem', 'percent' => '3.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // SEABANK VISA FLEXCARD
+            // -----------------------------------------------------------------
+            // Nguồn: SeABank "Ưu đãi hoàn tiền thẻ tín dụng VISA FlexCard"
+            // (PDF trên trang sản phẩm, ra mắt 23/10/2026; tra 20/11/2026). Chủ thẻ
+            // chọn 1–3 trong 6 danh mục mỗi kỳ sao kê: siêu thị/tiện lợi 15%, mua
+            // sắm trực tuyến (TikTok 10%, còn lại 1%), ăn uống 5814 8%, giáo dục 5%,
+            // bảo hiểm 3%/2%, du lịch 3% nước ngoài/2% nội địa. Ngoài danh mục đã
+            // chọn: 0%. Chỉ hoàn khi tổng chi tiêu tháng ≥ 5 triệu; trần chung theo
+            // chi tiêu tháng: < 10tr 300.000đ, 10–50tr 600.000đ, > 50tr 1.000.000đ.
+            // Mẫu để danh mục MẶC ĐỊNH của ngân hàng (Mua sắm trực tuyến); user đổi
+            // theo danh mục đã chọn trên SeAMobile (xem option_hint).
+            // Giới hạn mô hình: bậc nửa mở [min, max) ⇒ đúng 50.000.000đ rơi vào
+            // bậc 1 triệu (thể lệ: 600.000đ); bội số 50.000 điểm không mô phỏng.
+            [
+                'slug' => 'seabank-visa-flexcard',
+                'name' => 'SeABank Visa FlexCard',
+                'sort_order' => 84,
+                'bank' => 'seab',
+                'match' => 'flexcard',
+                'description' => 'SeABank Visa FlexCard (thể lệ ra mắt 23/10/2026): chọn 1–3 trong 6 danh mục mỗi kỳ sao kê — siêu thị/cửa hàng tiện lợi 15%, mua sắm trực tuyến (TikTok 10%, còn lại 1%), ăn uống (MCC 5814) 8%, giáo dục 5%, bảo hiểm 3% (đối tác SeABank)/2%, du lịch 3% nước ngoài/2% nội địa; ngoài danh mục đã chọn 0%. Chỉ hoàn khi tổng chi tiêu tháng từ 5 triệu; tối đa 300.000đ (dưới 10 triệu), 600.000đ (10–50 triệu), 1.000.000đ (trên 50 triệu). Mẫu đặt danh mục mặc định của ngân hàng: Mua sắm trực tuyến. Hoàn theo bội số 50.000 điểm: không cấu hình.',
+                'tiers' => [
+                    [
+                        'name' => 'Dưới 5 triệu (chưa đủ điều kiện)',
+                        'min' => 0,
+                        'max' => 5000000,
+                        'cap' => null,
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Từ 5 đến dưới 10 triệu',
+                        'min' => 5000000,
+                        'max' => 10000000,
+                        'cap' => '300000.00',
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [
+                            ['category' => 'tiktok', 'percent' => '10.000', 'counts_cap' => true],
+                            ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '1.000', 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Từ 10 đến 50 triệu',
+                        'min' => 10000000,
+                        'max' => 50000000,
+                        'cap' => '600000.00',
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [
+                            ['category' => 'tiktok', 'percent' => '10.000', 'counts_cap' => true],
+                            ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '1.000', 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Trên 50 triệu',
+                        'min' => 50000000,
+                        'max' => null,
+                        'cap' => '1000000.00',
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [
+                            ['category' => 'tiktok', 'percent' => '10.000', 'counts_cap' => true],
+                            ['combo' => 'combo-mua-sam-truc-tuyen', 'percent' => '1.000', 'counts_cap' => true],
                         ],
                     ],
                 ],

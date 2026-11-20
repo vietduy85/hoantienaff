@@ -76,6 +76,10 @@
             'initial' => $initial,
         ])
 
+        {{-- Ánh xạ MCC → danh mục của mẫu (thu gọn; Admin sửa ngay tại đây). --}}
+        <x-credit-card.mcc-category-map
+            :url="\Illuminate\Support\Js::from(route('credit-cards.api.mcc-maps.template', ['template' => $template['id']]))->toHtml()" />
+
         {{-- Lịch sử phiên bản --}}
         <div id="versions" class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div class="px-4 sm:px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-2">

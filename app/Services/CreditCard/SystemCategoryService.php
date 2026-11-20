@@ -162,6 +162,11 @@ class SystemCategoryService
             return $slug;
         }
 
+        // Ba danh mục đặc biệt được engine nhận diện bằng slug ⇒ không cho đổi.
+        if (in_array($category->slug, SpendCategoryTreatment::SLUGS, true)) {
+            throw new InvalidArgumentException('Không đổi được slug của danh mục hệ thống đặc biệt "'.$category->name.'".');
+        }
+
         if ($this->slugExists($slug, $category)) {
             throw new InvalidArgumentException(sprintf('Slug "%s" đã tồn tại trong danh mục hệ thống.', $slug));
         }
@@ -219,6 +224,10 @@ class SystemCategoryService
     public function deleteSystemCategory(Category $category): array
     {
         $this->assertSystem($category);
+
+        if (in_array($category->slug, SpendCategoryTreatment::SLUGS, true)) {
+            throw new LogicException('Không xoá được danh mục hệ thống đặc biệt "'.$category->name.'" — hệ thống dùng nó để tính hoàn tiền theo MCC.');
+        }
 
         return DB::connection('creditcard')->transaction(function () use ($category): array {
             $usage = $this->usageOf($category);

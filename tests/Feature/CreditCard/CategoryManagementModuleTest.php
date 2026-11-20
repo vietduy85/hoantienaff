@@ -5,6 +5,7 @@ namespace Tests\Feature\CreditCard;
 use App\Models\CreditCard\Category;
 use App\Models\User;
 use App\Services\CreditCard\CategoryService;
+use App\Services\CreditCard\SpendCategoryTreatment;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\InteractsWithCreditCardDatabase;
 use Tests\TestCase;
@@ -115,11 +116,14 @@ class CategoryManagementModuleTest extends TestCase
 
         $response = $this->actingAs($this->owner)->getJson(route('credit-cards.api.categories.index'));
 
+        // 19 danh mục chuẩn + 3 danh mục đặc biệt do migration 19/11/2026 tạo sẵn.
         $response->assertOk()
-            ->assertJsonCount(19, 'system_categories')
+            ->assertJsonCount(22, 'system_categories')
             ->assertJsonCount(0, 'user_categories');
 
-        $slugs = collect($response->json('system_categories'))->pluck('slug')->all();
+        $all = collect($response->json('system_categories'))->pluck('slug');
+        $this->assertEqualsCanonicalizing(SpendCategoryTreatment::SLUGS, $all->intersect(SpendCategoryTreatment::SLUGS)->values()->all());
+        $slugs = $all->reject(fn ($slug) => in_array($slug, SpendCategoryTreatment::SLUGS, true))->values()->all();
         $this->assertSame(array_keys($canonical), $slugs, 'Danh sách slug hệ thống phải khớp danh sách chuẩn.');
 
         // 4 sàn + "Sàn thương mại điện tử" là các danh mục RIÊNG BIỆT.
@@ -144,6 +148,9 @@ class CategoryManagementModuleTest extends TestCase
             ->getJson(route('credit-cards.api.categories.index'))
             ->assertOk()
             ->json('system_categories');
+
+        // Bỏ 3 danh mục đặc biệt luôn có sẵn (migration 19/11/2026).
+        $system = collect($system)->reject(fn ($c) => in_array($c['slug'], SpendCategoryTreatment::SLUGS, true))->values()->all();
 
         $this->assertCount(1, $system);
         $this->assertSame('am-thuc-an-uong', $system[0]['slug']);

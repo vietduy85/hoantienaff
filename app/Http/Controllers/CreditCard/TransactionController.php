@@ -66,6 +66,21 @@ class TransactionController extends Controller
             }
         }
 
+        // MCC lệch danh mục / không có trong bảng ánh xạ của thẻ: chưa lưu, trả 409 để
+        // client hỏi user (Đồng ý · Giữ danh mục bạn chọn · Nhập MCC khác · Bỏ trống MCC).
+        // Đồng ý ⇒ gửi lại `mcc_ack`; Giữ danh mục ⇒ gửi lại `mcc_keep`.
+        if (! $request->mccAck()) {
+            $mccCheck = $this->transactions->mccConfirmation($card, $payload);
+
+            if ($mccCheck !== null) {
+                return response()->json([
+                    'message' => $mccCheck['message'],
+                    'mcc_confirm' => true,
+                    'mcc_check' => $mccCheck,
+                ], 409);
+            }
+        }
+
         // Cảnh báo trùng: chưa lưu, trả 409 kèm token của ĐÚNG tập trùng hiện tại.
         // Chỉ khi client gửi lại đúng token (`duplicate_ack`) mới ghi — server
         // tính lại tập trùng mỗi lần nên không "tin" cảnh báo cũ.
@@ -105,7 +120,7 @@ class TransactionController extends Controller
             }
         }
 
-        $transaction = $this->transactions->create($card, $payload);
+        $transaction = $this->transactions->create($card, $payload + ['mcc_keep' => $request->mccKeep()]);
 
         $this->transactions->rememberSubmission($card, $payload, $submissionId, $transaction);
 

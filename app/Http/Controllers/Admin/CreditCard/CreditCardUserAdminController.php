@@ -150,6 +150,7 @@ class CreditCardUserAdminController extends Controller
             ->groupBy('user_id');
 
         return view('admin.credit-card-users.index', [
+            'activity' => $this->activityStats($cc),
             'rows' => $rows,
             'users' => $users,
             'cards' => $cards,
@@ -161,6 +162,66 @@ class CreditCardUserAdminController extends Controller
             'dir' => $dir,
             'search' => $search,
         ]);
+    }
+
+    /**
+     * Hoạt động hôm nay / tuần này / tháng này so với kỳ trước, tính CÙNG KHOẢNG ĐÃ TRÔI QUA
+     * (hôm nay đến giờ này so với hôm qua đến cùng giờ; tuần từ thứ Hai; tháng từ ngày 1) để
+     * so sánh công bằng khi kỳ hiện tại chưa hết. Nửa mở [start, end).
+     *   - Người dùng mới: người thêm thẻ ĐẦU TIÊN trong khoảng.
+     *   - Thẻ: thẻ được thêm (kể cả đã xoá sau đó — như ô tổng "Thẻ").
+     *   - Giao dịch: giao dịch được nhập (không tính đã xoá — như ô tổng "Giao dịch").
+     *   - Lượt dùng AI: mỗi lần ghi âm / gửi ảnh (thẻ + Sổ thu chi).
+     *   - Link đã tạo: mọi link hoàn tiền được tạo trên toàn hệ thống (như cột "Link đã tạo").
+     *
+     * @return array<string, array{label: string, metrics: array<string, array{now: int, prev: int}>}>
+     */
+    private function activityStats(\Illuminate\Database\Connection $cc): array
+    {
+        $now = now()->toImmutable();
+        $windows = [
+            'day' => ['Hôm nay', 'hôm qua', $now->startOfDay(), $now->subDay()->startOfDay(), $now->subDay()],
+            'week' => ['Tuần này', 'tuần trước', $now->startOfWeek(), $now->subWeek()->startOfWeek(), $now->subWeek()],
+            'month' => ['Tháng này', 'tháng trước', $now->startOfMonth(), $now->startOfMonth()->subMonth(), $now->subMonthNoOverflow()],
+        ];
+        $from = min(array_map(fn ($w) => $w[3], $windows))->toDateTimeString();
+
+        // Một query mỗi chỉ số: SUM(CASE...) cho 6 khoảng (now + prev của 3 kỳ).
+        $sums = function ($query, string $column) use ($windows, $now): array {
+            $select = [];
+            $bindings = [];
+            foreach ($windows as $key => [, , $start, $prevStart, $prevEnd]) {
+                $select[] = "COALESCE(SUM(CASE WHEN {$column} >= ? AND {$column} < ? THEN 1 ELSE 0 END), 0) as {$key}_now";
+                $select[] = "COALESCE(SUM(CASE WHEN {$column} >= ? AND {$column} < ? THEN 1 ELSE 0 END), 0) as {$key}_prev";
+                array_push($bindings, $start->toDateTimeString(), $now->toDateTimeString(), $prevStart->toDateTimeString(), $prevEnd->toDateTimeString());
+            }
+
+            return (array) $query->selectRaw(implode(', ', $select), $bindings)->first();
+        };
+
+        $firstCards = $cc->table('credit_card_user_cards')->groupBy('user_id')->selectRaw('MIN(created_at) as first_at');
+
+        $data = [
+            'users' => ['Người dùng mới', $sums($cc->query()->fromSub($firstCards, 'f')->where('first_at', '>=', $from), 'first_at')],
+            'cards' => ['Thẻ', $sums($cc->table('credit_card_user_cards')->where('created_at', '>=', $from), 'created_at')],
+            'transactions' => ['Giao dịch', $sums($cc->table('credit_card_transactions')->whereNull('deleted_at')->where('created_at', '>=', $from), 'created_at')],
+            'ai' => ['Lượt dùng AI', $sums(GeminiUsageLog::query()->toBase()->where('created_at', '>=', $from), 'created_at')],
+            'links' => ['Link đã tạo', $sums(LinkRequest::query()->toBase()->where('created_at', '>=', $from), 'created_at')],
+        ];
+
+        $result = [];
+        foreach ($windows as $key => [$label, $prevLabel]) {
+            $result[$key] = ['label' => $label, 'prev_label' => $prevLabel, 'metrics' => []];
+            foreach ($data as $metric => [$metricLabel, $row]) {
+                $result[$key]['metrics'][$metric] = [
+                    'label' => $metricLabel,
+                    'now' => (int) ($row[$key.'_now'] ?? 0),
+                    'prev' => (int) ($row[$key.'_prev'] ?? 0),
+                ];
+            }
+        }
+
+        return $result;
     }
 
     /**

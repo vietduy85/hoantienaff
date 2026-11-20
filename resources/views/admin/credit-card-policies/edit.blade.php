@@ -71,5 +71,13 @@
             'submitLabel' => ($cloneMode ?? false) ? 'Lưu thành chính sách mới' : 'Lưu phiên bản mới',
             'sourceVersionId' => $sourceVersionId ?? null,
         ])
+
+        {{-- Ánh xạ MCC → danh mục (thu gọn). Sửa: Admin sửa ngay tại đây. Clone: hiện ánh xạ
+             của chính sách GỐC ở chế độ chỉ xem — khi lưu, bảng được chép sang chính sách mới. --}}
+        <x-credit-card.mcc-category-map
+            :url="\Illuminate\Support\Js::from(route('credit-cards.api.mcc-maps.template', ['template' => $templateId]))->toHtml()"
+            :editable="! ($cloneMode ?? false)"
+            :note="($cloneMode ?? false) ? 'Đây là ánh xạ của chính sách gốc. Khi lưu, bảng này được sao chép sang chính sách mới; sau đó sửa ở trang Chỉnh sửa của chính sách mới.' : null" />
+
     </div>
 </x-app-layout>
