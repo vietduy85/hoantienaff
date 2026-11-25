@@ -30,10 +30,27 @@
 
     <div class="py-6 px-4 max-w-[1400px] mx-auto space-y-4 pb-40" data-testid="cc-users">
         {{-- Tổng --}}
-        <div class="grid grid-cols-3 gap-3">
-            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4">
-                <p class="text-xs sm:text-sm text-gray-500">Người dùng</p>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4"
+                 title="Có thao tác với thẻ tín dụng trong {{ $summary['active_days'] }} ngày gần nhất: mở trang thẻ / form nhập, nhập hoặc xoá giao dịch, thêm thẻ hoặc dùng AI nhập giao dịch">
+                <p class="text-xs sm:text-sm text-gray-500">Thường xuyên ({{ $summary['active_days'] }} ngày)</p>
+                <p class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight" data-testid="cc-users-total-active">{{ $fmt($summary['active_users']) }}</p>
+                <p class="text-xs text-gray-400 mt-0.5">người dùng</p>
+            </div>
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4" title="Người dùng đã thêm ít nhất 1 thẻ">
+                <p class="text-xs sm:text-sm text-gray-500">Đã thêm thẻ</p>
                 <p class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight" data-testid="cc-users-total-users">{{ $fmt($summary['users']) }}</p>
+                <p class="text-xs text-gray-400 mt-0.5">người dùng</p>
+            </div>
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4" title="Người dùng đã nhập ít nhất 1 giao dịch thẻ (không tính giao dịch đã xoá)">
+                <p class="text-xs sm:text-sm text-gray-500">Đã nhập giao dịch</p>
+                <p class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight" data-testid="cc-users-total-tx-users">{{ $fmt($summary['tx_users']) }}</p>
+                <p class="text-xs text-gray-400 mt-0.5">người dùng</p>
+            </div>
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4" title="Người dùng đã nhập giao dịch thẻ bằng giọng nói hoặc hình ảnh (không tính Sổ thu chi)">
+                <p class="text-xs sm:text-sm text-gray-500">Đã dùng AI nhập GD thẻ</p>
+                <p class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight" data-testid="cc-users-total-ai-users">{{ $fmt($summary['ai_users']) }}</p>
+                <p class="text-xs text-gray-400 mt-0.5">người dùng</p>
             </div>
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4">
                 <p class="text-xs sm:text-sm text-gray-500">Thẻ</p>
@@ -62,13 +79,14 @@
                             <div class="flex items-center justify-between gap-2 py-1.5 text-sm" data-testid="cc-users-activity-{{ $periodKey }}-{{ $metricKey }}">
                                 <dt class="text-gray-500">{{ $m['label'] }}</dt>
                                 <dd class="flex items-baseline gap-2 whitespace-nowrap">
-                                    <b class="text-gray-900">{{ $fmt($m['now']) }}</b>
+                                    @php $unit = ($m['money'] ?? false) ? 'đ' : ''; @endphp
+                                    <b class="text-gray-900">{{ $fmt($m['now']) }}{{ $unit }}</b>
                                     <span class="text-xs w-24 text-right {{ $diff > 0 ? 'text-emerald-600' : ($diff < 0 ? 'text-red-600' : 'text-gray-400') }}"
-                                          title="{{ ucfirst($period['prev_label']) }} cùng kỳ: {{ $fmt($m['prev']) }}">
+                                          title="{{ ucfirst($period['prev_label']) }} cùng kỳ: {{ $fmt($m['prev']) }}{{ $unit }}">
                                         @if ($diff === 0)
                                             =
                                         @else
-                                            {{ $diff > 0 ? '▲' : '▼' }} {{ $fmt(abs($diff)) }}{{ $pct !== null ? ' ('.($pct > 0 ? '+' : '').$pct.'%)' : '' }}
+                                            {{ $diff > 0 ? '▲' : '▼' }} {{ $fmt(abs($diff)) }}{{ $unit }}{{ $pct !== null ? ' ('.($pct > 0 ? '+' : '').$pct.'%)' : '' }}
                                         @endif
                                     </span>
                                 </dd>

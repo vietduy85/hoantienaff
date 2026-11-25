@@ -46,6 +46,8 @@
             'mccOptions' => $mccOptions,
             'cardColors' => $cardColors,
             'palette' => $palette,
+            'openCard' => $openCard ?? null,
+            'optimizeCategoryIds' => collect($optimizeCategories)->pluck('id')->all(),
         ]))"
          style="display:flex;flex-direction:column;gap:16px">
 
@@ -149,13 +151,10 @@
                         <input type="checkbox" x-model="need.splittable">
                         <span>Có thể chia nhỏ số tiền cho nhiều thẻ</span>
                     </label>
-                    @if (auth()->user()?->isAdmin())
-                        {{-- Đang thử nghiệm: chỉ Admin thấy. Server cũng bỏ qua cờ với user thường. --}}
-                        <label class="cs-split-tick" data-testid="compare-include-fee">
-                            <input type="checkbox" x-model="need.include_fee">
-                            <span>Tính phí thường niên (quy về tháng) · Admin thử nghiệm</span>
-                        </label>
-                    @endif
+                    <label class="cs-split-tick" data-testid="compare-include-fee">
+                        <input type="checkbox" x-model="need.include_fee">
+                        <span>Tính phí thường niên (quy về tháng)</span>
+                    </label>
                     <p class="cs-err" x-show="fieldErrors.amount" x-cloak x-text="fieldErrors.amount"></p>
                 </div>
 
@@ -369,6 +368,7 @@
                                                 </span>
                                                 <span class="d warn" x-show="row.mcc_verdict === 'outside'" x-cloak
                                                       x-text="'⚠ MCC ' + result.scenario.mcc + ' ngoài nhóm ưu đãi — chỉ hưởng mức cơ bản.'"></span>
+                                                @include('credit-card.partials.open-card-link', ['tid' => 'row.template_id'])
                                             </span>
                                             <span class="e">
                                                 <span x-text="'+' + ccMoneyVnd(row.cashback)"></span>
@@ -380,6 +380,7 @@
                                             @include('credit-card.partials.compare-tiers')
                                             <p class="d" x-show="row.assumption" x-text="row.assumption"></p>
                                             <p class="d warn" x-show="row.qualification_notice" x-text="row.qualification_notice"></p>
+                                            <p class="d warn" x-show="row.choice_hint" x-cloak x-text="row.choice_hint" data-testid="market-choice-hint"></p>
                                         </div>
                                     </details>
                                 </template>
@@ -388,6 +389,7 @@
                                     <b style="color:var(--ink)" x-text="marketGapLabel()"></b>
                                 </div>
                             </div>
+                            @include('credit-card.partials.open-card-sale-bar', ['names' => 'result.market_cards.map((r) => r.name)'])
                         </div>
                     </div>
                 </template>
@@ -452,7 +454,7 @@
                 <p class="muted" style="margin:-4px 0 0;font-size:12px" x-text="coveredText()"></p>
 
                 <ul class="cs-rows">
-                    @foreach ($categories as $category)
+                    @foreach ($optimizeCategories as $category)
                         <li class="row"
                             x-show="! budget.filter || String(@js($category['label'])).toLowerCase().includes(budget.filter.toLowerCase())">
                             <span class="nm">
@@ -535,19 +537,16 @@
                                 quá trình tối ưu, không phải cắt bớt sau khi tính.
                             </span>
                         </label>
-                        @if (auth()->user()?->isAdmin())
-                            {{-- Đang thử nghiệm: chỉ Admin thấy. Server cũng bỏ qua cờ với user thường. --}}
-                            <label class="cs-split-tick" style="margin:0" data-testid="optimize-include-fee">
-                                <input type="checkbox" x-model="budget.include_fee">
-                                <span>
-                                    Tính phí thường niên (quy về tháng) · Admin thử nghiệm
-                                    <span class="muted" style="display:block;font-weight:400;font-size:12px">
-                                        Trừ phí năm/12 của mỗi thẻ trong phương án (miễn nếu chi tiêu tháng × 12 đạt mức miễn phí)
-                                        rồi xếp hạng theo hoàn tiền ròng.
-                                    </span>
+                        <label class="cs-split-tick" style="margin:0" data-testid="optimize-include-fee">
+                            <input type="checkbox" x-model="budget.include_fee">
+                            <span>
+                                Tính phí thường niên (quy về tháng)
+                                <span class="muted" style="display:block;font-weight:400;font-size:12px">
+                                    Trừ phí năm/12 của mỗi thẻ trong phương án (miễn nếu chi tiêu tháng × 12 đạt mức miễn phí)
+                                    rồi xếp hạng theo hoàn tiền ròng.
                                 </span>
-                            </label>
-                        @endif
+                            </span>
+                        </label>
                     </div>
                 </details>
 
@@ -688,6 +687,7 @@
                                                     <span x-show="card.bank_name" x-text="card.bank_name"></span>
                                                     <span x-show="card.tier_label" x-text="(card.bank_name ? ' · ' : '') + card.tier_label"></span>
                                                 </p>
+                                                @include('credit-card.partials.open-card-link', ['tid' => 'card.template_id', 'show' => '! card.is_owned'])
                                             </div>
                                             <div class="text-right shrink-0">
                                                 <p class="font-bold text-emerald-700 tabular-nums" x-text="ccMoneyVnd(card.total_cashback)"></p>
@@ -704,8 +704,14 @@
 
                                         {{-- Điều kiện hoàn tiền: liệt kê TỪNG điều kiện (tier + đặc biệt)
                                              ngay dưới tên/thẻ, trước danh sách danh mục phân bổ. --}}
+                                        {{-- Thẻ không có điều kiện nào: chỉ ghi gọn "Không có". --}}
+                                        <p class="mt-2 text-xs text-gray-500"
+                                           x-show="card.spending_condition && card.spending_condition.conditions && card.spending_condition.conditions.length && card.spending_condition.conditions.every(c => c.status === 'none')">
+                                            Điều kiện hoàn tiền: <span class="font-medium text-gray-700">Không có</span>
+                                        </p>
+
                                         <div class="mt-2 rounded-lg border border-gray-100 bg-gray-50/60 p-2"
-                                             x-show="card.spending_condition && card.spending_condition.conditions && card.spending_condition.conditions.length">
+                                             x-show="card.spending_condition && card.spending_condition.conditions && card.spending_condition.conditions.some(c => c.status !== 'none')">
                                             <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Điều kiện hoàn tiền</p>
 
                                             <ul class="mt-1 space-y-1">
@@ -787,6 +793,8 @@
                                     </li>
                                 </template>
                             </ul>
+
+                            @include('credit-card.partials.open-card-sale-bar', ['names' => 'plan.cards.filter((c) => ! c.is_owned).map((c) => c.name)'])
 
                             {{-- Bảng phân bổ theo danh mục --}}
                             <div x-show="plan.category_breakdown && plan.category_breakdown.length"
@@ -1123,6 +1131,7 @@
         {{-- ================= CHẾ ĐỘ 3 — TÌM THẺ THEO QUYỀN LỢI ================= --}}
         @include('credit-card.partials.benefit-search')
 
+        @include('credit-card.partials.open-card-sale-modal')
     </div>
 
     @once
@@ -1228,6 +1237,42 @@
                     runTimer: null,
                     cardColors: config.cardColors ?? {},
                     palette: config.palette ?? ['#667085'],
+                    onHashChange: null,
+                    /** Nút mở thẻ (chỉ người được phép thấy — xem CardOpeningInfoService); null ⇒ ẩn hết. */
+                    openCard: config.openCard ?? null,
+                    sale: { open: false, choices: [], picked: '', copied: false },
+
+                    /** Link "Mở thẻ online" của mẫu thẻ (rỗng ⇒ thẻ không có / admin tắt). */
+                    onlineUrl(templateId) {
+                        return (templateId && this.openCard?.online?.[templateId]) || '';
+                    },
+
+                    /** Mở popup Liên hệ Sale; `names` = các thẻ đang được đề xuất để khách chọn. */
+                    openSale(names) {
+                        if (!this.openCard?.sale) return;
+                        this.sale.choices = [...new Set((names ?? []).filter(Boolean))];
+                        this.sale.picked = this.sale.choices[0] ?? '';
+                        this.sale.copied = false;
+                        this.sale.open = true;
+                    },
+
+                    saleMessage() {
+                        return this.sale.picked
+                            ? 'Tôi muốn mở thẻ ' + this.sale.picked + ', nhờ bạn tư vấn giúp.'
+                            : 'Tôi cần tư vấn mở thẻ tín dụng.';
+                    },
+
+                    /** Zalo không cho điền sẵn tin nhắn qua link ⇒ chép sẵn câu để khách dán. */
+                    copySaleMessage() {
+                        try {
+                            navigator.clipboard?.writeText(this.saleMessage()).then(() => { this.sale.copied = true; }).catch(() => {});
+                        } catch (e) {}
+                    },
+
+                    destroy() {
+                        if (this.onHashChange) window.removeEventListener('hashchange', this.onHashChange);
+                        clearTimeout(this.runTimer);
+                    },
 
                     init() {
                         if (config.initialTab === 'optimize' || window.location.hash === '#toi-uu') {
@@ -1265,9 +1310,11 @@
                         this.$watch('need.splittable', () => this.autoRun());
                         this.$watch('need.include_fee', () => this.autoRun());
 
-                        window.addEventListener('hashchange', () => {
+                        // Giữ tham chiếu để destroy() gỡ (chuyển trang không tải lại ⇒ không để sót listener cũ).
+                        this.onHashChange = () => {
                             this.tab = { '#toi-uu': 'optimize', '#quyen-loi': 'benefits' }[window.location.hash] ?? 'need';
-                        });
+                        };
+                        window.addEventListener('hashchange', this.onHashChange);
 
                         if (config.initialProfileId && this.profiles.some((p) => p.id === config.initialProfileId)) {
                             this.load.profileId = String(config.initialProfileId);
@@ -1390,9 +1437,12 @@
                     /** Ghi đè toàn bộ ô số tiền bằng bộ mới (danh mục không có trong bộ về trống). */
                     applyAmounts(amounts) {
                         const next = {};
+                        // Bộ chi tiêu / báo cáo có thể chứa danh mục đã ẩn khỏi bảng Tối ưu
+                        // (Lương, Phí, Hoàn tiền…) ⇒ bỏ qua để không âm thầm gửi đi.
+                        const allowed = new Set((config.optimizeCategoryIds ?? []).map(String));
 
                         for (const [categoryId, amount] of Object.entries(amounts ?? {})) {
-                            if (Number(amount) > 0) {
+                            if (Number(amount) > 0 && (! allowed.size || allowed.has(String(categoryId)))) {
                                 next[categoryId] = Number(amount);
                             }
                         }

@@ -115,12 +115,12 @@
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Bắt đầu hiện</label>
-            <input type="datetime-local" name="start_at" value="{{ $dateValue('start_at') }}" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+            <x-vi-date mode="datetime" name="start_at" :value="$dateValue('start_at')" aria-label="Bắt đầu hiện" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg" />
             <p class="mt-1 text-xs text-gray-400">Trống = hiện ngay</p>
         </div>
         <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Tự ẩn lúc</label>
-            <input type="datetime-local" name="end_at" value="{{ $dateValue('end_at') }}" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+            <x-vi-date mode="datetime" name="end_at" :value="$dateValue('end_at')" aria-label="Tự ẩn lúc" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg" />
             <p class="mt-1 text-xs text-gray-400">Trống = không hạn. VD: hết đợt x3 lúc 23:59</p>
         </div>
         <div>

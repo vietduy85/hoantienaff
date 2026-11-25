@@ -312,7 +312,7 @@
                                     @isset($t['open']) mở Reels {{ $sec($t['open']) }} ({{ $t['reused'] ? 'dùng lại tab' : 'tải trang mới' }}) · @endisset
                                     @isset($t['composer']) ô bình luận {{ $sec($t['composer']) }} · @endisset
                                     @isset($t['type']) gõ {{ $sec($t['type']) }} · @endisset
-                                    @isset($t['confirm']) Facebook xác nhận {{ $sec($t['confirm']) }} @endisset
+                                    @isset($t['confirm']) Facebook xác nhận {{ $sec($t['confirm']) }}@isset($t['appear']) (comment hiện sau {{ $sec($t['appear']) }}, chờ hết "Posting…" {{ $sec(max(0, $t['confirm'] - $t['appear'])) }})@endisset @endisset
                                     @php($wait = $entry['items']->first()?->waitSeconds())
                                     @if ($wait !== null) — user chờ tổng {{ $wait }} giây @endif
                                 </p>

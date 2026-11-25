@@ -251,7 +251,9 @@ class TransactionHistoryPageTest extends TestCase
             ->getContent();
 
         $this->assertStringContainsString('data-testid="edit-transaction"', $html);
-        $this->assertStringContainsString('x-model="form.transaction_date"', $html);
+        // Ô ngày `<x-vi-date>` (dd/mm/yyyy): đọc qua x-effect, ghi lại khi gõ/chọn lịch.
+        $this->assertStringContainsString('x-effect="setValue(form.transaction_date)"', $html);
+        $this->assertStringContainsString('form.transaction_date = v;', $html);
         $this->assertStringContainsString('ccMoneyToDisplay(form.amount)', $html);
         $this->assertStringContainsString('x-model="form.category_id"', $html);
         $this->assertStringContainsString('x-model="form.note"', $html);

@@ -1,13 +1,24 @@
-{{--
-    Icon nét của module Thẻ tín dụng (bộ icon của bản thiết kế "Tổng quan").
+<?php
 
-    Dùng: <x-credit-card.icon name="plus" :size="18" />
-    Inline SVG thay vì sprite `<use href>` để mỗi icon tự đứng được trong bất kỳ
-    component nào, không phụ thuộc một sprite phải in sẵn ở đầu trang.
---}}
-@props(['name', 'size' => 18])
-@php
-    $paths = [
+namespace App\View\Components\CreditCard;
+
+use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\View\Component;
+
+/**
+ * Icon nét của module Thẻ tín dụng (bộ icon của bản thiết kế "Tổng quan").
+ *
+ * Dùng: <x-credit-card.icon name="plus" :size="18" />
+ * Inline SVG thay vì sprite `<use href>` để mỗi icon tự đứng được trong bất kỳ
+ * component nào, không phụ thuộc một sprite phải in sẵn ở đầu trang.
+ *
+ * Trả thẳng HTML thay vì dựng view Blade (trước là component ẩn danh `components/credit-card/icon`):
+ * Tổng quan in ~90 icon, dựng view mỗi lần tốn ~0,4 ms. Markup giữ nguyên như bản Blade cũ.
+ * HTML dựng LÚC IN (toHtml) vì attribute (class, style…) chỉ được gán sau khi render() chạy.
+ */
+class Icon extends Component
+{
+    private const PATHS = [
         'plus' => '<path d="M12 5v14M5 12h14" stroke-width="2.4"/>',
         'grid' => '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
         'file' => '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/>',
@@ -46,10 +57,35 @@
         'pencil' => '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
         'trash' => '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
         'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
-        'filter' =>'<path d="M4 4h16l-6 8v6l-4 2v-8z"/>',
+        'filter' => '<path d="M4 4h16l-6 8v6l-4 2v-8z"/>',
         'sort' => '<path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>',
-        'eye-off' =>'<path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+        'eye-off' => '<path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     ];
-@endphp
-<svg width="{{ $size }}" height="{{ $size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" {{ $attributes }}>{!! $paths[$name] ?? '' !!}</svg>
+
+    public function __construct(
+        public mixed $name,
+        public mixed $size = 18,
+    ) {}
+
+    public function render(): Htmlable
+    {
+        $icon = $this;
+
+        return new class($icon) implements Htmlable
+        {
+            public function __construct(private Icon $icon) {}
+
+            public function toHtml(): string
+            {
+                return $this->icon->svg();
+            }
+        };
+    }
+
+    public function svg(): string
+    {
+        return '<svg width="'.e($this->size).'" height="'.e($this->size).'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'."\n"
+            .'     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" '.e($this->attributes).'>'
+            .(self::PATHS[$this->name] ?? '').'</svg>'."\n";
+    }
+}

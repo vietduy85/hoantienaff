@@ -35,6 +35,10 @@ class Setting extends Model
     public const REEL_MULTIPLIER_FACEBOOK = 'social.reel.multiplier.facebook';
     public const REEL_MULTIPLIER_INSTAGRAM = 'social.reel.multiplier.instagram';
 
+    /** Trần tỉ lệ HH Sàn (%) sau khi nhân hệ số khuyến mãi. Để trống = ReelRefundEstimator::DEFAULT_MAX_RATE (7,5%). */
+    public const REEL_MAX_RATE_FACEBOOK = 'social.reel.max_rate.facebook';
+    public const REEL_MAX_RATE_INSTAGRAM = 'social.reel.max_rate.instagram';
+
     /** Thông báo chào mừng ở chuông cho user mới: 'true' = mọi user mới; khác = chỉ Admin xem trước. */
     public const WELCOME_NOTICES_ENABLED = 'notices.welcome.enabled';
 

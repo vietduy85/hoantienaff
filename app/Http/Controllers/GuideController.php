@@ -184,6 +184,20 @@ class GuideController extends Controller
             'read_time' => 4,
             'description' => 'Tra mã MCC, chính sách của từng thẻ hoặc thẻ nào hoàn tiền cao cho một danh mục.',
         ],
+        // Thẻ lớn riêng, nằm TRÊN thẻ "Hoàn tiền kép" (thẻ ghim hiện theo thứ tự trong mảng này).
+        'cai-dat-app' => [
+            'module' => 'tips',
+            'featured' => false,
+            'pinned' => true,
+            'pinned_style' => 'app',
+            'view' => 'guide.cai-dat-app',
+            'title' => 'Cài đặt App ra màn hình',
+            'icon' => '📲',
+            'badge' => 'Mới',
+            'badge_color' => 'emerald',
+            'read_time' => 2,
+            'description' => 'Đưa HoanTien.xyz ra màn hình chính như một ứng dụng: mở nhanh một chạm, toàn màn hình. Có hướng dẫn cho iPhone, Android và máy tính.',
+        ],
         'hoan-kep-the-va-aff' => [
             'module' => 'card',
             'featured' => false,

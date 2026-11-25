@@ -21,8 +21,9 @@ use Illuminate\Support\Facades\Log;
  *   - tổng ≈ implied           → confidence 'exact' (snapshot/cache)
  *   - tổng > implied (≤ 5pp)   → 'estimate' (tỉ lệ niêm yết cao hơn thực nhận)
  *   - tầng product luôn 'estimate'
- *   - mọi ứng viên đều thấp hơn thực nhận: thử nhân HH Sàn ×2, ×3 (Shopee thưởng Facebook Reels ×3); khớp trong
- *     0,1 điểm % thì cập nhật tỉ lệ Sàn đã nhân, 'exact', nguồn "<nguồn>*<hệ số>" (pickMultiplied)
+ *   - mọi ứng viên đều thấp hơn thực nhận: thử nhân HH Sàn ×2, ×3 (Shopee thưởng Facebook Reels ×3), rồi HH Sàn
+ *     = trần khuyến mãi 7,5% (thời trang 7% chỉ lên 7,5%); khớp trong 0,1 điểm % thì cập nhật tỉ lệ Sàn đã nhân,
+ *     'exact', nguồn "<nguồn>*<hệ số>" hoặc "<nguồn>*max" (pickMultiplied)
  * Chỉ 'exact' (và dữ liệu CSV có source NULL) được dùng cho thông báo cào xu.
  *
  * Không bao giờ ghi đè tỉ lệ đã có từ CSV, không đụng tiền/ví/cashback.
@@ -53,6 +54,9 @@ class ShopeeOrderCommissionRateFiller
 
     /** Hệ số thử nhân HH Sàn khi hoa hồng thực nhận vượt hẳn mức niêm yết (Facebook Reels thường ×3). */
     private const MULTIPLIERS = [2, 3];
+
+    /** Khuyến mãi Facebook nâng HH Sàn tối đa tới mức này (%): thử thêm khi ×2/×3 không khớp. Nguồn ghi "<nguồn>*max". */
+    private const PROMO_MAX_RATE = \App\Services\Social\ReelRefundEstimator::DEFAULT_MAX_RATE;
 
     /** Sai số khi khớp tỉ lệ đã nhân với hoa hồng thực nhận, điểm % (chặt hơn snapshot vì ra quyết định tự cập nhật). */
     private const MULT_TOL = 0.1;
@@ -305,8 +309,13 @@ class ShopeeOrderCommissionRateFiller
                 continue;
             }
 
-            foreach (self::MULTIPLIERS as $m) {
-                $boosted = $shopee * $m;
+            // ×2, ×3; rồi mức trần khuyến mãi 7,5% (VD thời trang 7% qua Facebook chỉ lên 7,5%). Hòa thì giữ ×m trước.
+            $tries = array_map(fn ($m) => [(string) $m, $shopee * $m], self::MULTIPLIERS);
+            if ($shopee < self::PROMO_MAX_RATE) {
+                $tries[] = ['max', self::PROMO_MAX_RATE];
+            }
+
+            foreach ($tries as [$m, $boosted]) {
                 $gap = abs(($boosted + $seller) - $implied);
                 if ($boosted > 100 || $gap > self::MULT_TOL || ($bestGap !== null && $gap >= $bestGap)) {
                     continue;

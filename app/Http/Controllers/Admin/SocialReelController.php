@@ -49,6 +49,10 @@ class SocialReelController extends Controller
                 SocialReel::FACEBOOK => (string) $accounts->get(Setting::REEL_MULTIPLIER_FACEBOOK),
                 SocialReel::INSTAGRAM => (string) $accounts->get(Setting::REEL_MULTIPLIER_INSTAGRAM),
             ],
+            'maxRates' => [
+                SocialReel::FACEBOOK => (string) $accounts->get(Setting::REEL_MAX_RATE_FACEBOOK),
+                SocialReel::INSTAGRAM => (string) $accounts->get(Setting::REEL_MAX_RATE_INSTAGRAM),
+            ],
             'config' => $config,
             'canEditApi' => (bool) auth()->user()?->hasRole('Admin'),
             'scan' => session(self::SCAN_SESSION_KEY),
@@ -292,15 +296,25 @@ class SocialReelController extends Controller
         $validated = $request->validate([
             'multiplier_facebook' => $rules,
             'multiplier_instagram' => $rules,
+            'max_rate_facebook' => $rules,
+            'max_rate_instagram' => $rules,
         ], [
             'multiplier_facebook.regex' => 'Hệ số Facebook không hợp lệ (VD 1,2).',
             'multiplier_instagram.regex' => 'Hệ số Instagram không hợp lệ (VD 1,2).',
+            'max_rate_facebook.regex' => 'Trần % Facebook không hợp lệ (VD 7,5).',
+            'max_rate_instagram.regex' => 'Trần % Instagram không hợp lệ (VD 7,5).',
         ]);
 
         foreach ([
             Setting::REEL_MULTIPLIER_FACEBOOK => 'multiplier_facebook',
             Setting::REEL_MULTIPLIER_INSTAGRAM => 'multiplier_instagram',
+            Setting::REEL_MAX_RATE_FACEBOOK => 'max_rate_facebook',
+            Setting::REEL_MAX_RATE_INSTAGRAM => 'max_rate_instagram',
         ] as $key => $field) {
+            // Trần % chỉ lưu khi có gửi ô đó (form cũ / test chỉ gửi hệ số thì giữ nguyên trần).
+            if (str_starts_with($field, 'max_rate_') && ! $request->has($field)) {
+                continue;
+            }
             $value = str_replace(',', '.', trim((string) ($validated[$field] ?? '')));
             $accounts->set($key, (float) $value > 0 ? $value : '');
         }

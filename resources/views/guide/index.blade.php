@@ -112,6 +112,22 @@
                     {{-- Thẻ lớn nối hai module: hàng trên cùng, căn giữa, phía dưới là hai khối module. --}}
                     @if ($loop->first)
                         @foreach ($pinned as $pSlug => $pGuide)
+                            @if (($pGuide['pinned_style'] ?? null) === 'app')
+                            {{-- Thẻ "Cài đặt App" — nằm trên thẻ Hoàn tiền kép. --}}
+                            <a href="{{ route('guide.show', $pSlug) }}" data-testid="guide-install-app"
+                               class="group w-full md:col-span-2 md:max-w-xl md:mx-auto flex items-center gap-4 rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50 via-white to-emerald-50 p-5 shadow-sm transition hover:border-sky-400 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+                                <img src="/icon-192.png" width="56" height="56" alt="" aria-hidden="true" class="h-14 w-14 shrink-0 rounded-2xl shadow ring-2 ring-white">
+                                <span class="min-w-0 flex-1">
+                                    <span class="flex items-center gap-2">
+                                        <span class="text-xl font-extrabold text-gray-900">{{ $pGuide['title'] }}</span>
+                                        <span class="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-700">{{ $pGuide['badge'] ?? 'Mới' }}</span>
+                                    </span>
+                                    <span class="mt-1 block text-sm leading-relaxed text-gray-600">iPhone · Android · Máy tính — mở HoanTien.xyz bằng một chạm như ứng dụng.</span>
+                                    <span class="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-sky-700">Xem hướng dẫn <span class="transition group-hover:translate-x-0.5" aria-hidden="true">→</span></span>
+                                </span>
+                            </a>
+                            @continue
+                            @endif
                             <a href="{{ route('guide.show', $pSlug) }}" data-testid="guide-bridge"
                                class="group w-full md:col-span-2 md:max-w-xl md:mx-auto flex flex-col justify-between gap-3 rounded-2xl border border-violet-200 bg-gradient-to-br from-emerald-50 via-white to-blue-50 p-5 shadow-sm transition hover:border-violet-400 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
                                 <div class="flex items-center justify-between gap-2">

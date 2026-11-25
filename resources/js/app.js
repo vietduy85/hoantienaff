@@ -5,9 +5,14 @@ import './stale-tab';
 import Alpine from 'alpinejs';
 import TomSelect from 'tom-select';
 import { detectInAppBrowser, detectOS, openInChrome, copyText } from './in-app-browser';
+import viDate from './vi-date';
+import createPushStore, { readPushConfig, forgetPushOnLogout } from './push';
 
 window.Alpine = Alpine;
 window.TomSelect = TomSelect;
+
+// Ô ngày luôn hiện dd/mm/yyyy (xem components/vi-date.blade.php).
+Alpine.data('viDate', viDate);
 
 // "Cài ứng dụng" (PWA): Android/PC Chrome ⇒ gọi hộp cài của trình duyệt (sự kiện giữ ở components/pwa-meta);
 // iPhone, trình duyệt không hỗ trợ, hoặc đang mở trong Zalo/Facebook… ⇒ mở hộp hướng dẫn (layouts/partials/pwa-install).
@@ -41,6 +46,11 @@ Alpine.store('pwa', {
         copyText(window.location.href).then(() => { this.copied = true; }).catch(() => {});
     },
 });
+// Thông báo đẩy trên thiết bị (ô "Thông báo" trong menu Avatar + dải trong chuông) — xem ./push.js.
+const pushConfig = readPushConfig();
+Alpine.store('push', createPushStore(pushConfig));
+forgetPushOnLogout(pushConfig);
+
 window.addEventListener('pwa-prompt-ready', () => { Alpine.store('pwa').prompt = window.__pwaPrompt; });
 window.addEventListener('appinstalled', () => {
     Alpine.store('pwa').installed = true;
@@ -48,6 +58,11 @@ window.addEventListener('appinstalled', () => {
 });
 
 Alpine.start();
+
+// Module Thẻ tín dụng: chuyển trang không tải lại (chỉ khi layout bật — xem resources/js/turbo-nav.js).
+if (document.querySelector('meta[name="cc-fast-nav"]')) {
+    import('./turbo-nav').catch(() => {});
+}
 
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {

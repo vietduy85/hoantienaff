@@ -5,6 +5,8 @@ namespace Tests\Feature\CreditCard;
 use App\Models\CreditCard\Category;
 use App\Models\CreditCard\Policy;
 use App\Models\CreditCard\PolicyMccProfile;
+use App\Models\CreditCard\PolicyMccProfileTemplateFee;
+use App\Models\CreditCard\PolicyMccProfileTemplateLink;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\PolicyTierCategory;
@@ -18,10 +20,10 @@ use Tests\Concerns\InteractsWithCreditCardDatabase;
 use Tests\TestCase;
 
 /**
- * Tuỳ chọn "Tính phí thường niên" (chỉ Admin, thử nghiệm) cho Gợi ý thẻ + Tối ưu bộ thẻ:
+ * Tuỳ chọn "Tính phí thường niên" (mọi user, từ 21/11/2026) cho Gợi ý thẻ + Tối ưu bộ thẻ:
  *   - phí tháng = phí năm / 12 (làm tròn tới đồng), miễn khi chi tiêu tháng × 12 ≥ mức miễn phí;
  *   - phí chưa có ⇒ known=false, không coi là thẻ miễn phí;
- *   - user thường gửi cờ cũng bị bỏ qua (hành vi cũ, không có số ròng).
+ *   - không tick ⇒ hành vi cũ (không có số ròng).
  */
 class AnnualFeeOptionTest extends TestCase
 {
@@ -143,6 +145,150 @@ class AnnualFeeOptionTest extends TestCase
         $this->assertFalse($plan['cards'][0]['annual_fee']['waived']);
     }
 
+    /**
+     * Lỗi 21/11/2026: hồ sơ DÙNG CHUNG nhiều hạng (VIB Max) để trống phí ở ô chung, phí từng
+     * hạng nằm ở ô riêng ⇒ trước đây bị coi "chưa rõ" (trừ 0đ) nên thẻ phí cao vẫn đứng đầu.
+     */
+    #[Test]
+    public function optimizer_uses_tier_fee_of_shared_profile_and_ranks_by_net(): void
+    {
+        $starter = $this->makeMarketCard('Max Starter', '1');
+        $elite = $this->makeMarketCard('Max Elite', '5');
+        $this->makeMarketCard('Thẻ không phí', '3', '0');
+
+        $shared = PolicyMccProfile::create(['policy_template_id' => $starter->id, 'name' => 'Max - hồ sơ']);
+        PolicyMccProfileTemplateLink::create(['policy_mcc_profile_id' => $shared->id, 'policy_template_id' => $elite->id]);
+        PolicyMccProfileTemplateFee::create(['policy_mcc_profile_id' => $shared->id, 'policy_template_id' => $starter->id, 'annual_fee' => '0']);
+        PolicyMccProfileTemplateFee::create(['policy_mcc_profile_id' => $shared->id, 'policy_template_id' => $elite->id, 'annual_fee' => '4800000']);
+
+        $fees = app(MonthlyAnnualFeeService::class)->forTemplates([$starter->id, $elite->id]);
+        $this->assertSame('4800000.00', $fees[$elite->id]['annual_fee']);
+        $this->assertSame('0.00', $fees[$starter->id]['annual_fee'], 'Phí 0đ = miễn phí, không phải chưa rõ.');
+
+        $plans = $this->actingAs($this->admin)
+            ->getJson(route('credit-cards.compare.optimize', [
+                'scope' => 'all',
+                'amounts' => [$this->food->id => 5_000_000],
+                'include_annual_fee' => 1,
+            ]))
+            ->assertOk()
+            ->json('data.plans');
+
+        // Elite: hoàn 250.000đ − phí 400.000đ/tháng ⇒ ròng âm; thẻ không phí (150.000đ) đứng đầu.
+        $this->assertSame(['Thẻ không phí'], array_column($plans[0]['cards'], 'name'));
+        $this->assertSame('150000.00', $plans[0]['net_cashback']);
+
+        foreach ($plans as $plan) {
+            $this->assertSame(0, $plan['annual_fee_unknown']);
+
+            foreach ($plan['cards'] as $card) {
+                if ($card['name'] === 'Max Elite') {
+                    $this->assertSame('400000.00', $card['annual_fee']['monthly_fee']);
+                }
+            }
+        }
+    }
+
+    /**
+     * Lỗi 23/11/2026: bỏ thẻ lỗ (Elite) thì bước sinh phân bổ (tối đa hoàn GỘP) chọn ngay
+     * thẻ lỗ kế tiếp (Pro) ⇒ phương án có Elite vẫn đứng đầu. Phải cắt thẻ lỗ khỏi phương án.
+     */
+    #[Test]
+    public function optimizer_drops_loss_making_cards_even_when_next_best_is_also_loss_making(): void
+    {
+        // Pro lỗ NẶNG hơn Elite ⇒ "thử bỏ Elite" cho ròng tệ hơn nên không được chọn.
+        $this->makeMarketCard('Elite 10%', '10', '1800000');
+        $this->makeMarketCard('Pro 8%', '8', '2400000');
+        $this->makeMarketCard('Không phí 1%', '1', '0');
+
+        $plans = $this->actingAs($this->user)
+            ->getJson(route('credit-cards.compare.optimize', [
+                'scope' => 'all',
+                'amounts' => [$this->food->id => 1_000_000],
+                'include_annual_fee' => 1,
+            ]))
+            ->assertOk()
+            ->json('data.plans');
+
+        // Elite: 100.000 − 150.000; Pro: 80.000 − 200.000; thẻ không phí: 10.000.
+        $this->assertSame(['Không phí 1%'], array_column($plans[0]['cards'], 'name'));
+        $this->assertSame('10000.00', $plans[0]['net_cashback']);
+    }
+
+    /**
+     * Lỗi 23/11/2026: thẻ MỚI có điều kiện "chi tiêu khác ≥ 2tr" (MB Ultimate) được đề xuất chỉ
+     * với Bảo hiểm — bỏ qua điều kiện. Khi trừ phí phải phân bổ đủ điều kiện (hoặc không dùng).
+     *
+     *   Bảo hiểm 3tr, Ăn uống 2tr. MB: bảo hiểm 10%, phí 800k/năm, đk ăn uống… ≥ 2tr (trừ bảo hiểm).
+     *   Lady: bảo hiểm 8%, phí 1,2tr/năm. Thẻ ăn uống 4% không phí.
+     *     - Sai (bỏ qua điều kiện): MB 300k − 66.667 + ăn uống 80k = 313.333
+     *     - Lady + ăn uống: 240k − 100k + 80k = 220.000
+     *     - Đúng: MB giữ cả Ăn uống 2tr để đạt điều kiện: 300k − 66.667 = 233.333
+     */
+    #[Test]
+    public function optimizer_allocates_spend_to_meet_a_new_cards_spend_condition_when_fees_are_deducted(): void
+    {
+        $insurance = $this->makeSystemCategory(['name' => 'Bảo hiểm']);
+
+        $mb = $this->makeMarketCard('MB điều kiện', '0', '800000');
+        $this->setOnlyRule($mb, $insurance->id, '10');
+        $lady = $this->makeMarketCard('Lady', '0', '1200000');
+        $this->setOnlyRule($lady, $insurance->id, '8');
+        $this->makeMarketCard('Ăn uống 4%', '4', '0');
+
+        $qualification = \App\Models\CreditCard\SpendQualification::create([
+            'policy_version_id' => $mb->default_version_id,
+            'name' => 'Điều kiện kỳ',
+            'enabled' => true,
+        ]);
+        $condition = \App\Models\CreditCard\SpendQualificationCondition::create([
+            'qualification_id' => $qualification->id,
+            'condition_type' => \App\Models\CreditCard\SpendQualificationCondition::TYPE_OTHER,
+            'min_spend' => '2000000.00',
+            'is_enabled' => true,
+            'sort_order' => 0,
+        ]);
+        \App\Models\CreditCard\SpendQualificationConditionExcludedCategory::create([
+            'condition_id' => $condition->id,
+            'category_id' => $insurance->id,
+        ]);
+
+        $plans = $this->actingAs($this->user)
+            ->getJson(route('credit-cards.compare.optimize', [
+                'scope' => 'compare',
+                'amounts' => [$insurance->id => 3_000_000, $this->food->id => 2_000_000],
+                'include_annual_fee' => 1,
+            ]))
+            ->assertOk()
+            ->json('data.plans');
+
+        $this->assertSame(['MB điều kiện'], array_column($plans[0]['cards'], 'name'));
+        $this->assertSame('233333.00', $plans[0]['net_cashback']);
+
+        // Không phương án nào dùng thẻ MB mà chưa đạt điều kiện.
+        foreach ($plans as $plan) {
+            foreach ($plan['cards'] as $card) {
+                if ($card['name'] !== 'MB điều kiện') {
+                    continue;
+                }
+
+                $other = array_sum(array_map(
+                    fn (array $row): float => (int) $row['category_id'] === $insurance->id ? 0.0 : (float) $row['amount'],
+                    $card['categories'],
+                ));
+                $this->assertGreaterThanOrEqual(2_000_000, $other);
+            }
+        }
+    }
+
+    /** Thay rule ăn uống mặc định của mẫu bằng MỘT rule cho danh mục khác. */
+    private function setOnlyRule(PolicyTemplate $template, int $categoryId, string $percent): void
+    {
+        PolicyTierCategory::query()
+            ->whereIn('tier_id', PolicyTier::query()->where('policy_id', $template->default_version_id)->select('id'))
+            ->update(['category_id' => $categoryId, 'cashback_percent' => $percent]);
+    }
+
     #[Test]
     public function optimizer_fee_is_waived_when_monthly_spend_times_twelve_reaches_threshold(): void
     {
@@ -162,8 +308,9 @@ class AnnualFeeOptionTest extends TestCase
         $this->assertTrue($plan['cards'][0]['annual_fee']['waived']);
     }
 
+    /** Mở cho mọi user từ 21/11/2026 (trước đó chỉ Admin). */
     #[Test]
-    public function non_admin_flag_is_ignored_and_output_is_unchanged(): void
+    public function regular_user_can_use_the_annual_fee_option(): void
     {
         $this->makeMarketCard('Thẻ có phí', '3', '1200000', '120000000');
 
@@ -174,11 +321,11 @@ class AnnualFeeOptionTest extends TestCase
                 'include_annual_fee' => 1,
             ]))
             ->assertOk()
-            ->assertJsonPath('data.include_annual_fee', false)
+            ->assertJsonPath('data.include_annual_fee', true)
             ->json('data.plans.0');
 
-        $this->assertNull($plan['net_cashback']);
-        $this->assertNull($plan['cards'][0]['annual_fee']);
+        $this->assertSame('50000.00', $plan['net_cashback']);
+        $this->assertSame('100000.00', $plan['cards'][0]['annual_fee']['monthly_fee']);
 
         $this->actingAs($this->user)
             ->getJson(route('credit-cards.compare.recommend', [
@@ -187,24 +334,34 @@ class AnnualFeeOptionTest extends TestCase
                 'include_annual_fee' => 1,
             ]))
             ->assertOk()
+            ->assertJsonPath('data.include_annual_fee', true)
+            ->assertJsonPath('data.market_cards.0.annual_fee.monthly_fee', '100000.00');
+
+        // Không tick ⇒ hành vi cũ, không có số ròng.
+        $plain = $this->actingAs($this->user)
+            ->getJson(route('credit-cards.compare.optimize', [
+                'scope' => 'all',
+                'amounts' => [$this->food->id => 5_000_000],
+            ]))
+            ->assertOk()
             ->assertJsonPath('data.include_annual_fee', false)
-            ->assertJsonMissingPath('data.market_cards.0.annual_fee');
+            ->json('data.plans.0');
+
+        $this->assertNull($plain['net_cashback']);
+        $this->assertNull($plain['cards'][0]['annual_fee']);
     }
 
     #[Test]
-    public function only_admin_sees_the_annual_fee_toggles(): void
+    public function every_user_sees_the_annual_fee_toggles(): void
     {
-        $this->actingAs($this->admin)
-            ->get(route('credit-cards.compare'))
-            ->assertOk()
-            ->assertSee('compare-include-fee', false)
-            ->assertSee('optimize-include-fee', false);
-
-        $this->actingAs($this->user)
-            ->get(route('credit-cards.compare'))
-            ->assertOk()
-            ->assertDontSee('compare-include-fee', false)
-            ->assertDontSee('optimize-include-fee', false);
+        foreach ([$this->admin, $this->user] as $viewer) {
+            $this->actingAs($viewer)
+                ->get(route('credit-cards.compare'))
+                ->assertOk()
+                ->assertSee('compare-include-fee', false)
+                ->assertSee('optimize-include-fee', false)
+                ->assertDontSee('Admin thử nghiệm');
+        }
     }
 
     #[Test]

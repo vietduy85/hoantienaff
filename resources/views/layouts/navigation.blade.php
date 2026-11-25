@@ -46,11 +46,11 @@ $travelPlatforms = collect(config('travel.platforms'))
         'Thẻ tín dụng' => $navUser->can('credit-cards.view') ? array_values(array_filter([
             $navUser->hasRole('Admin') ? ['Người dùng thẻ tín dụng', 'admin.credit-card.users.index', 'admin.credit-card.users.*'] : null,
             ['Chính sách hoàn tiền', 'admin.credit-card-policies.index', 'admin.credit-card-policies.*'],
-            ['Lưu ý hồ sơ', 'admin.credit-card.profile-notes.index', 'admin.credit-card.profile-notes.*'],
+            ['Hồ sơ thẻ', 'admin.credit-card.profiles.index', ['admin.credit-card.profiles.*', 'admin.credit-card.profile-notes.*', 'admin.credit-card.mcc.*']],
+            ['Quản trị thông tin mở thẻ', 'admin.credit-card.open-info.index', 'admin.credit-card.open-info.*'],
             ['Danh mục hệ thống', 'admin.credit-card.system-categories.index', 'admin.credit-card.system-categories.*'],
             ['Combo danh mục', 'admin.credit-card.system-combos.index', 'admin.credit-card.system-combos.*'],
             ['Mẫu điều kiện hoàn tiền đặc biệt', 'admin.credit-card.spend-qualifications.index', 'admin.credit-card.spend-qualifications.*'],
-            ['Quản lý MCC', 'admin.credit-card.mcc.index', 'admin.credit-card.mcc.*'],
             ['Mã MCC & danh mục', 'admin.credit-card.mcc-codes.index', 'admin.credit-card.mcc-codes.*'],
             ['Merchant ↔ MCC', 'admin.credit-card.mcc-merchants.index', 'admin.credit-card.mcc-merchants.*'],
             ['Đồng bộ dữ liệu RCGV', 'admin.credit-card.rcgv-sync.index', 'admin.credit-card.rcgv-sync.*'],
@@ -103,6 +103,15 @@ $travelPlatforms = collect(config('travel.platforms'))
     //    KHÔNG xác nhận "Tôi đã biết" — cảnh báo trên trang Hoàn tiền giữ nguyên.
     //  - "db" (bảng user_notifications, BellNotificationComposer): chào mừng, đơn hàng, ví, rút tiền, thẻ — đã đọc lưu
     //    trên máy chủ (đồng bộ mọi thiết bị), tự xoá sau 30 ngày.
+    // Thông báo đẩy cho mọi user: cần service worker (PWA bật) + khoá VAPID.
+    $pushEnabled = auth()->check() && config('pwa.enabled') && filled(config('services.webpush.public_key'));
+    $pushConfig = $pushEnabled ? [
+        'key' => config('services.webpush.public_key'),
+        'subscribe' => route('notifications.push.subscribe'),
+        'unsubscribe' => route('notifications.push.unsubscribe'),
+        'test' => route('notifications.push.test'),
+        'guide' => route('guide.show', 'cai-dat-app'),
+    ] : null;
     $bellItems = [];
     if ($shopeeFashionBadgeCount > 0) {
         $bellItems[] = ['id' => 'shopee-fashion-'.$shopeeFashionBadgeCount, 'source' => 'live', 'read' => false, 'icon' => '🪙', 'title' => 'Có '.$shopeeFashionBadgeCount.' đơn hàng Shopee có thể được cào xu', 'body' => 'Click để chuyển qua Shopee để xem đơn và cào xu (chỉ dùng trên điện thoại).', 'url' => \App\Models\Setting::shopeeFashionAlertDestinationUrl(), 'external' => true, 'tone' => 'warn', 'time' => null];
@@ -125,10 +134,10 @@ $travelPlatforms = collect(config('travel.platforms'))
         <div class="flex justify-between h-14 sm:h-[72px]">
             {{-- Mobile: thanh trên chỉ còn logo + chấm thông báo; menu chính nằm ở thanh dưới. --}}
             @if ($navUiNew)
-                <a href="{{ route('dashboard') }}" class="sm:hidden flex items-center gap-2.5 min-w-0" aria-label="Hoàn Tiền AFF" data-testid="ui2-header">
+                <a href="{{ route('dashboard') }}" class="sm:hidden flex items-center gap-2.5 min-w-0" aria-label="Hoàn Tiền XYZ" data-testid="ui2-header">
                     <img src="/icon-192.png" width="40" height="40" alt="" aria-hidden="true" class="w-10 h-10 rounded-xl shrink-0">
                     <span class="min-w-0 leading-tight">
-                        <span class="block font-extrabold text-lg text-[#079b5b] truncate">Hoàn Tiền AFF</span>
+                        <span class="block font-extrabold text-lg text-[#079b5b] truncate">Hoàn Tiền XYZ</span>
                         <span class="block text-[11px] text-gray-500 truncate">Mua sắm thông minh • Hoàn tiền tối đa</span>
                     </span>
                 </a>
@@ -279,7 +288,8 @@ $travelPlatforms = collect(config('travel.platforms'))
                                     this.cpu = d.cpu_percent; this.ram = d.ram_used_gb; this.total = d.ram_total_gb;
                                 } catch (e) { this.cpu = null; this.ram = null; this.total = null; }
                             },
-                            init() { this.load(); setInterval(() => this.load(), 60000); }
+                            init() { this.load(); this.timer = setInterval(() => this.load(), 60000); },
+                            destroy() { clearInterval(this.timer); }
                          }"
                          :title="'CPU ' + (cpu === null ? '—' : cpu + '%') + ' · RAM ' + (ram === null ? '—' : ram + '/' + total + ' GB')">
                         CPU <span x-text="cpu === null ? '—' : cpu + '%'">—</span>
@@ -288,11 +298,8 @@ $travelPlatforms = collect(config('travel.platforms'))
                     </div>
                 @endif
                 {{-- Chuông: bấm mở danh sách thông báo (đơn thời trang cần cào xu, rút tiền chờ duyệt, chào mừng user mới). --}}
-                @include('layouts.partials.nav-bell', ['bellVariant' => 'pc'])
+                @include('layouts.partials.nav-bell', ['bellOnMobile' => (bool) $navUiNew])
                 <span class="hidden sm:block h-9 w-px bg-white/20 mx-1" aria-hidden="true"></span>
-                @if ($navUiNew)
-                    @include('layouts.partials.nav-bell', ['bellVariant' => 'mobile'])
-                @endif
 
                 <div class="am-wrap" data-testid="account-menu" @click.outside="accOpen = false">
                     {{-- PC: nút avatar + tên. --}}
@@ -400,14 +407,51 @@ $travelPlatforms = collect(config('travel.platforms'))
                                 </button>
                                 {{-- Cài app ra màn hình chính (PWA). Ẩn khi đang mở từ app đã cài. Xem layouts/partials/pwa-install. --}}
                                 @if (config('pwa.enabled'))
-                                    <button type="button" class="am-tile am-acc" data-testid="pwa-install-tile"
+                                    <button type="button" class="am-tile am-acc" data-testid="pwa-install-tile" data-track="pwa_install_click"
                                             x-show="! $store.pwa.installed" x-cloak
                                             @click="accOpen = false; $store.pwa.install()">
                                         <span class="am-chip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 7v7M9 11l3 3 3-3M10 18h4"/></svg></span>
                                         <span class="am-tile-t"><span class="am-tile-title">Cài ứng dụng</span><span class="am-tile-sub">{{ $amInCard ? 'App Thẻ tín dụng' : 'Ra màn hình chính' }}</span></span>
                                     </button>
                                 @endif
+                                {{-- Bật/tắt thông báo đẩy trên máy này — LUÔN hiện (kể cả khi đang mở từ app đã cài). Store: resources/js/push.js. --}}
+                                @if ($pushEnabled)
+                                    <button type="button" class="am-tile am-acc" data-testid="push-tile"
+                                            @click="$store.push.state === 'need-install' ? (window.location.href = @js(route('guide.show', 'cai-dat-app'))) : ($store.push.panel = ! $store.push.panel)"
+                                            :aria-expanded="$store.push.panel ? 'true' : 'false'" aria-controls="am-push">
+                                        <span class="am-chip">{!! $amSvg('bell') !!}</span>
+                                        <span class="am-tile-t"><span class="am-tile-title">Thông báo</span><span class="am-tile-sub" x-text="$store.push.label">Điện thoại</span></span>
+                                    </button>
+                                @endif
                             </div>
+                            @if ($pushEnabled)
+                                <div id="am-push" x-show="$store.push.panel" x-cloak style="display: none;" data-testid="push-panel"
+                                     class="mt-2 rounded-xl border border-gray-200 bg-white p-3 text-sm text-gray-700">
+                                    <template x-if="$store.push.state === 'off' || $store.push.state === 'loading'">
+                                        <div class="space-y-2">
+                                            <p>Nhận thông báo ngay trên máy này khi có <b>đơn mới, tiền hoàn vào ví, rút tiền được xử lý</b>.</p>
+                                            <button type="button" @click="$store.push.enable()" :disabled="$store.push.busy"
+                                                    class="w-full min-h-[44px] rounded-lg bg-emerald-700 font-semibold text-white disabled:opacity-60">Bật thông báo</button>
+                                        </div>
+                                    </template>
+                                    <template x-if="$store.push.state === 'on'">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
+                                            <span class="font-semibold text-emerald-700">Đang bật trên máy này</span>
+                                            <span class="flex gap-2">
+                                                <button type="button" @click="$store.push.test()" class="min-h-[44px] rounded-lg border border-gray-300 px-3 font-semibold">Gửi thử</button>
+                                                <button type="button" @click="$store.push.disable()" :disabled="$store.push.busy" class="min-h-[44px] rounded-lg px-3 text-gray-500">Tắt</button>
+                                            </span>
+                                        </div>
+                                    </template>
+                                    <template x-if="$store.push.state === 'denied'">
+                                        <p class="text-red-700">Bạn đã chặn thông báo cho trang này. Vào Cài đặt của trình duyệt/điện thoại → Thông báo → cho phép hoantien.xyz, rồi tải lại trang.</p>
+                                    </template>
+                                    <template x-if="$store.push.state === 'unsupported'">
+                                        <p class="text-gray-500">Trình duyệt này chưa hỗ trợ thông báo đẩy. Hãy mở bằng Chrome/Safari hoặc từ app đã cài.</p>
+                                    </template>
+                                    <p x-show="$store.push.message" x-text="$store.push.message" class="mt-2 text-xs text-gray-500"></p>
+                                </div>
+                            @endif
                         </div>
 
                         <div class="am-sec">
@@ -456,6 +500,9 @@ $travelPlatforms = collect(config('travel.platforms'))
     @if (config('pwa.enabled'))
         @include('layouts.partials.pwa-install', ['pwaAppLabel' => $amInCard ? 'Thẻ tín dụng' : 'Hoàn Tiền'])
     @endif
+    @if ($pushEnabled)
+        <script type="application/json" id="hx-push-config">{!! json_encode($pushConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES) !!}</script>
+    @endif
 
     {{-- Mobile: bottom sheet "Thêm" (tài khoản, hướng dẫn, công cụ phụ, admin). --}}
     <div class="sm:hidden">
@@ -469,6 +516,13 @@ $travelPlatforms = collect(config('travel.platforms'))
             <button type="button" @click="showMore = false; showTravel = true" class="flex items-center gap-2 bg-gray-50 rounded-2xl px-4 h-12 text-sm font-medium text-gray-700 text-left">✈️ Đặt vé, khách sạn</button>
             <button type="button" @click="showMore = false; showSupport = true" class="flex items-center gap-2 bg-gray-50 rounded-2xl px-4 h-12 text-sm font-medium text-gray-700 text-left">💬 Hỗ trợ</button>
         </div>
+        @php
+            // Cùng class với component x-responsive-nav-link, viết thẳng <a> vì danh sách này có tới ~35 link
+            // (Admin) và mỗi lần dựng component tốn ~0,4 ms trên MỌI trang.
+            $rnlClass = fn (bool $active) => $active
+                ? 'block w-full ps-3 pe-4 py-2 border-l-4 border-indigo-400 text-start text-base font-medium text-indigo-700 bg-indigo-50 focus:outline-none focus:text-indigo-800 focus:bg-indigo-100 focus:border-indigo-700 transition duration-150 ease-in-out'
+                : 'block w-full ps-3 pe-4 py-2 border-l-4 border-transparent text-start text-base font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-50 hover:border-gray-300 focus:outline-none focus:text-gray-800 focus:bg-gray-50 focus:border-gray-300 transition duration-150 ease-in-out';
+        @endphp
         <div class="pt-2 space-y-4">
             <div>
                 <div class="px-1 pb-1">
@@ -476,7 +530,7 @@ $travelPlatforms = collect(config('travel.platforms'))
                     <div class="font-medium text-sm text-gray-500">{{ Auth::user()->email }}</div>
                 </div>
                 @foreach ($navAccountItems as [$label, $route, $pattern])
-                    <x-responsive-nav-link :href="route($route)" :active="request()->routeIs($pattern)">{{ $label }}</x-responsive-nav-link>
+                    <a class="{{ $rnlClass(request()->routeIs($pattern)) }}" href="{{ route($route) }}">{{ $label }}</a>
                 @endforeach
             </div>
 
@@ -484,16 +538,16 @@ $travelPlatforms = collect(config('travel.platforms'))
                 <div class="border-t border-gray-200 pt-3" data-testid="nav-admin-group">
                     <div class="px-1 pb-1 text-xs font-semibold text-gray-400">Quản trị · {{ $group }}</div>
                     @foreach ($items as [$label, $route, $pattern])
-                        <x-responsive-nav-link :href="route($route)" :active="request()->routeIs($pattern)">{{ $label }}</x-responsive-nav-link>
+                        <a class="{{ $rnlClass(request()->routeIs($pattern)) }}" href="{{ route($route) }}">{{ $label }}</a>
                     @endforeach
                 </div>
             @endforeach
 
             <form method="POST" action="{{ route('logout') }}" class="border-t border-gray-200 pt-2">
                 @csrf
-                <x-responsive-nav-link :href="route('logout')" onclick="event.preventDefault(); this.closest('form').submit();">
+                <a class="{{ $rnlClass(false) }}" href="{{ route('logout') }}" onclick="event.preventDefault(); this.closest('form').submit();">
                     {{ __('Đăng xuất') }}
-                </x-responsive-nav-link>
+                </a>
             </form>
         </div>
     </x-bottom-sheet>
@@ -714,7 +768,8 @@ $travelPlatforms = collect(config('travel.platforms'))
      - đang bật bot tự đăng: máy chạy bot mất kết nối (link sẽ nằm chờ). --}}
 @if ($navUser->hasRole(['Admin', 'Operator']) && ! request()->routeIs('admin.social-reels.queue'))
     <div x-data="{
-            count: 0, show: false, offline: false, offlineAgo: null, latest: 0,
+            count: 0, show: false, offline: false, offlineAgo: null, latest: 0, timer: null,
+            destroy() { clearInterval(this.timer); },
             seen() { try { return parseInt(localStorage.getItem('reelQueueSeen') || '0', 10) || 0 } catch (e) { return 0 } },
             offlineDismissed() { try { return sessionStorage.getItem('reelBotOfflineDismissed') === '1' } catch (e) { return false } },
             async check() {
@@ -740,7 +795,8 @@ $travelPlatforms = collect(config('travel.platforms'))
                 } catch (e) {}
             },
          }"
-         x-init="check(); setInterval(() => check(), 30000); document.addEventListener('visibilitychange', () => check())"
+         x-init="check(); timer = setInterval(() => check(), 30000)"
+         @visibilitychange.document="check()"
          x-show="show" x-cloak x-transition
          class="fixed right-4 bottom-20 sm:bottom-6 z-50 w-[calc(100%-2rem)] max-w-sm"
          data-testid="reel-queue-alert">
@@ -788,6 +844,9 @@ $travelPlatforms = collect(config('travel.platforms'))
 @push('scripts')
 <script>
     (function () {
+        // Chuyển trang kiểu Turbo chạy lại script này mỗi trang ⇒ chỉ gắn sự kiện MỘT lần.
+        if (window.__htLogoutBound) return;
+        window.__htLogoutBound = true;
         const actionUrl = new URL('{{ route('logout') }}', window.location.origin);
         const loginPath = new URL('{{ route('login') }}', window.location.origin).pathname;
         const logoutPath = actionUrl.pathname;

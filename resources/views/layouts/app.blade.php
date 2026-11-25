@@ -13,6 +13,14 @@
             {{-- Tab cũ tự tải lại khi giao diện/bản build đã đổi (resources/js/stale-tab.js). --}}
             <meta name="ui-build" content="{{ app(\App\Services\UiVersionService::class)->buildFor(auth()->user()) }}"
                   data-url="{{ route('ui-build') }}" data-rendered="{{ now()->timestamp }}">
+            {{-- Module thẻ: chuyển trang không tải lại (resources/js/turbo-nav.js), bật theo config('credit_card.fast_nav').
+                 turbo-asset-version: bản build đổi ⇒ Turbo tự tải lại hẳn trang để lấy JS/CSS mới. --}}
+            @php $ccFastNav = (string) config('credit_card.fast_nav', 'off'); @endphp
+            @if (request()->routeIs('credit-cards.*') && ($ccFastNav === 'all' || ($ccFastNav === 'admin' && auth()->user()->hasRole('Admin'))))
+                <meta name="cc-fast-nav" content="on">
+                <meta name="turbo-cache-control" content="no-cache">
+                <meta name="turbo-asset-version" content="{{ \Illuminate\Support\Facades\Vite::manifestHash() }}" data-turbo-track="reload">
+            @endif
         @endauth
 
         @include('components.pwa-meta')

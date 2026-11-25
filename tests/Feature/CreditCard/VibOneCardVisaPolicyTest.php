@@ -17,7 +17,6 @@ use App\Services\CreditCard\PolicyService;
 use App\Services\CreditCard\StatementPeriodService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\CreditCardSeeder;
-use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\InteractsWithCreditCardDatabase;
 use Tests\TestCase;
@@ -78,7 +77,7 @@ class VibOneCardVisaPolicyTest extends TestCase
 
     /** 2 combo "kho" DMCT nhiều danh mục — membership trên danh mục CÓ TRONG BỘ SEED GỐC. */
     private const COMBO_GROUPS = [
-        'vib-one-card-mua-sam' => ['sieu-thi-tien-loi', 'thoi-trang'],
+        'vib-one-card-mua-sam' => ['bach-hoa-tong-hop', 'thoi-trang'],
         'vib-one-card-du-lich' => ['ve-may-bay-du-lich', 'khach-san-luu-tru'],
     ];
 
@@ -243,7 +242,7 @@ class VibOneCardVisaPolicyTest extends TestCase
 
         foreach (['vib-one-card-giao-duc', 'vib-one-card-bao-hiem', 'vib-one-card-nuoc-ngoai'] as $removed) {
             $this->assertNull(
-                \App\Models\CreditCard\CategoryCombo::query()->system()->where('slug', $removed)->first(),
+                CategoryCombo::query()->system()->where('slug', $removed)->first(),
                 "Combo một-phần-tử {$removed} không được seed nữa."
             );
         }
@@ -478,7 +477,7 @@ class VibOneCardVisaPolicyTest extends TestCase
         $card = $this->makeVibOneCardWithTemplate('gold');
 
         $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-09-10'));
-        $shopping = $this->addTxn($card, $period, '2026-09-05', '2000000', $this->categoryBySlug('sieu-thi-tien-loi'));
+        $shopping = $this->addTxn($card, $period, '2026-09-05', '2000000', $this->categoryBySlug('bach-hoa-tong-hop'));
         $fuel = $this->addTxn($card, $period, '2026-09-06', '1000000', $this->categoryBySlug('xang-dau'));
 
         $this->records->calculatePeriod($card, $period);
@@ -498,7 +497,7 @@ class VibOneCardVisaPolicyTest extends TestCase
         $card = $this->makeVibOneCardWithTemplate('platinum');
 
         $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-09-10'));
-        $shopping = $this->addTxn($card, $period, '2026-09-05', '1000000', $this->categoryBySlug('sieu-thi-tien-loi'));
+        $shopping = $this->addTxn($card, $period, '2026-09-05', '1000000', $this->categoryBySlug('bach-hoa-tong-hop'));
         $insurance = $this->addTxn($card, $period, '2026-09-06', '500000', $this->categoryBySlug('bao-hiem'));
 
         $this->records->calculatePeriod($card, $period);
@@ -530,12 +529,31 @@ class VibOneCardVisaPolicyTest extends TestCase
     }
 
     #[Test]
+    public function supermarket_and_convenience_store_are_outside_the_shopping_dmct(): void
+    {
+        $card = $this->makeVibOneCardWithTemplate('gold');
+
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-09-10'));
+        $supermarket = $this->addTxn($card, $period, '2026-09-05', '1000000', $this->categoryBySlug('sieu-thi-tien-loi'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        // Danh sách MCC "Mua sắm" của VIB không có 5411/5499 ⇒ siêu thị chỉ được nền 0,1%.
+        $this->assertSame('0.100', $supermarket->refresh()->cashback_percent_snapshot);
+        $this->assertSame('1000.00', $supermarket->refresh()->cashback_amount_snapshot);
+
+        $members = $this->comboBySlug('vib-one-card-mua-sam')->items()->pluck('category_id')->map(fn ($id): int => (int) $id)->all();
+        $this->assertNotContains($this->categoryBySlug('sieu-thi-tien-loi')->id, $members);
+        $this->assertContains($this->categoryBySlug('bach-hoa-tong-hop')->id, $members);
+    }
+
+    #[Test]
     public function engine_enforces_the_plan_tier_cap_against_dmct_cashback(): void
     {
         $card = $this->makeVibOneCardWithTemplate('signature');
 
         $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-09-10'));
-        $shopping = $this->addTxn($card, $period, '2026-09-05', '20000000', $this->categoryBySlug('sieu-thi-tien-loi'));
+        $shopping = $this->addTxn($card, $period, '2026-09-05', '20000000', $this->categoryBySlug('bach-hoa-tong-hop'));
 
         $this->records->calculatePeriod($card, $period);
 

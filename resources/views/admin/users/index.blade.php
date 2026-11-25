@@ -6,6 +6,72 @@
     </x-slot>
 
     <div class="py-6 px-4 max-w-7xl mx-auto space-y-4">
+        {{-- Tổng toàn hệ thống (UserController::userTotals) --}}
+        @if ($totals ?? null)
+            @php
+                $fmtT = fn ($n) => number_format((int) $n, 0, ',', '.');
+                $pctT = fn ($n, $of) => $of > 0 ? round($n / $of * 100).'%' : '—';
+                $totalTiles = [
+                    'users' => ['Tổng người dùng', $totals['users'], null, 'Tất cả tài khoản đã đăng ký'],
+                    'link-users' => ['Đã tạo link', $totals['link_users'], $pctT($totals['link_users'], $totals['users']).' người dùng', 'Có ít nhất 1 link hoàn tiền'],
+                    'active' => ['Thường xuyên ('.$totals['active_days'].' ngày)', $totals['active'], $pctT($totals['active'], $totals['users']).' người dùng',
+                        'Có thao tác trên web trong '.$totals['active_days'].' ngày gần nhất (mở trang khi đã đăng nhập hoặc tạo link)'],
+                    'buyer-users' => ['Đã mua đơn', $totals['buyer_users'], $pctT($totals['buyer_users'], $totals['users']).' người dùng', 'Có ít nhất 1 lần tiền hoàn từ đơn hàng được cộng vào ví'],
+                    'inactive' => ['Không quay lại ≥ '.$totals['days'].' ngày', $totals['inactive'], $pctT($totals['inactive'], $totals['eligible']).' của '.$fmtT($totals['eligible']).' người đăng ký > '.$totals['days'].' ngày',
+                        'Đăng ký đã hơn '.$totals['days'].' ngày và '.$totals['days'].' ngày gần nhất không mở web, không tạo link (dữ liệu truy cập có từ 13/11/2026, chỉ tính khi đã đăng nhập)'],
+                ];
+            @endphp
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" data-testid="users-totals">
+                @foreach ($totalTiles as $key => [$label, $value, $sub, $hint])
+                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4" title="{{ $hint }}" data-testid="users-total-{{ $key }}">
+                        <p class="text-xs sm:text-sm text-gray-500">{{ $label }}</p>
+                        <p class="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight" data-testid="users-total-{{ $key }}-value">{{ $fmtT($value) }}</p>
+                        @if ($sub)
+                            <p class="text-xs text-gray-400 mt-0.5">{{ $sub }}</p>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        {{-- Hoạt động theo kỳ, so với cùng khoảng thời gian của kỳ trước (giống trang Người dùng thẻ tín dụng). --}}
+        @if ($activity ?? null)
+            @php $fmtA = fn ($n) => number_format((int) $n, 0, ',', '.'); @endphp
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="users-activity">
+                @foreach ($activity as $periodKey => $period)
+                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4" data-testid="users-activity-{{ $periodKey }}">
+                        <div class="flex items-baseline justify-between gap-2">
+                            <p class="text-sm font-semibold text-gray-900">{{ $period['label'] }}</p>
+                            <p class="text-xs text-gray-400">so với cùng kỳ {{ $period['prev_label'] }}</p>
+                        </div>
+                        <dl class="mt-2 divide-y divide-gray-100">
+                            @foreach ($period['metrics'] as $metricKey => $m)
+                                @php
+                                    $diff = $m['now'] - $m['prev'];
+                                    $pct = $m['prev'] > 0 ? round($diff / $m['prev'] * 100) : null;
+                                @endphp
+                                <div class="flex items-center justify-between gap-2 py-1.5 text-sm" data-testid="users-activity-{{ $periodKey }}-{{ $metricKey }}">
+                                    <dt class="text-gray-500 min-w-0">{{ $m['label'] }}</dt>
+                                    <dd class="flex items-baseline gap-2 whitespace-nowrap">
+                                        <b class="text-gray-900">{{ $fmtA($m['now']) }}</b>
+                                        <span class="text-xs w-24 text-right {{ $diff > 0 ? 'text-emerald-600' : ($diff < 0 ? 'text-red-600' : 'text-gray-400') }}"
+                                              title="{{ ucfirst($period['prev_label']) }} cùng kỳ: {{ $fmtA($m['prev']) }}">
+                                            @if ($diff === 0)
+                                                =
+                                            @else
+                                                {{ $diff > 0 ? '▲' : '▼' }} {{ $fmtA(abs($diff)) }}{{ $pct !== null ? ' ('.($pct > 0 ? '+' : '').$pct.'%)' : '' }}
+                                            @endif
+                                        </span>
+                                    </dd>
+                                </div>
+                            @endforeach
+                        </dl>
+                    </div>
+                @endforeach
+            </div>
+            <p class="text-xs text-gray-500 -mt-2">Lượt bấm Mua ngay chỉ tính người đã đăng nhập (theo Thống kê truy cập).</p>
+        @endif
+
         <form method="GET" class="flex flex-col sm:flex-row gap-3">
             <input
                 type="text"

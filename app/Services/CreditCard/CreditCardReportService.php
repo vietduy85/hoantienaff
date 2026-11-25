@@ -75,9 +75,30 @@ class CreditCardReportService
         return self::RANGE_PERIODS[$periodKey] ?? 1;
     }
 
+    /**
+     * Nhớ tạm `selectableBoundaries()` trong đời một instance (một request): trang báo cáo gọi lại
+     * cùng thẻ nhiều lần (periodOptions + 6 kỳ của "Xu hướng"), mỗi lần lùi 12 kỳ bằng Carbon
+     * ⇒ ~200 ms với 14 thẻ. Khoá gồm id + toàn bộ thuộc tính thẻ + ngày + số kỳ, nên thẻ đổi ngày
+     * sao kê/cách tính kỳ vẫn ra ranh giới mới. Chỉ là phép tính thuần — không đổi kết quả.
+     *
+     * @var array<string, list<array{0: CarbonImmutable, 1: CarbonImmutable}>>
+     */
+    private array $boundaryMemo = [];
+
     public function __construct(
         private readonly StatementPeriodService $periods,
     ) {}
+
+    /** @return list<array{0: CarbonImmutable, 1: CarbonImmutable}> mới nhất trước */
+    private function selectableBoundaries(UserCard $card, ?CarbonInterface $today, ?int $limit = null): array
+    {
+        $key = $card->getKey().'|'.md5(serialize($card->getAttributes())).'|'
+            .($today?->toDateString() ?? 'now:'.CarbonImmutable::now()->toDateString()).'|'.($limit ?? 'default');
+
+        return $this->boundaryMemo[$key] ??= $limit === null
+            ? $this->periods->selectableBoundaries($card, $today)
+            : $this->periods->selectableBoundaries($card, $today, $limit);
+    }
 
     // =====================================================================
     // CRUD cấu hình báo cáo
@@ -254,7 +275,7 @@ class CreditCardReportService
         $months = [];
 
         foreach ($cards as $card) {
-            foreach ($this->periods->selectableBoundaries($card, $today) as [$start, $end]) {
+            foreach ($this->selectableBoundaries($card, $today) as [$start, $end]) {
                 $months[$end->format('Y-m')] = 'Kỳ tháng '.$end->format('m/Y');
             }
         }
@@ -358,7 +379,7 @@ class CreditCardReportService
 
         if (isset(self::RANGE_PERIODS[$periodKey])) {
             // Mới nhất trước: phần tử đầu là kỳ đang mở, phần tử cuối là kỳ cũ nhất.
-            $list = $this->periods->selectableBoundaries($card, $today, self::RANGE_PERIODS[$periodKey]);
+            $list = $this->selectableBoundaries($card, $today, self::RANGE_PERIODS[$periodKey]);
 
             if ($list === []) {
                 return [null, null];
@@ -367,7 +388,7 @@ class CreditCardReportService
             return [end($list)[0], $list[0][1]];
         }
 
-        foreach ($this->periods->selectableBoundaries($card, $today) as [$start, $end]) {
+        foreach ($this->selectableBoundaries($card, $today) as [$start, $end]) {
             if ($end->format('Y-m') === $periodKey) {
                 return [$start, $end];
             }

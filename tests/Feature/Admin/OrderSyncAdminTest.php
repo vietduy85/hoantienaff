@@ -584,4 +584,48 @@ class OrderSyncAdminTest extends TestCase
             ->assertSee('Backup database')
             ->assertSee('Không đọc được trạng thái backup hiện tại.');
     }
+
+    public function test_shopeefood_card_shows_api_key_mode_without_cookie_controls(): void
+    {
+        config(['services.shopeefood.sync_source' => 'api_key', 'services.addlivetag.api_key' => 'TEST_KEY', 'services.shopeefood.cookie' => null]);
+
+        $this->actingAs($this->admin)->get(route('admin.tiktok-order-sync.index'))->assertOk()
+            ->assertSee('data-testid="shopeefood-source-mode"', false)
+            ->assertSee('API key AddLiveTag (dùng chung với Shopee)')
+            ->assertDontSee('Import cookie JSON')
+            ->assertDontSee('Chưa có cookie');
+    }
+
+    public function test_recent_orders_page_50_at_a_time_and_filter_by_platform(): void
+    {
+        foreach (range(1, 55) as $i) {
+            AffiliateOrderItem::factory()->create([
+                'platform' => 'Shopee', 'order_id' => 'SP'.$i, 'ordered_at' => now()->subMinutes($i),
+            ]);
+        }
+        AffiliateOrderItem::factory()->create([
+            'platform' => 'ShopeeFood', 'order_id' => 'FOOD1', 'ordered_at' => now()->subDays(3),
+        ]);
+
+        $first = $this->actingAs($this->admin)->get(route('admin.tiktok-order-sync.index'))->assertOk();
+        $first->assertSee('data-testid="recent-platform-filter"', false)
+            ->assertSee('data-testid="recent-orders-next"', false)
+            ->assertSee('Dòng 1–50 / 56')
+            ->assertSee('SP1')
+            ->assertDontSee('FOOD1');
+
+        $this->actingAs($this->admin)->get(route('admin.tiktok-order-sync.index', ['recent_page' => 2]))->assertOk()
+            ->assertSee('Dòng 51–56 / 56')
+            ->assertSee('FOOD1')
+            ->assertDontSee('data-testid="recent-orders-next"', false);
+
+        $this->actingAs($this->admin)->get(route('admin.tiktok-order-sync.index', ['recent_platform' => 'ShopeeFood']))->assertOk()
+            ->assertSee('FOOD1')
+            ->assertDontSee('>SP1<', false)
+            ->assertSee('Dòng 1–1 / 1');
+
+        // Giá trị lạ ⇒ bỏ lọc, không lỗi.
+        $this->actingAs($this->admin)->get(route('admin.tiktok-order-sync.index', ['recent_platform' => "x' OR 1=1"]))->assertOk()
+            ->assertSee('Dòng 1–50 / 56');
+    }
 }

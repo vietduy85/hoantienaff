@@ -120,6 +120,11 @@ return [
     'shopeefood' => [
         'base_url' => env('SHOPEEFOOD_API_URL', 'https://data.addlivetag.com/shopeefood'),
         'cookie' => env('SHOPEEFOOD_COOKIE'),
+        // Nguồn lấy đơn: 'api_key' = API key AddLiveTag dùng chung với Shopee (conversions.php?source=food,
+        // không hết hạn); 'cookie' = đường cũ qua cookie ShopeeFood affiliate (dự phòng).
+        'sync_source' => env('SHOPEEFOOD_SYNC_SOURCE', 'api_key'),
+        // Đường API key: lấy đơn đặt trong N ngày gần nhất (đơn chờ hoàn thành / bị hủy vẫn được cập nhật).
+        'lookback_days' => (int) env('SHOPEEFOOD_LOOKBACK_DAYS', 45),
     ],
 
     /*

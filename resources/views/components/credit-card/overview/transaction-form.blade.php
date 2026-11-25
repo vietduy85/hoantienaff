@@ -129,9 +129,9 @@
                             <svg class="shrink-0 w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
                             Ngày giao dịch
                         </label>
-                        <input id="tx-transaction-date" type="date" required
-                               x-model="form.transaction_date"
-                               class="w-full h-12 rounded-xl border-gray-300 text-base px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                        <x-vi-date id="tx-transaction-date" required
+                               model="form.transaction_date"
+                               class="w-full h-12 rounded-xl border-gray-300 text-base px-3 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
                         <p class="text-xs text-red-600" x-show="fieldErrors.transaction_date" x-cloak x-text="fieldErrors.transaction_date"></p>
                     </div>
                     <div class="min-w-0 space-y-1">
@@ -390,12 +390,14 @@
                     </div>
 
                     <div class="grid grid-cols-2 gap-2">
-                        <input type="date" x-model="row.transaction_date" :disabled="row.status === 'saved'"
-                               class="h-11 rounded-lg border-gray-300 text-sm px-3" aria-label="Ngày giao dịch">
+                        <x-vi-date model="row.transaction_date" disabled="row.status === 'saved'"
+                               class="w-full h-11 rounded-lg border-gray-300 text-sm px-3" aria-label="Ngày giao dịch" />
+                        {{-- Số đồng nguyên: "295.747" / "295,747" đều là 295.747 đ — bỏ mọi dấu phân cách. --}}
                         <input type="text" inputmode="numeric" x-model="row.amount" :disabled="row.status === 'saved'"
+                               @blur="row.amount = String(row.amount ?? '').replace(/\D/g, '')"
                                class="h-11 rounded-lg border-gray-300 text-sm px-3 text-right font-semibold" aria-label="Số tiền (VNĐ)">
                     </div>
-                    <p class="text-xs text-gray-500 text-right" x-text="ccMoneyVnd(row.amount)"></p>
+                    <p class="text-xs text-gray-500 text-right" x-text="ccMoneyVnd(String(row.amount ?? '').replace(/\D/g, ''))"></p>
 
                     <select x-model="row.user_card_id" :disabled="row.status === 'saved'"
                             class="w-full h-11 rounded-lg border-gray-300 text-sm px-3"

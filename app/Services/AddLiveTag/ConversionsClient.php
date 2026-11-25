@@ -26,13 +26,20 @@ class ConversionsClient
         private readonly string $apiKey,
         private readonly int $maxPages = 100,
         private readonly int $pageSize = 100,
-        private readonly int $delayMs = 2000
+        private readonly int $delayMs = 2000,
+        private readonly string $source = 'shopee',
     ) {}
 
     /** Cùng cấu hình nhưng dùng API key khác (mỗi Affiliate ID có API key AddLiveTag riêng). */
     public function withApiKey(string $apiKey): static
     {
-        return new static($this->baseUrl, $apiKey, $this->maxPages, $this->pageSize, $this->delayMs);
+        return new static($this->baseUrl, $apiKey, $this->maxPages, $this->pageSize, $this->delayMs, $this->source);
+    }
+
+    /** Cùng cấu hình nhưng lấy loại đơn khác: 'shopee' (mặc định) hoặc 'food' (ShopeeFood). */
+    public function withSource(string $source): static
+    {
+        return new static($this->baseUrl, $this->apiKey, $this->maxPages, $this->pageSize, $this->delayMs, $source);
     }
 
     public function fetch(
@@ -63,7 +70,8 @@ class ConversionsClient
 
             $params = [
                 'type' => 'items',
-                'source' => 'shopee',
+                // 'shopee' = đơn Shopee; 'food' = đơn ShopeeFood (cùng API key, xem ShopeeFoodApiKeySource).
+                'source' => $this->source,
                 'page' => $page,
                 'page_size' => $ps,
             ];

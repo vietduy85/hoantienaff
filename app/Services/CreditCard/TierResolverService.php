@@ -94,7 +94,7 @@ class TierResolverService
      * gọi theo từng thẻ). Thứ tự rule trong từng bậc giữ đúng (sort_order, id).
      *
      * @param  array<int, int>  $tierIds
-     * @return array<int, array<int, array<string, mixed>>>  tier_id ⇒ rules
+     * @return array<int, array<int, array<string, mixed>>> tier_id ⇒ rules
      */
     public function rulesForTiers(array $tierIds): array
     {
@@ -124,7 +124,7 @@ class TierResolverService
      * {@see transactionCapsForTier()} cho NHIỀU bậc trong một truy vấn.
      *
      * @param  array<int, int>  $tierIds
-     * @return array<int, array<int, array<string, mixed>>>  tier_id ⇒ caps
+     * @return array<int, array<int, array<string, mixed>>> tier_id ⇒ caps
      */
     public function transactionCapsForTiers(array $tierIds): array
     {
@@ -165,6 +165,27 @@ class TierResolverService
                 ->get();
 
         return $this->hydrate($rules);
+    }
+
+    /**
+     * {@see rulesForTier()} cộng thêm các rule ĐANG TẮT có id trong `$includeIds` — dùng để thử một
+     * danh mục tự chọn khác mặc định (gợi ý thẻ thị trường). Không đụng cache, không ghi DB.
+     *
+     * @param  array<int, int>  $includeIds
+     * @return array<int, array<string, mixed>>
+     */
+    public function rulesForTierIncluding(PolicyTier $tier, array $includeIds): array
+    {
+        if ($includeIds === []) {
+            return $this->rulesForTier($tier);
+        }
+
+        return $this->hydrate(PolicyTierCategory::query()
+            ->where('tier_id', $tier->id)
+            ->where(fn ($q) => $q->where('is_enabled', true)->orWhereIn('id', $includeIds))
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get());
     }
 
     /**
@@ -277,14 +298,14 @@ class TierResolverService
                 ? $comboIds->mapWithKeys(fn (int $id): array => [$id => TierReadCache::comboMembers($id)])
                     ->filter(fn (array $members): bool => $members !== [])
                 : CategoryComboItem::query()
-                ->whereIn('combo_id', $comboIds->all())
-                ->orderBy('sort_order')
-                ->orderBy('id')
-                ->get(['combo_id', 'category_id'])
-                ->groupBy('combo_id')
-                ->map(fn (Collection $items): array => $items
-                    ->map(fn (CategoryComboItem $item): int => (int) $item->category_id)
-                    ->all()));
+                    ->whereIn('combo_id', $comboIds->all())
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->get(['combo_id', 'category_id'])
+                    ->groupBy('combo_id')
+                    ->map(fn (Collection $items): array => $items
+                        ->map(fn (CategoryComboItem $item): int => (int) $item->category_id)
+                        ->all()));
 
         return $rules
             ->map(fn (PolicyTierCategory $rule): array => [

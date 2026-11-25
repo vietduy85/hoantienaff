@@ -8,17 +8,17 @@
              * Đối tượng gốc của trình duyệt (MediaRecorder/stream) để NGOÀI state Alpine, vì bị bọc
              * Proxy thì gọi phương thức sẽ lỗi "Illegal invocation".
              */
-            const cbAiMaxRecordSeconds = 90;
-            const cbAiMaxImages = {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }};
-            const cbAiSilenceSeconds = 5;
-            const cbAiVoiceLevel = 0.015; // RMS tối thiểu coi là "đang nói"
+            var cbAiMaxRecordSeconds = 90;
+            var cbAiMaxImages = {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }};
+            var cbAiSilenceSeconds = 5;
+            var cbAiVoiceLevel = 0.015; // RMS tối thiểu coi là "đang nói"
 
-            let cbAiRecorder = null;
-            let cbAiStream = null;
-            let cbAiTimer = null;
-            let cbAiCancelled = false;
-            let cbAiCtx = null;
-            let cbAiWatch = null;
+            var cbAiRecorder = null;
+            var cbAiStream = null;
+            var cbAiTimer = null;
+            var cbAiCancelled = false;
+            var cbAiCtx = null;
+            var cbAiWatch = null;
 
             async function cbBlobToWav(blob) {
                 const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -258,7 +258,8 @@
                         window.scrollTo(0, this.savedScrollY || 0);
                     },
 
-                    destroy() { this.unlockPageScroll(); },
+                    // Rời trang khi đang ghi âm (chuyển trang không tải lại) ⇒ tắt micro, không gửi AI.
+                    destroy() { this.unlockPageScroll(); this.aiCancelRecording(); },
 
                     openForm() {
                         this.error = '';

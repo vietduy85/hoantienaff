@@ -202,6 +202,66 @@ class BulkLinkTest extends TestCase
         $this->assertStringContainsString($this->aff('https://shopee.vn/product/1/1'), $res->json('output'));
     }
 
+    /** 36 link: lần 1 xử lý 30, "Chuyển đổi tiếp" gửi văn bản kết quả + 6 link còn lại ⇒ xử lý đủ, link đã đổi không bị đổi lần hai. */
+    public function test_continue_converts_only_the_remaining_links_on_the_output_text(): void
+    {
+        $this->fakeResolver();
+
+        $links = collect(range(1, 36))->map(fn ($i) => "https://shopee.vn/product/1/{$i}");
+        $first = $this->convertText($links->implode("\n"))->assertOk();
+        $this->assertSame(6, $first->json('counts.pending'));
+
+        $remaining = collect($first->json('items'))->whereIn('status', ['pending', 'failed'])->pluck('url')->values()->all();
+        $this->assertCount(6, $remaining);
+
+        $second = $this->actingAs($this->admin)->postJson(route('admin.bulk-links.convert'), [
+            'text' => $first->json('output'),
+            'only' => $remaining,
+        ])->assertOk();
+
+        $this->assertSame(6, $second->json('counts.converted'));
+        $this->assertCount(6, $second->json('items'), 'Chỉ báo các link được làm lại.');
+        $this->assertSame(0, $second->json('counts.pending'));
+
+        $expected = $links->map(fn ($u) => $this->aff($u))->implode("\n");
+        $this->assertSame($expected, $second->json('output'), 'Đủ 36 link affiliate, không link nào bị đổi lần hai.');
+    }
+
+    public function test_continue_validates_the_only_list(): void
+    {
+        $this->actingAs($this->admin)->postJson(route('admin.bulk-links.convert'), ['text' => 'x', 'only' => 'abc'])
+            ->assertStatus(422)->assertJsonValidationErrors('only');
+    }
+
+    public function test_page_auto_sends_remaining_links_in_batches_and_keeps_a_manual_retry(): void
+    {
+        $this->actingAs($this->admin)->get(route('admin.bulk-links.index'))
+            ->assertSee("await this.drain(['pending'])", false)
+            ->assertSee('data-testid="bulk-progress"', false)
+            ->assertSee('data-testid="bulk-retry"', false)
+            ->assertSee('tự chia thành nhiều đợt');
+    }
+
+    /** 75 link ⇒ trình duyệt gửi 3 đợt (30 + 30 + 15), mỗi đợt dùng văn bản kết quả của đợt trước. */
+    public function test_three_batches_produce_the_full_result(): void
+    {
+        $this->fakeResolver();
+
+        $links = collect(range(1, 75))->map(fn ($i) => "https://shopee.vn/product/2/{$i}");
+        $res = $this->convertText($links->implode(' '))->assertOk();
+        $rounds = 1;
+
+        while ($pending = collect($res->json('items'))->where('status', 'pending')->pluck('url')->values()->all()) {
+            $output = $res->json('output');
+            $res = $this->actingAs($this->admin)->postJson(route('admin.bulk-links.convert'), ['text' => $output, 'only' => $pending])->assertOk();
+            $rounds++;
+            $this->assertLessThanOrEqual(3, $rounds);
+        }
+
+        $this->assertSame(3, $rounds);
+        $this->assertSame($links->map(fn ($u) => $this->aff($u))->implode(' '), $res->json('output'));
+    }
+
     public function test_uses_the_affiliate_account_of_the_person_converting(): void
     {
         $this->fakeResolver('https://shopee.vn/product/1/2');
@@ -249,6 +309,49 @@ class BulkLinkTest extends TestCase
         });
     }
 
+    /**
+     * Trang cào xu (shopee.vn/cashback/<mã>): bỏ query thì app Shopee không mở được (thử trên điện thoại 22/11/2026).
+     * Phải dựng lại dạng mở app games.shopee.vn/universal-link/cashback/<mã>?__dsrn__=1, bỏ affiliate của người khác.
+     */
+    public function test_cashback_coin_page_keeps_the_app_universal_link_and_dsrn_flag(): void
+    {
+        $resolved = 'https://shopee.vn/cashback/21d1a1a022792bdd?__dsrn__=1&mmp_pid=an_17386390412&stm_medium=referral'
+            .'&stm_source=rw&utm_content=cashbackvn----&utm_medium=affiliates&utm_source=an_17386390412';
+        $landing = 'https://games.shopee.vn/universal-link/cashback/21d1a1a022792bdd?__dsrn__=1';
+
+        // Direct (không có API key).
+        $this->fakeResolver($resolved);
+        $res = $this->convertText('Cào xu: https://s.shopee.vn/8AXpKQ7x0X')->assertOk();
+        $this->assertSame('Cào xu: '.$this->aff($landing), $res->json('output'));
+        $this->assertStringNotContainsString('17386390412', $res->json('output'));
+
+        // Qua API AddLiveTag.
+        $this->useAddLiveTagApi($this->apiOk('https://s.shopee.vn/XuXu1'));
+        $this->convertText('https://s.shopee.vn/8AXpKQ7x0X')->assertOk()->assertJsonPath('output', 'https://s.shopee.vn/XuXu1');
+        Http::assertSent(function (HttpRequest $r) use ($landing) {
+            parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $q);
+
+            return $q['url'] === $landing;
+        });
+    }
+
+    public function test_shop_collection_page_still_drops_the_query(): void
+    {
+        $this->fakeResolver('https://shopee.vn/clp/shopcollections/25131458?mmp_pid=an_17386390412&utm_source=an_17386390412');
+
+        $this->convertText('https://s.shopee.vn/AUvToOul1q')->assertOk()
+            ->assertJsonPath('output', $this->aff('https://shopee.vn/clp/shopcollections/25131458'));
+    }
+
+    public function test_landing_helper_is_idempotent_and_only_touches_cashback_pages(): void
+    {
+        $landing = \App\Services\Url\ShopeeAffiliateUrl::landing('https://games.shopee.vn/universal-link/cashback/abc123?__dsrn__=1&utm_source=an_1');
+        $this->assertSame('https://games.shopee.vn/universal-link/cashback/abc123?__dsrn__=1', $landing);
+        $this->assertSame($landing, \App\Services\Url\ShopeeAffiliateUrl::landing($landing));
+        $this->assertSame('https://shopee.vn/product/1/2', \App\Services\Url\ShopeeAffiliateUrl::landing('https://shopee.vn/product/1/2?d_id=x'));
+        $this->assertSame('https://evil.example/cashback/abc', \App\Services\Url\ShopeeAffiliateUrl::landing('https://evil.example/cashback/abc?x=1'));
+    }
+
     public function test_the_api_is_used_even_when_the_dashboard_link_source_is_set_to_direct(): void
     {
         Setting::set('affiliate.shopee.link_source', 'self');
@@ -283,6 +386,46 @@ class BulkLinkTest extends TestCase
         $this->assertStringContainsString('không trả được link', $res->json('items.0.message'));
         // Ngắt mạch của ShopeeLinkClient: sau lần lỗi đầu, các link sau KHÔNG gọi lại API (khỏi chờ timeout ×N).
         Http::assertSentCount(1);
+    }
+
+    /**
+     * Thật 25/11/2026: đợt 2 gửi ngay sau đợt 1 ⇒ API 429 (30 link/phút) ⇒ từ link 31 ra link DÀI.
+     * Giờ: 429 ⇒ link để "chưa xử lý" + retry_after, không ra link dài; hết hạn chờ thì ra link ngắn.
+     */
+    public function test_rate_limited_api_leaves_links_pending_with_retry_after_instead_of_long_links(): void
+    {
+        Cache::forget('addlivetag_shopee_link_breaker');
+        Cache::forget('addlivetag_shopee_link_rate_limited_until');
+        $this->fakeResolver('https://shopee.vn/product/1/2');
+        config([
+            'services.addlivetag.api_key' => 'test-key',
+            'services.addlivetag.shopee_link_url' => 'https://addlivetag.test/shopee-link.php',
+        ]);
+        Http::fake(['addlivetag.test/*' => Http::sequence()
+            ->push(['ok' => false, 'error' => 'rate_limited'], 429, ['Retry-After' => '40'])
+            ->push($this->apiOk('https://s.shopee.vn/Late1'))
+            ->push($this->apiOk('https://s.shopee.vn/Late2')),
+        ]);
+
+        $text = "https://vn.shp.ee/a1\nhttps://vn.shp.ee/a2";
+        $res = $this->convertText($text)->assertOk();
+
+        $this->assertSame($text, $res->json('output'), 'Không được ra link direct dài khi chỉ là bị giới hạn tần suất.');
+        $this->assertSame(2, $res->json('counts.pending'));
+        $this->assertGreaterThanOrEqual(55, $res->json('retry_after'));
+        $this->assertStringContainsString('30 link/phút', $res->json('items.0.message'));
+        Http::assertSentCount(1); // link thứ 2 không gọi API khi đang bị giới hạn
+
+        // Hết thời gian chờ ⇒ đợt sau ra link ngắn.
+        Cache::forget('addlivetag_shopee_link_breaker');
+        Cache::forget('addlivetag_shopee_link_rate_limited_until');
+        $again = $this->actingAs($this->admin)->postJson(route('admin.bulk-links.convert'), [
+            'text' => $res->json('output'),
+            'only' => ['https://vn.shp.ee/a1', 'https://vn.shp.ee/a2'],
+        ])->assertOk();
+
+        $this->assertSame("https://s.shopee.vn/Late1\nhttps://s.shopee.vn/Late2", $again->json('output'));
+        $this->assertSame(0, $again->json('retry_after'));
     }
 
     public function test_without_an_api_key_it_uses_direct_and_says_so(): void

@@ -11,7 +11,6 @@ use App\Models\CreditCard\PolicyMccProfileDocument;
 use App\Models\CreditCard\PolicyMccProfileRow;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Services\CreditCard\PolicyMccProfileService;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,9 +20,10 @@ use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Trang vận hành "Quản lý MCC" — HỒ SƠ MCC chính sách.
+ * "Quản lý MCC" — HỒ SƠ MCC chính sách.
  *
- * Chỉ gồm các chức năng: danh sách hồ sơ, tạo, xem chi tiết, chỉnh sửa.
+ * Danh sách và trang xem đã gộp vào "Hồ sơ thẻ" (CardProfileAdminController, 22/11/2026) và chỉ
+ * còn chuyển hướng; ở đây giữ form tạo/chỉnh sửa dòng MCC, tải tài liệu và tìm MCC master.
  * Mỗi hồ sơ gắn một chính sách hoàn tiền; dữ liệu hồ sơ là nguồn cho "Tra cứu MCC".
  *
  * Phân quyền: đọc = `credit-cards.view`, ghi = `credit-cards.manage` (khớp các
@@ -35,28 +35,18 @@ class PolicyMccAdminController extends Controller
 {
     public function __construct(private readonly PolicyMccProfileService $profiles) {}
 
-    public function index(Request $request): View
+    /** Danh sách cũ đã gộp vào "Hồ sơ thẻ" (22/11/2026) — giữ đường dẫn, chuyển hướng. */
+    public function index(Request $request): RedirectResponse
     {
-        $filters = $this->filters($request);
+        $templateId = $request->integer('template_id');
 
-        $profiles = PolicyMccProfile::query()
-            ->with([
-                'template:id,name',
-                'rows.codes',
-                'documents',
-            ])
-            ->search($filters['name'])
-            ->when($filters['template_id'] !== null, fn (Builder $query) => $query->forTemplate((int) $filters['template_id']))
-            ->orderByDesc('updated_at')
-            ->orderByDesc('id')
-            ->paginate(20)
-            ->withQueryString();
+        if ($templateId > 0) {
+            return redirect()->route('admin.credit-card.profiles.show', ['template' => $templateId, 'tab' => 'mcc']);
+        }
 
-        return view('admin.mcc-management.index', [
-            'profiles' => $profiles->through(fn (PolicyMccProfile $profile) => $this->present($profile)),
-            'templates' => $this->templateOptions(),
-            'filters' => $filters,
-        ]);
+        return redirect()->route('admin.credit-card.profiles.index', array_filter([
+            'q' => trim((string) $request->query('name', '')) ?: null,
+        ]));
     }
 
     public function create(Request $request): View
@@ -87,23 +77,18 @@ class PolicyMccAdminController extends Controller
             return back()->withInput()->withErrors(['included' => $exception->getMessage()]);
         }
 
-        return redirect()
-            ->route('admin.credit-card.mcc.show', $profile->id)
-            ->with('status', 'Đã tạo hồ sơ MCC chính sách.');
+        return $this->toProfilePage($profile)->with('status', 'Đã tạo hồ sơ MCC chính sách.');
     }
 
-    public function show(PolicyMccProfile $profile): View
+    /** Trang xem cũ đã gộp vào tab "MCC" của "Hồ sơ thẻ" — chuyển hướng. */
+    public function show(PolicyMccProfile $profile): RedirectResponse
     {
-        $profile->load([
-            'template:id,name',
-            'includedRows.codes.mccCode',
-            'excludedRows.codes.mccCode',
-            'documents',
-        ]);
+        return $this->toProfilePage($profile);
+    }
 
-        return view('admin.mcc-management.show', [
-            'profile' => $profile,
-        ]);
+    private function toProfilePage(PolicyMccProfile $profile): RedirectResponse
+    {
+        return redirect()->route('admin.credit-card.profiles.show', ['template' => $profile->policy_template_id, 'tab' => 'mcc']);
     }
 
     public function edit(PolicyMccProfile $profile): View
@@ -143,9 +128,7 @@ class PolicyMccAdminController extends Controller
             return back()->withInput()->withErrors(['included' => $exception->getMessage()]);
         }
 
-        return redirect()
-            ->route('admin.credit-card.mcc.show', $profile->id)
-            ->with('status', 'Đã cập nhật hồ sơ MCC chính sách.');
+        return $this->toProfilePage($profile)->with('status', 'Đã cập nhật hồ sơ MCC chính sách.');
     }
 
     /**
@@ -182,17 +165,6 @@ class PolicyMccAdminController extends Controller
     }
 
     /**
-     * @return array{template_id:int|null, name:string}
-     */
-    private function filters(Request $request): array
-    {
-        return [
-            'template_id' => $request->integer('template_id') ?: null,
-            'name' => trim((string) $request->query('name', '')),
-        ];
-    }
-
-    /**
      * @return array<int, array{id:int, name:string}>
      */
     private function templateOptions(): array
@@ -205,34 +177,6 @@ class PolicyMccAdminController extends Controller
             ->map(fn (PolicyTemplate $template): array => ['id' => (int) $template->id, 'name' => $template->name])
             ->values()
             ->all();
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function present(PolicyMccProfile $profile): array
-    {
-        $included = $profile->rows
-            ->where('row_type', PolicyMccProfileRow::TYPE_INCLUDED)
-            ->flatMap(fn (PolicyMccProfileRow $row) => $row->codes->pluck('mcc'))
-            ->map(fn ($code): string => (string) $code)
-            ->unique();
-
-        $excluded = $profile->rows
-            ->where('row_type', PolicyMccProfileRow::TYPE_EXCLUDED)
-            ->flatMap(fn (PolicyMccProfileRow $row) => $row->codes->pluck('mcc'))
-            ->map(fn ($code): string => (string) $code)
-            ->unique();
-
-        return [
-            'id' => (int) $profile->id,
-            'name' => $profile->name,
-            'policy_name' => $profile->template?->name,
-            'included_count' => $included->count(),
-            'excluded_count' => $excluded->count(),
-            'documents_count' => $profile->documents->count(),
-            'updated_at' => $profile->updated_at?->format('d/m/Y H:i'),
-        ];
     }
 
     /**

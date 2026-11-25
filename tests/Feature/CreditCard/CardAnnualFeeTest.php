@@ -327,10 +327,11 @@ class CardAnnualFeeTest extends TestCase
         $this->assertStringContainsString('form.annual_fee = ccMoneyParseInput(ccRaw)', $html);
         $this->assertStringContainsString('form.annual_fee_waiver_spend = ccMoneyParseInput(ccRaw)', $html);
 
-        // Ô ngày: date picker gắn Alpine.
+        // Ô ngày: gõ dd/mm/yyyy (không theo ngôn ngữ trình duyệt) + nút lịch, gắn Alpine.
+        $this->assertMatchesRegularExpression('/placeholder="dd\/mm\/yyyy"[^>]*id="cc-next-annual-fee-date"/', $html);
         $this->assertStringContainsString('type="date"', $html);
-        $this->assertStringContainsString('id="cc-next-annual-fee-date"', $html);
-        $this->assertStringContainsString('x-model="form.next_annual_fee_date"', $html);
+        $this->assertStringContainsString('x-effect="setValue(form.next_annual_fee_date)"', $html);
+        $this->assertStringContainsString('form.next_annual_fee_date = v;', $html);
     }
 
     #[Test]

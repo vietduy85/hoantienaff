@@ -139,8 +139,10 @@
             @if ($showPolicyMeta)
             <div>
                 <label class="block text-sm font-medium text-gray-700" for="cc-sp-from">Ngày bắt đầu hiệu lực</label>
-                <input id="cc-sp-from" type="date" x-model="{{ $p }}meta.effective_from" :disabled="{{ $p }}viewMode"
-                       class="mt-1 block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-gray-50 disabled:text-gray-500">
+                <div class="mt-1">
+                    <x-vi-date id="cc-sp-from" :model="$p.'meta.effective_from'" :disabled="$p.'viewMode'"
+                           class="block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-gray-50 disabled:text-gray-500" />
+                </div>
             </div>
             @endif
             @if ($showTemplateMeta)
@@ -292,7 +294,9 @@
 
                 <div class="space-y-3">
                     <template x-for="(rule, ri) in tier.rules" :key="ri">
-                        <div class="rounded-xl border border-gray-100 bg-gray-50/50 p-3 sm:p-4 space-y-3">
+                        {{-- Form Thẻ: rule đang tắt (danh mục tự chọn chưa chọn) không hiện; vẫn nằm trong state/payload. --}}
+                        <div class="rounded-xl border border-gray-100 bg-gray-50/50 p-3 sm:p-4 space-y-3"
+                             @if ($hosted) x-show="rule.is_enabled !== false" @endif>
                             <div class="flex items-center justify-between gap-2">
                                 <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">
                                     Quy tắc <span x-text="ri + 1"></span>

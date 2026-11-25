@@ -34,6 +34,9 @@ class BulkLinkController extends Controller
     {
         $validated = $request->validate([
             'text' => ['required', 'string', 'max:'.self::MAX_TEXT_LENGTH],
+            // "Chuyển đổi tiếp": chỉ xử lý các link chưa xử lý / lỗi của lần trước.
+            'only' => ['sometimes', 'array', 'max:500'],
+            'only.*' => ['string', 'max:2048'],
         ], [
             'text.required' => 'Vui lòng dán đoạn văn bản có chứa link sản phẩm.',
             'text.max' => 'Văn bản quá dài (tối đa '.self::MAX_TEXT_LENGTH.' ký tự).',
@@ -45,7 +48,8 @@ class BulkLinkController extends Controller
             @set_time_limit(BulkLinkConverter::TIME_BUDGET_SECONDS + 45);
         }
 
-        $result = $this->converter->convert($validated['text'], $request->user());
+        $only = array_key_exists('only', $validated) ? array_values($validated['only']) : null;
+        $result = $this->converter->convert($validated['text'], $request->user(), $only);
 
         return response()->json(['success' => true] + $result->toArray());
     }

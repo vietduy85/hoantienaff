@@ -263,6 +263,27 @@ class UiVersionTest extends TestCase
         $this->assertNull(Setting::where('key', Setting::REEL_MULTIPLIER_FACEBOOK)->value('value'));
     }
 
+    public function test_promo_max_rate_defaults_to_seven_and_a_half_and_can_be_changed(): void
+    {
+        $ui = app(\App\Services\UiVersionService::class);
+        $this->assertSame(['facebook' => 7.5, 'instagram' => 7.5], $ui->reelMaxRates());
+
+        $this->actingAs($this->admin)->put(route('admin.social-reels.promo'), ['max_rate_facebook' => 'abc'])
+            ->assertSessionHasErrors('max_rate_facebook');
+
+        $this->actingAs($this->admin)->put(route('admin.social-reels.promo'), [
+            'multiplier_facebook' => '3', 'multiplier_instagram' => '3',
+            'max_rate_facebook' => '8,5', 'max_rate_instagram' => '',
+        ])->assertRedirect(route('admin.social-reels.index'));
+        $this->assertSame(['facebook' => 8.5, 'instagram' => 7.5], $ui->reelMaxRates());
+
+        // Form chỉ gửi hệ số (không có ô trần) thì giữ nguyên trần đã lưu.
+        $this->actingAs($this->admin)->put(route('admin.social-reels.promo'), ['multiplier_facebook' => '3']);
+        $this->assertSame(8.5, $ui->reelMaxRates()['facebook']);
+
+        $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertOk()->assertSee('name="max_rate_facebook"', false);
+    }
+
     public function test_new_ui_reel_rows_have_copy_buy_and_estimate_but_only_for_shopee(): void
     {
         Setting::set(Setting::UI_HOME_VERSION, 'new');

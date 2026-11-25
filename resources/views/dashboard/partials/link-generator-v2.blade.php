@@ -33,7 +33,7 @@
             this.fbGuideHidden = true;
             try { localStorage.setItem('ui2_fb_guide_hidden', '1'); } catch (e) {}
         },
-        // Ước tính do máy chủ tính (hệ số khuyến mãi chỉ nhân hoa hồng sàn, trần 40k/đơn); chỉ để hiển thị.
+        // Ước tính do máy chủ tính (hệ số khuyến mãi chỉ nhân hoa hồng sàn, trần % giá + trần 40k/đơn); chỉ để hiển thị.
         reelEstimate(p) {
             const v = Number(this.reelEstimates[p]);
             return v > 0 ? v : null;

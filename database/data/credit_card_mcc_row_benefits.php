@@ -68,6 +68,28 @@ return [
         ],
     ],
 
+    // LPBank JCB Ultimate "Gói 2 – Trải nghiệm tinh hoa" (thể lệ hiệu lực 21/04/2026).
+    'lpbank-ultimate-jcb-tinh-hoa' => (function (): array {
+        $tier = [[
+            'pct' => 10,
+            'min' => 8000000,
+            'cap' => 800000,
+            'cap_period' => 'kỳ sao kê',
+            'cap_unit' => 'VND',
+            'cond' => 'Tổng chi tiêu trong kỳ sao kê đạt từ 8.000.000đ trở lên; tối đa 800.000đ/kỳ chung cho ẩm thực, nghỉ dưỡng, spa.',
+        ]];
+
+        return [
+            'source_doc' => 'Điều khoản và thể lệ chương trình hoàn tiền theo tính năng thẻ tín dụng quốc tế LPBank JCB Ultimate (21/04/2026); Danh mục MCC lĩnh vực nghỉ dưỡng – ẩm thực – spa',
+            'source_page' => '1',
+            'rows' => [
+                'Ẩm thực (nhà hàng, quán bar, đồ ăn nhanh)' => $tier,
+                'Nghỉ dưỡng – khách sạn, resort' => $tier,
+                'Spa (chăm sóc sắc đẹp, sức khoẻ)' => $tier,
+            ],
+        ];
+    })(),
+
     // =====================================================================
     // #2 — VIB One Card (Gold/Platinum/Signature), mục 2.12
     // =====================================================================
@@ -372,38 +394,41 @@ return [
                     'cond' => 'Nhóm 2: tổng doanh số dưới 15 triệu đồng/kỳ sao kê',
                 ],
             ],
+            // Cập nhật 21/11/2026 theo trang sản phẩm VPBank (thẻ VPLady): nhóm "Chăm sóc
+            // sắc đẹp/Y tế/Thời trang" 15% (từ 15 triệu) / 7,5% (dưới 15 triệu), trần chung
+            // 300.000/150.000đ. File thể lệ đính kèm là bản cũ (10%/5%, chưa có Thời trang).
             'Chăm sóc sắc đẹp' => [
                 [
-                    'pct' => 10,
+                    'pct' => 15,
                     'min' => 15000000,
                     'cap' => 300000,
                     'cap_period' => 'kỳ sao kê',
                     'cap_unit' => 'VND',
-                    'cond' => 'Nhóm 1: tổng doanh số giao dịch từ 15 triệu đồng/kỳ sao kê trở lên',
+                    'cond' => 'Nhóm 1: tổng doanh số giao dịch từ 15 triệu đồng/kỳ sao kê trở lên; trần chung nhóm Chăm sóc sắc đẹp/Y tế/Thời trang (trang sản phẩm VPBank)',
                 ],
                 [
-                    'pct' => 5,
+                    'pct' => 7.5,
                     'cap' => 150000,
                     'cap_period' => 'kỳ sao kê',
                     'cap_unit' => 'VND',
-                    'cond' => 'Nhóm 2: tổng doanh số dưới 15 triệu đồng/kỳ sao kê',
+                    'cond' => 'Nhóm 2: tổng doanh số dưới 15 triệu đồng/kỳ sao kê; trần chung nhóm Chăm sóc sắc đẹp/Y tế/Thời trang (trang sản phẩm VPBank)',
                 ],
             ],
             'Y tế' => [
                 [
-                    'pct' => 10,
+                    'pct' => 15,
                     'min' => 15000000,
                     'cap' => 300000,
                     'cap_period' => 'kỳ sao kê',
                     'cap_unit' => 'VND',
-                    'cond' => 'Nhóm 1: tổng doanh số giao dịch từ 15 triệu đồng/kỳ sao kê trở lên',
+                    'cond' => 'Nhóm 1: tổng doanh số giao dịch từ 15 triệu đồng/kỳ sao kê trở lên; trần chung nhóm Chăm sóc sắc đẹp/Y tế/Thời trang (trang sản phẩm VPBank)',
                 ],
                 [
-                    'pct' => 5,
+                    'pct' => 7.5,
                     'cap' => 150000,
                     'cap_period' => 'kỳ sao kê',
                     'cap_unit' => 'VND',
-                    'cond' => 'Nhóm 2: tổng doanh số dưới 15 triệu đồng/kỳ sao kê',
+                    'cond' => 'Nhóm 2: tổng doanh số dưới 15 triệu đồng/kỳ sao kê; trần chung nhóm Chăm sóc sắc đẹp/Y tế/Thời trang (trang sản phẩm VPBank)',
                 ],
             ],
             'Siêu thị' => [
@@ -959,6 +984,136 @@ return [
                     'cond' => 'Giao dịch tại đơn vị chấp nhận thẻ nước ngoài; giao dịch trực tuyến nước ngoài 5%; giao dịch khác 0,5%',
                 ],
             ],
+            // Bổ sung 22/11/2026 (rà hồ sơ ↔ luật): thể lệ có, hồ sơ còn thiếu.
+            'Giao dịch trực tuyến nước ngoài' => [
+                [
+                    'pct' => 5,
+                    'cap' => 1000000,
+                    'cap_period' => 'kỳ TBGD',
+                    'cap_unit' => 'VND',
+                    'cond' => 'Thanh toán trực tuyến với đơn vị nước ngoài; trần chung 1.000.000đ/kỳ TBGD cho mọi nhóm',
+                ],
+            ],
+            'Giao dịch khác' => [
+                [
+                    'pct' => 0.5,
+                    'cap' => 1000000,
+                    'cap_period' => 'kỳ TBGD',
+                    'cap_unit' => 'VND',
+                    'cond' => 'Mọi giao dịch hợp lệ khác; trần chung 1.000.000đ/kỳ TBGD',
+                ],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // Bổ sung 22/11/2026 — BIDV Cashback Online Visa (Thể lệ Loyalty 2026 giai đoạn 2, mục 3)
+    // =====================================================================
+    'bidv-cashback-online-visa' => [
+        'source_doc' => 'bidv_cashback_online_visa',
+        'source_page' => 'Bảng tỷ lệ tích điểm, dòng Visa Cashback Online',
+        'rows' => [
+            'Giao dịch online tại Shopee, TikTok Shop' => [
+                [
+                    'pct' => 4,
+                    'max' => 9999999,
+                    'cap' => 150000,
+                    'cap_period' => 'tháng',
+                    'cap_unit' => 'điểm',
+                    'cond' => 'Tổng doanh số dưới 10.000.000đ/tháng: 40 điểm/1.000đ, tối đa 150.000 điểm/tháng; tổng tối đa 200.000 điểm/tháng/thẻ (Private, Elite: 300.000)',
+                ],
+                [
+                    'pct' => 6,
+                    'min' => 10000000,
+                    'cap' => 300000,
+                    'cap_period' => 'tháng',
+                    'cap_unit' => 'điểm',
+                    'cond' => 'Tổng doanh số từ 10.000.000đ/tháng: 60 điểm/1.000đ, tối đa 300.000 điểm/tháng; tổng tối đa 500.000 điểm/tháng/thẻ (Private, Elite: 600.000)',
+                ],
+            ],
+            'Các giao dịch online còn lại' => [
+                [
+                    'pct' => 2,
+                    'max' => 9999999,
+                    'cap' => 200000,
+                    'cap_period' => 'tháng',
+                    'cap_unit' => 'điểm',
+                    'cond' => 'Tổng doanh số dưới 10.000.000đ/tháng: 20 điểm/1.000đ; trần tổng 200.000 điểm/tháng/thẻ',
+                ],
+                [
+                    'pct' => 3,
+                    'min' => 10000000,
+                    'cap' => 500000,
+                    'cap_period' => 'tháng',
+                    'cap_unit' => 'điểm',
+                    'cond' => 'Tổng doanh số từ 10.000.000đ/tháng: 30 điểm/1.000đ; trần tổng 500.000 điểm/tháng/thẻ',
+                ],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // Bổ sung 22/11/2026 — SeABank SeA-Easy Visa (Điều kiện điều khoản quyền lợi, mục A.3)
+    // =====================================================================
+    'seabank-sea-easy-visa' => [
+        'source_doc' => 'SeA-Easy - Dieu kien dieu khoan',
+        'source_page' => 'A.3',
+        'rows' => [
+            'Thanh toán trực tuyến tại iTunes, Amazon, AliExpress, Shopee' => [
+                [
+                    'pct' => 8,
+                    'cap' => 600000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'điểm',
+                    'cond' => 'Nhận diện theo nội dung giao dịch (tên đơn vị) do SeABank quy định, không theo MCC; đổi tối đa 600.000 điểm/kỳ sao kê, bội số 50.000 điểm',
+                ],
+            ],
+            'Thanh toán trực tuyến khác' => [
+                [
+                    'pct' => 0.3,
+                    'cap' => 600000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'điểm',
+                    'cond' => 'Giao dịch thanh toán trực tuyến khác; trần đổi chung 600.000 điểm/kỳ sao kê',
+                ],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // Bổ sung 22/11/2026 — TPBank EVO (Thể lệ hoàn tiền thẻ tín dụng quốc tế)
+    // =====================================================================
+    'tpb-evo' => [
+        'source_doc' => 'tpb_evo_tnc',
+        'source_page' => 'a–d',
+        'rows' => [
+            'Giao dịch chi tiêu trực tuyến (online)' => [
+                [
+                    'pct' => 1,
+                    'max' => 9999999,
+                    'cap' => 500000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'VND',
+                    'cond' => 'Tổng giao dịch online dưới 10.000.000đ/kỳ sao kê; hoàn tối đa 500.000đ/kỳ (từ 21/10/2025)',
+                ],
+                [
+                    'pct' => 5,
+                    'min' => 10000000,
+                    'max' => 29999999,
+                    'cap' => 500000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'VND',
+                    'cond' => 'Tổng giao dịch online từ 10.000.000đ đến dưới 30.000.000đ/kỳ',
+                ],
+                [
+                    'pct' => 10,
+                    'min' => 30000000,
+                    'cap' => 500000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'VND',
+                    'cond' => 'Tổng giao dịch online từ 30.000.000đ/kỳ',
+                ],
+            ],
         ],
     ],
 
@@ -1221,20 +1376,21 @@ return [
     ],
 
     // =====================================================================
-    // #17 — VPBank Flex Mastercard (VPBank Loyalty, Phụ lục 03)
+    // #17 — VPBank Flex Mastercard — trang sản phẩm VPBank (tra 22/11/2026). Thay số liệu
+    // Loyalty quý 1/2026 (15%, trần 1.000.000đ — chương trình đã hết hạn 31/03/2026).
     // =====================================================================
     'vpbank-flex' => [
-        'source_doc' => 'vpbank_loyalty_q1_2026',
-        'source_page' => '7',
+        'source_doc' => 'Bieu phi the tin dung VPBank (cap nhat 10-11-2026)',
+        'source_page' => 'Trang sản phẩm VPBank Flex',
         'rows' => [
             'Nhóm ưu đãi được chọn (mặc định: Ăn uống)' => [
                 [
-                    'pct' => 15,
+                    'pct' => 8,
                     'min' => 2000000,
-                    'cap' => 1000000,
-                    'cap_period' => 'kỳ tích điểm',
+                    'cap' => 500000,
+                    'cap_period' => 'tháng',
                     'cap_unit' => 'điểm',
-                    'cond' => 'Đầu BIN 52039939 (Credit): tổng chi tiêu hợp lệ ≥ 2.000.000đ/kỳ; tích 15% giá trị chi tiêu tại ngành hàng thuộc gói ưu đãi đã chọn (Phụ lục 03); giới hạn tích điểm 1.000.000đ/kỳ',
+                    'cond' => 'Tính năng tín dụng: chọn 1 trong 4 gói (ăn uống — mặc định, du lịch, thể thao, mua sắm thời trang/mỹ phẩm/nước hoa); tích 8% điểm LynkiD, tối đa 500.000đ/tháng; cần tổng doanh số tín dụng hợp lệ ≥ 2.000.000đ/kỳ sao kê (trang sản phẩm VPBank, tra 22/11/2026)',
                 ],
             ],
         ],
@@ -1401,52 +1557,52 @@ return [
     ],
 
     // =====================================================================
-    // #21 — VPBank S Rewards Mastercard (tích Điểm THƯỞNG; 1 điểm ≈ 1đ)
+    // #21 — VPBank S Rewards Mastercard — thể lệ 05/01/2026–05/01/2027 (Shopee Xu; 1 xu ≈ 1đ)
+    // Sửa 22/11/2026: trần cũ ghi 2.400.000/kỳ là sai — thể lệ: Shopee 400.000 xu/kỳ; siêu
+    // thị + ăn uống + di chuyển dùng CHUNG 200.000 xu/kỳ.
     // =====================================================================
     'vpbank-s-rewards-mastercard' => [
         'source_doc' => 'vpbank_s_rewards',
-        'source_page' => 'Bảng 1 & Bảng 2 (phụ đính)',
+        'source_page' => 'Mục 9.2 & Phụ lục MCC',
         'rows' => [
-            // Bổ sung 2026-10-31: dòng Shopee trước đây thiếu bậc hoàn tiền dù ghi chú
-            // hồ sơ (cùng tài liệu) nêu rõ 12% Shopee/ShopeeFood ở Bậc 2.
             'Mua sắm online - Shopee, ShopeeFood' => [
                 [
                     'pct' => 12,
                     'min' => 5000000,
-                    'cap' => 2400000,
-                    'cap_period' => 'kỳ TBGD',
-                    'cap_unit' => 'điểm',
-                    'cond' => 'Bậc 2: tổng chi tiêu kỳ TBGD ≥ 5.000.000đ; 12% chi tiêu Shopee/ShopeeFood (xác định theo MID, không theo MCC); trần chung 2.400.000 điểm/kỳ TBGD cho nhóm 12% + 4%',
+                    'cap' => 400000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'xu',
+                    'cond' => 'Tổng chi tiêu hợp lệ ≥ 5.000.000đ/kỳ sao kê; 12% chi tiêu Shopee/ShopeeFood (xác định theo MID Shopee đăng ký, không theo MCC; không tích xu thanh toán hoá đơn qua Shopee); tối đa 400.000 xu/kỳ',
                 ],
             ],
             'Ăn uống' => [
                 [
                     'pct' => 4,
                     'min' => 5000000,
-                    'cap' => 2400000,
-                    'cap_period' => 'kỳ TBGD',
-                    'cap_unit' => 'điểm',
-                    'cond' => 'Bậc 2: tổng chi tiêu kỳ TBGD ≥ 5.000.000đ; nhóm 4% (Ăn uống) — MCC 5811, 5812, 5813, 5921; trần chung 2.400.000 điểm/kỳ TBGD cho nhóm 12% + 4%',
+                    'cap' => 200000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'xu',
+                    'cond' => 'Tổng chi tiêu hợp lệ ≥ 5.000.000đ/kỳ sao kê; MCC 5811, 5812, 5813, 5921; trần 200.000 xu/kỳ DÙNG CHUNG cho siêu thị, ăn uống, di chuyển',
                 ],
             ],
             'Siêu thị' => [
                 [
                     'pct' => 4,
                     'min' => 5000000,
-                    'cap' => 2400000,
-                    'cap_period' => 'kỳ TBGD',
-                    'cap_unit' => 'điểm',
-                    'cond' => 'Bậc 2: tổng chi tiêu kỳ TBGD ≥ 5.000.000đ; nhóm 4% (Siêu thị) — MCC 5411; trần chung 2.400.000 điểm/kỳ TBGD cho nhóm 12% + 4%',
+                    'cap' => 200000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'xu',
+                    'cond' => 'Tổng chi tiêu hợp lệ ≥ 5.000.000đ/kỳ sao kê; MCC 5411; trần 200.000 xu/kỳ DÙNG CHUNG cho siêu thị, ăn uống, di chuyển',
                 ],
             ],
             'Di chuyển' => [
                 [
                     'pct' => 4,
                     'min' => 5000000,
-                    'cap' => 2400000,
-                    'cap_period' => 'kỳ TBGD',
-                    'cap_unit' => 'điểm',
-                    'cond' => 'Bậc 2: tổng chi tiêu kỳ TBGD ≥ 5.000.000đ; nhóm 4% (Di chuyển) — MCC 4121, 5814; trần chung 2.400.000 điểm/kỳ TBGD cho nhóm 12% + 4%',
+                    'cap' => 200000,
+                    'cap_period' => 'kỳ sao kê',
+                    'cap_unit' => 'xu',
+                    'cond' => 'Tổng chi tiêu hợp lệ ≥ 5.000.000đ/kỳ sao kê; MCC 4121, 5814; trần 200.000 xu/kỳ DÙNG CHUNG cho siêu thị, ăn uống, di chuyển',
                 ],
             ],
         ],
@@ -1855,6 +2011,21 @@ return [
         ],
     ],
 
+    // OCB Liobank — đăng ký 2 nhóm/tháng, tỷ lệ tháng 11/2026; trần chung 500.000đ/tháng.
+    'ocb-liobank' => (function (): array {
+        $row = fn (float $pct): array => [['pct' => $pct, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tỷ lệ tháng 11/2026, chỉ khi đăng ký nhóm này trên app Liobank (2 nhóm/tháng). Tổng hoàn tối đa 500.000đ/tháng dương lịch; tỷ lệ OCB cập nhật ngày 01 hằng tháng.']];
+
+        return [
+            'source_page' => '2',
+            'rows' => [
+                'Nhà hàng & cafe (dịch vụ ăn uống và nhà hàng)' => $row(1),
+                'Siêu thị và tạp hoá' => $row(1),
+                'Taxi (truyền thống và công nghệ)' => $row(1),
+                'Rạp chiếu phim' => $row(3),
+            ],
+        ];
+    })(),
+
     // SeABank Visa FlexCard — chọn 1–3/6 danh mục; trần chung theo chi tiêu tháng.
     'seabank-visa-flexcard' => (function (): array {
         $tiers = fn (float $pct, string $cond): array => [
@@ -1873,6 +2044,101 @@ return [
                 'Giáo dục' => $tiers(5, 'Khi chọn danh mục này.'),
                 'Bảo hiểm' => $tiers(3, 'Khi chọn danh mục này; 3% đối tác liên kết SeABank, 2% bảo hiểm khác.'),
                 'Du lịch, hàng không, khách sạn' => $tiers(3, 'Khi chọn danh mục này; 3% nước ngoài, 2% nội địa.'),
+            ],
+        ];
+    })(),
+
+    // =====================================================================
+    // VIB Cash Back — thể lệ 06/03/2025, mục 2.3.2 Chương trình 2
+    // =====================================================================
+    'vib-cash-back' => (function (): array {
+        $cond = 'Khi đăng ký nhóm này (1 trong 3 nhóm); bậc theo tổng chi tiêu kỳ sao kê liền trước.';
+        $tiers = [
+            ['pct' => 5, 'max' => 50000000, 'cap' => 800000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => $cond.' Đến 50 triệu.'],
+            ['pct' => 8, 'min' => 50000000, 'max' => 100000000, 'cap' => 1000000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => $cond.' Trên 50 đến 100 triệu.'],
+            ['pct' => 10, 'min' => 100000000, 'cap' => 2000000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => $cond.' Trên 100 triệu.'],
+        ];
+
+        return [
+            'source_doc' => 'Chuong_trinh_diem_thuong_hoan_tien_the_tin_dung_VIB',
+            'source_page' => 'Mục 2.3.2',
+            'rows' => [
+                'Ẩm thực, nhà hàng (nhóm 1)' => $tiers,
+                'Giải trí (nhóm 2)' => $tiers,
+                'Marketing, quảng cáo (nhóm 3)' => $tiers,
+            ],
+        ];
+    })(),
+
+    // =====================================================================
+    // VIB Family Link — thể lệ 06/03/2025, mục 2.7.2 Chương trình 2
+    // =====================================================================
+    'vib-family-link' => (function (): array {
+        $cond = 'Khi đăng ký nhóm này (1 trong 3 nhóm); bậc theo tổng chi tiêu kỳ sao kê liền trước của thẻ đăng ký và thẻ liên kết. Tối đa 500.000 điểm/nhóm, 1.000.000 điểm/kỳ.';
+        $tiers = [
+            ['pct' => 5, 'max' => 50000000, 'cap' => 500000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => $cond.' Đến 50 triệu.'],
+            ['pct' => 8, 'min' => 50000000, 'max' => 100000000, 'cap' => 500000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => $cond.' Trên 50 đến 100 triệu.'],
+            ['pct' => 10, 'min' => 100000000, 'cap' => 500000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm', 'cond' => $cond.' Trên 100 triệu.'],
+        ];
+
+        return [
+            'source_doc' => 'Chuong_trinh_diem_thuong_hoan_tien_the_tin_dung_VIB',
+            'source_page' => 'Mục 2.7.2',
+            'rows' => [
+                'Giáo dục (nhóm 1)' => $tiers,
+                'Y tế, bệnh viện, nhà thuốc (nhóm 2)' => $tiers,
+                'Bảo hiểm (nhóm 3)' => $tiers,
+            ],
+        ];
+    })(),
+
+    // =====================================================================
+    // SeABank Visa Platinum — Thể lệ cashback thẻ tín dụng Visa Platinum
+    // =====================================================================
+    'seabank-visa-platinum' => [
+        'source_doc' => 'Thể lệ cashback thẻ tín dụng Visa Platinum',
+        'source_page' => '1',
+        'rows' => [
+            'Thanh toán tại POS bằng ngoại tệ (nước ngoài)' => [
+                ['pct' => 3, 'cap' => 3000000, 'cap_period' => 'tháng', 'cap_unit' => 'điểm', 'cond' => 'Giao dịch thanh toán tại POS bằng ngoại tệ (giá trị quy đổi VND).'],
+            ],
+            'Giao dịch thanh toán khác' => [
+                ['pct' => 0.3, 'cond' => 'Không giới hạn số điểm hoàn.'],
+            ],
+        ],
+    ],
+
+    // =====================================================================
+    // SeABank Visa Signature — Ưu đãi hoàn tiền thẻ tín dụng Visa Signature
+    // =====================================================================
+    'seabank-visa-signature' => (function (): array {
+        $cond = 'Giao dịch tối thiểu 2.000.000đ/kỳ sao kê; đổi tối đa 2.000.000 điểm/kỳ.';
+
+        return [
+            'source_doc' => 'Thể lệ cashback thẻ tín dụng Signature',
+            'source_page' => '1',
+            'rows' => [
+                'Y tế – thuốc, tá dược, bệnh viện' => [['pct' => 10, 'min' => 2000000, 'cap' => 300000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'VND', 'cond' => $cond]],
+                'Spa – chăm sóc sắc đẹp, massage' => [['pct' => 5, 'min' => 2000000, 'cap' => 300000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'VND', 'cond' => $cond]],
+                'Nghỉ dưỡng – khách sạn, khu nghỉ mát' => [['pct' => 3, 'min' => 2000000, 'cap' => 300000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'VND', 'cond' => $cond, 'exc' => 'Trừ MCC 3547, 3605, 3606, 3610, 3611, 3616, 3733, 3803–3806, 3809, 3810, 3817.']],
+                'Dịch vụ ăn uống – nhà hàng, quán đồ uống' => [['pct' => 0.5, 'min' => 2000000, 'cond' => $cond.' Không giới hạn trần riêng.']],
+            ],
+        ];
+    })(),
+
+    // =====================================================================
+    // SeABank SeALady Cashback — trang sản phẩm (không có PDF thể lệ)
+    // =====================================================================
+    'seabank-sealady-cashback' => (function (): array {
+        $cap = ['cap' => 1000000, 'cap_period' => 'kỳ sao kê', 'cap_unit' => 'điểm'];
+
+        return [
+            'source_page' => 'Trang sản phẩm',
+            'rows' => [
+                'Chăm sóc sắc đẹp, làm đẹp (MCC 7298)' => [['pct' => 1] + $cap + ['cond' => 'Nhân 5 lần điểm so với mức 0,2% giao dịch VND.']],
+                'Bảo hiểm (MCC 6300)' => [['pct' => 1] + $cap + ['cond' => 'Nhân 5 lần điểm so với mức 0,2% giao dịch VND.']],
+                'Giao dịch ngoại tệ (nước ngoài)' => [['pct' => 0.4] + $cap + ['cond' => 'Giao dịch bằng ngoại tệ.']],
+                'Giao dịch VND khác' => [['pct' => 0.2] + $cap + ['cond' => 'Nhân 5 lần vào ngày 8/3, 20/10, sinh nhật chủ thẻ.']],
             ],
         ];
     })(),

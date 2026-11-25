@@ -53,8 +53,8 @@
 
             <div class="space-y-1.5">
                 <label for="cb-entry-date" class="block text-sm font-semibold text-gray-700">Ngày</label>
-                <input id="cb-entry-date" type="date" required x-model="form.entry_date" data-testid="cash-date"
-                       class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                <x-vi-date id="cb-entry-date" required model="form.entry_date" data-testid="cash-date"
+                       class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
                 <p class="text-xs text-red-600" x-show="fieldErrors.entry_date" x-cloak x-text="fieldErrors.entry_date"></p>
             </div>
 
@@ -233,12 +233,14 @@
                     </div>
 
                     <div class="grid grid-cols-2 gap-2">
-                        <input type="date" x-model="row.entry_date" :disabled="row.status === 'saved'"
-                               class="h-11 rounded-lg border-gray-300 text-sm px-3" aria-label="Ngày">
+                        <x-vi-date model="row.entry_date" disabled="row.status === 'saved'"
+                               class="w-full h-11 rounded-lg border-gray-300 text-sm px-3" aria-label="Ngày" />
+                        {{-- Số đồng nguyên: "295.747" / "295,747" đều là 295.747 đ — bỏ mọi dấu phân cách. --}}
                         <input type="text" inputmode="numeric" x-model="row.amount" :disabled="row.status === 'saved'"
+                               @blur="row.amount = String(row.amount ?? '').replace(/\D/g, '')"
                                class="h-11 rounded-lg border-gray-300 text-sm px-3 text-right font-semibold" aria-label="Số tiền (VNĐ)">
                     </div>
-                    <p class="text-xs text-gray-500 text-right" x-text="ccMoneyVnd(row.amount)"></p>
+                    <p class="text-xs text-gray-500 text-right" x-text="ccMoneyVnd(String(row.amount ?? '').replace(/\D/g, ''))"></p>
 
                     <select x-model="row.category_id" :disabled="row.status === 'saved' || ! row.type"
                             class="w-full h-11 rounded-lg border-gray-300 text-sm px-3"

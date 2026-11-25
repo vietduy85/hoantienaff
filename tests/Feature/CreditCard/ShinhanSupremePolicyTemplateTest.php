@@ -9,6 +9,7 @@ use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\PolicyTierCategory;
 use App\Models\CreditCard\Transaction;
 use App\Models\User;
+use App\Services\CreditCard\CardBenefitSearchService;
 use App\Services\CreditCard\CashbackRecordService;
 use App\Services\CreditCard\PolicyCloneService;
 use App\Services\CreditCard\StatementPeriodService;
@@ -206,8 +207,19 @@ class ShinhanSupremePolicyTemplateTest extends TestCase
             'Seeder chạy lại không được sửa blueprint Cashback phổ thông.'
         );
 
+        // Mẫu basic chỉ để quản trị tham khảo: tắt, không vào gợi ý/danh sách chọn thẻ.
+        $this->assertFalse((bool) $builtin->fresh()->is_active);
+        $this->assertNotContains(
+            (int) $builtin->id,
+            PolicyTemplate::query()->selectableBy(1)->pluck('id')->map(fn ($id) => (int) $id)->all(),
+        );
+        $this->assertNotContains(
+            (int) $builtin->id,
+            array_map(fn (array $card): int => (int) $card['template_id'], app(CardBenefitSearchService::class)->catalog(0)['cards']),
+        );
+
         $this->assertSame(
-            44,
+            51, // +1 OCB Liobank (23/11/2026)
             PolicyTemplate::query()->system()->count(),
             'Đúng 44 template hệ thống: Cashback phổ thông + Shinhan Supreme + 4 bậc VIB Max Card Visa + 3 hạng VIB One Card Visa + 35 chính sách mở rộng (MSB Visa Travel, Eximbank Visa Platinum Cash Back, SeABank Visa FlexCard 20/11/2026 +8 của 12/10/2026 + 6 thẻ hoàn tiền bổ sung: VPBank S Rewards, HSBC Cash Back, BIDV Cashback 360, TPBank EVO, VIB Online Plus 2in1, OCB JCB Platinum + 6 thẻ 15/11/2026: HSBC Live+, ACB Visa Signature, MB JCB Gold, Techcombank Everyday, Techcombank Visa Signature, VietinBank Visa Platinum Cashback + 12 template 16/11/2026: Sacombank Tiki Platinum, OCB iGen, OCB Lifestyle, 4 lựa chọn Techcombank Spark, BVBank Visa Ms./JCB Ms., 3 hạng Shinhan Visa Hi-Point).'
         );

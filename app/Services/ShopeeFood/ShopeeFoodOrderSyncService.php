@@ -55,19 +55,24 @@ class ShopeeFoodOrderSyncService
         ?int $affiliateAccountId = null,
     ): ShopeeFoodSyncResult {
         $result = new ShopeeFoodSyncResult(startedAt: Carbon::now());
-
-        // Mỗi Affiliate ID có cookie ShopeeFood riêng; null = client mặc định (cookie hệ thống).
-        // Clone để không đổi cookie của client dùng chung.
-        $client = $cookie !== null && $cookie !== '' ? (clone $this->client)->setCookie($cookie) : $this->client;
         $stampAccount = $affiliateAccountId !== null && AffiliateOrderItem::hasAccountColumn();
 
-        $this->assertReady($client);
+        if (ShopeeFoodApiKeySource::enabled()) {
+            // Đường API key (mặc định): `$cookie` là API key AddLiveTag riêng của Affiliate ID; null = key hệ thống.
+            $this->assertApiKeyReady($cookie);
+            $checkouts = app(ShopeeFoodApiKeySource::class)->fetchCheckouts($from, $to, $cookie);
+        } else {
+            // Đường cookie (dự phòng): mỗi Affiliate ID có cookie ShopeeFood riêng; null = cookie hệ thống.
+            // Clone để không đổi cookie của client dùng chung.
+            $client = $cookie !== null && $cookie !== '' ? (clone $this->client)->setCookie($cookie) : $this->client;
+            $this->assertReady($client);
+            $checkouts = $this->fetchAllCheckouts($from, $to, $client);
+        }
 
         $resolver = $this->resolver ?? app(ShopeeFoodUserResolver::class);
         $cashback = $this->cashbackCalculator ?? app(ShopeeFoodCashbackCalculator::class);
         $wallet = $this->walletService ?? app(WalletService::class);
 
-        $checkouts = $this->fetchAllCheckouts($from, $to, $client);
         $importBatch = Carbon::now()->format('Ymd_His');
 
         foreach ($checkouts as $checkout) {
@@ -78,6 +83,16 @@ class ShopeeFoodOrderSyncService
 
             $checkoutCommissionSum = 0.0;
 
+            // Khoá mọi dòng của checkout này (để nhận lại dòng cũ ghi bằng khoá kiểu khác — xem findExisting).
+            $siblingKeys = [];
+            foreach ($checkout->getOrders() as $order) {
+                foreach ($order->getItems() as $item) {
+                    if (($k = $this->lineKey($checkout, $item)) !== null) {
+                        $siblingKeys[] = $k;
+                    }
+                }
+            }
+
             foreach ($checkout->getOrders() as $order) {
                 $result->ordersFetched++;
 
@@ -85,6 +100,7 @@ class ShopeeFoodOrderSyncService
                     $result->itemsFetched++;
 
                     $line = $this->buildLine($checkout, $item, $resolved, $status, $cashback, $importBatch);
+                    $line['sibling_keys'] = $siblingKeys;
 
                     // Nhãn Affiliate ID đã lấy đơn (chỉ để thống kê, không vào công thức tiền).
                     if ($stampAccount && $line['row'] !== null) {
@@ -123,7 +139,7 @@ class ShopeeFoodOrderSyncService
                         $result->cashbackEligible++;
                     }
 
-                    $exists = $this->lineExists($line['line_key']);
+                    $exists = $this->findExisting($line, lock: false) !== null;
                     $line['would'] = $exists ? 'update' : 'insert';
                     if ($exists) {
                         $result->wouldUpdate++;
@@ -173,7 +189,10 @@ class ShopeeFoodOrderSyncService
         bool $creditWallet = true,
         ?callable $onProgress = null,
     ): ShopeeFoodSyncResult {
-        $sources = app(OrderSyncSources::class)->shopeeFood();
+        // Đường API key: cùng danh sách nguồn với Shopee (API key hệ thống + API key riêng từng Affiliate ID).
+        $sources = ShopeeFoodApiKeySource::enabled()
+            ? app(OrderSyncSources::class)->shopee()
+            : app(OrderSyncSources::class)->shopeeFood();
 
         if (count($sources) === 1) {
             return $this->run($from, $to, $persist, $creditWallet, $onProgress, null, $sources[0]['account']?->id);
@@ -221,6 +240,23 @@ class ShopeeFoodOrderSyncService
     // ------------------------------------------------------------------
     //  Readiness guards (fast-fail before any HTTP / persistence)
     // ------------------------------------------------------------------
+
+    private function assertApiKeyReady(?string $apiKey): void
+    {
+        if (($apiKey === null || trim($apiKey) === '') && ShopeeFoodApiKeySource::systemApiKey() === '') {
+            throw new ShopeeFoodException(
+                'Chưa cấu hình API key AddLiveTag (ADDLIVETAG_API_KEY) - không lấy được đơn ShopeeFood.',
+                kind: 'config_missing',
+            );
+        }
+
+        if (! Schema::hasColumn('affiliate_order_items', 'shopee_food_line_key')) {
+            throw new ShopeeFoodException(
+                'Cấu trúc DB ShopeeFood chưa sẵn sàng — migration add_shopeefood_fields_to_affiliate_order_items chưa được chạy.',
+                kind: 'migration_pending',
+            );
+        }
+    }
 
     private function assertReady(ShopeeFoodClient $client): void
     {
@@ -466,12 +502,38 @@ class ShopeeFoodOrderSyncService
     //  Existing-key lookup (dry-run reports insert vs update)
     // ------------------------------------------------------------------
 
-    private function lineExists(string $lineKey): bool
+    /**
+     * Dòng đã có của line này: theo khoá; không có thì NHẬN LẠI dòng cùng checkout ghi bằng khoá
+     * kiểu khác (đổi nguồn cookie ⇄ API key: "0_0_<promotion>" ⇄ "i<item>p<giá>") khớp đúng
+     * tên món + giá + số lượng (gần giá trị đơn nhất). Không nhận lại ⇒ sẽ tạo dòng trùng và cộng ví 2 lần.
+     *
+     * @param  array<string, mixed>  $line
+     */
+    private function findExisting(array $line, bool $lock): ?AffiliateOrderItem
     {
+        $byKey = AffiliateOrderItem::query()
+            ->where('platform', 'ShopeeFood')
+            ->where('shopee_food_line_key', $line['line_key'])
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->first();
+
+        $row = $line['row'] ?? null;
+        if ($byKey !== null || $row === null) {
+            return $byKey;
+        }
+
         return AffiliateOrderItem::query()
             ->where('platform', 'ShopeeFood')
-            ->where('shopee_food_line_key', $lineKey)
-            ->exists();
+            ->where('order_id', (string) $row['order_id'])
+            ->whereNotNull('shopee_food_line_key')
+            ->whereNotIn('shopee_food_line_key', $line['sibling_keys'] ?? [$line['line_key']])
+            ->where('item_name', (string) $row['item_name'])
+            ->where('item_price', $row['item_price'])
+            ->where('quantity', $row['quantity'])
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->get()
+            ->sortBy(fn (AffiliateOrderItem $c) => [abs((float) $c->order_amount - (float) $row['order_amount']), $c->id])
+            ->first();
     }
 
     // ------------------------------------------------------------------
@@ -486,16 +548,28 @@ class ShopeeFoodOrderSyncService
         try {
             DB::transaction(function () use ($line, $wallet, $creditWallet, $result): void {
                 $row = $line['row'];
-                $existing = AffiliateOrderItem::query()
-                    ->where('platform', 'ShopeeFood')
-                    ->where('shopee_food_line_key', $line['line_key'])
-                    ->first();
+                $existing = $this->findExisting($line, lock: true);
 
                 $oldStatus = $existing?->affiliate_status;
 
                 if ($existing !== null) {
                     unset($row['first_imported_at']);
                     unset($row['created_at']);
+                    // Hai nguồn chỉ lệch làm tròn (< 1đ, VD 4.898,88 ⇄ 4.899) ⇒ giữ nguyên số tiền đã lưu
+                    // (tiền hoàn đã cộng ví không bị lệch với dòng đơn).
+                    if (abs((float) $existing->total_product_commission - (float) $row['total_product_commission']) < 1) {
+                        foreach (['shopee_commission_rate', 'shopee_commission', 'total_product_commission', 'total_order_commission',
+                            'agreed_commission_rate', 'net_commission', 'cashback_rate', 'cashback_amount'] as $field) {
+                            unset($row[$field]);
+                        }
+                    }
+                    // Đường API key không có tên quán / số tiền hoàn hàng ⇒ không xoá dữ liệu đã có.
+                    if (($row['shop_name'] ?? '') === '') {
+                        unset($row['shop_name']);
+                    }
+                    if (ShopeeFoodApiKeySource::enabled()) {
+                        unset($row['refund_amount']);
+                    }
                     // Đơn đã thuộc một Affiliate ID thì không bị chuyển sang ID khác.
                     if ($existing->affiliate_account_id !== null) {
                         unset($row['affiliate_account_id']);

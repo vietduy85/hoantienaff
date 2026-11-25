@@ -57,6 +57,8 @@ class PolicyTemplate extends CreditCardModel
         // hiện cho người dùng khi chọn chính sách ở form thẻ.
         'user_notice',
         'option_hint',
+        // Cấu hình "danh mục tự chọn" (PolicyChoiceService): số lựa chọn + các lựa chọn.
+        'choice_config',
         // "Lưu ý hồ sơ" — admin ghi các thông tin còn thiếu của mẫu thẻ (chỉ trang quản trị).
         'profile_todo',
         'cashback_cycle',
@@ -77,6 +79,7 @@ class PolicyTemplate extends CreditCardModel
             'default_version_id' => 'integer',
             'sort_order' => 'integer',
             'applicable_bank_id' => 'integer',
+            'choice_config' => 'array',
         ];
     }
 

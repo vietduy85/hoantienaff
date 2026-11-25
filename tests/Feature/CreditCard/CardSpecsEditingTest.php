@@ -84,7 +84,7 @@ class CardSpecsEditingTest extends TestCase
                 'online_application' => '',
                 'card_to_card_issuance' => '0',
                 'welcome_offer' => "  Hoàn 300k\r\n",
-                'welcome_offer_until' => '2026-12-31',
+                'welcome_offer_until' => '31/12/2026', // ô nhập dd/mm/yyyy
                 'availability_note' => 'Ngừng mở mới từ 01/11/2026',
                 'info_source_url' => 'https://bank.example/bieu-phi.pdf',
                 'info_checked_at' => '2026-11-20',
@@ -109,6 +109,7 @@ class CardSpecsEditingTest extends TestCase
         $this->assertSame('Ngừng mở mới từ 01/11/2026', $specs['availability_note']);
         $this->assertSame('https://bank.example/bieu-phi.pdf', $specs['info_source_url']);
         $this->assertSame('2026-11-20', $specs['info_checked_at']);
+        $this->assertSame('2026-12-31', $specs['welcome_offer_until']);
         $this->assertSame(0.0, $specs['supplementary_fee']);
     }
 
@@ -157,17 +158,20 @@ class CardSpecsEditingTest extends TestCase
         $platinum = $this->template('vib-platinum');
         $profile = $this->profile($gold);
         PolicyMccProfileTemplateLink::create(['policy_mcc_profile_id' => $profile->id, 'policy_template_id' => $platinum->id]);
-        $this->template('chua-co-ho-so');
+        $noProfile = $this->template('chua-co-ho-so');
 
         $this->actingAs($this->admin)
-            ->get(route('admin.credit-card.profile-notes.index'))
+            ->get(route('admin.credit-card.profiles.show', $platinum))
             ->assertOk()
-            ->assertSee('Cập nhật thông số thẻ')
-            ->assertSee('riêng của hạng này', false)
-            ->assertSee('Chưa có hồ sơ MCC nên chưa nhập được thông số thẻ');
+            ->assertSee('Sửa thông số')
+            ->assertSee('riêng của hạng này', false);
+        $this->actingAs($this->admin)
+            ->get(route('admin.credit-card.profiles.show', $noProfile))
+            ->assertOk()
+            ->assertSee('Chưa có hồ sơ MCC nên chưa nhập được thông số');
 
         $this->actingAs($this->admin)
-            ->from(route('admin.credit-card.profile-notes.index'))
+            ->from(route('admin.credit-card.profiles.show', $gold))
             ->patch(route('admin.credit-card.profile-notes.specs', $gold), [
                 'foreign_fee_percent' => '150',
                 'info_source_url' => 'javascript:alert(1)',

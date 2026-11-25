@@ -90,8 +90,10 @@ Mục nào không tìm được thì ghi vào **Lưu ý hồ sơ** (mục 6.6), 
 - `cap_cat` của rule **combo** áp cho **từng** danh mục trong combo, không dùng chung. Muốn trần chung thì đặt trần ở bậc.
 - Engine tự xếp rule danh mục trước, combo sau. Trong test, thứ tự rule kỳ vọng phải theo thứ tự đó.
 - `match` (từ khoá tên thẻ) chỉ dùng để **gợi ý** mẫu, không chặn gắn. Chọn từ khoá ngắn mà tên thẻ user hay gõ (vd. `travel`, `cash`).
-- **Thẻ cho tự chọn danh mục** (VPBank Flex, Cake, SeABank FlexCard): mẫu chỉ đặt danh mục **mặc định của ngân hàng**, ghi `option_hint` hướng dẫn user đổi. `mcc-map-build` chỉ ánh xạ danh mục **có rule** trong mẫu ⇒ phải ánh xạ tay MCC của các danh mục tự chọn trong migration. Mẫu code: `mapSelectableCategories` trong migration `2026_11_20_000003`.
+- **Thẻ cho tự chọn danh mục** (VPBank Flex, Cake, SeABank FlexCard, Liobank): từ 22/11/2026 dùng "danh mục tự chọn" (`PolicyChoiceService`). Trong plan seeder: khai báo rule cho **mọi** lựa chọn, lựa chọn chưa chọn thêm `'enabled' => false`; thêm khoá `'choice' => ['min', 'max', 'change_rule', 'options' => [['key', 'label', 'detail', 'targets' => ['cat:<slug>' | 'combo:<slug>']]]]` (seeder tự ghi `choice_config` + `option_hint`). `mcc-map-build` ánh xạ cả rule đang tắt. Lưu ý: tab Hoàn tiền ở Hồ sơ thẻ chỉ so rule đang bật ⇒ dòng hồ sơ của lựa chọn đang tắt hiện "Chưa đối chiếu"/"Cần xem". Mẫu: plan `ocb-liobank` + migration `2026_11_23_000001`.
 - Trần thay đổi theo tổng chi tiêu (vd. dưới 10tr 300k, 10–50tr 600k, trên 50tr 1tr): mỗi mức một bậc, rule lặp lại ở từng bậc. Bậc là nửa mở `[min, max)` nên đúng ngưỡng trên rơi vào bậc sau; ghi lại nếu thể lệ khác.
+- **Nhóm tự đăng ký** (VIB Cash Back, Family Link): dòng hồ sơ của nhóm không có rule bị `mcc-map-build` gán theo danh mục mặc định của MCC (`partial_mcc_default`), có thể sai nhóm. Ví dụ 8351 (chăm sóc trẻ em) mặc định Giáo dục, nhưng Family Link xếp vào Y tế. Sau `--write`, xem CSV và xoá dòng `source = profile` sai (dòng admin đã có). Chạy lại `--write` sẽ sinh lại dòng đó.
+- Thể lệ xét bậc theo **kỳ sao kê liền trước** (VIB): engine chỉ xét kỳ hiện tại ⇒ dùng chi tiêu kỳ hiện tại, ghi "không cấu hình" vào mô tả và Lưu ý.
 - Điều kiện engine không mô phỏng được: ghi "không cấu hình" vào `description` và Lưu ý hồ sơ. Ví dụ: mức hoàn tối thiểu mỗi tháng, ngưỡng đổi điểm, theo kênh Apple Pay, theo merchant cụ thể.
 
 ### 2.3 Lĩnh vực chỉ đúng một phần theo MCC
@@ -238,9 +240,15 @@ php artisan route:cache && php artisan view:clear && npm run build
 
 ---
 
-## 6. Ghi thông tin còn thiếu vào "Lưu ý hồ sơ"
+## 6. Kiểm tra ở trang "Hồ sơ thẻ"
 
-**Quản trị → Thẻ tín dụng → Lưu ý hồ sơ** (`/admin/credit-card/profile-notes`). Mỗi mẫu thẻ có:
+Từ 22/11/2026, "Quản lý MCC" và "Lưu ý hồ sơ" đã gộp thành **Quản trị → Thẻ tín dụng → Hồ sơ thẻ** (`/admin/credit-card/profiles`; 2 đường dẫn cũ tự chuyển về đây).
+
+- **Danh sách**: mỗi mẫu một nhãn trạng thái (Lệch / Nguồn cũ / Còn thiếu / Đủ / Chưa có hồ sơ), lọc ngay khi gõ.
+- **Tab Hoàn tiền**: đối chiếu luật đang áp với tỷ lệ/trần của "Tra cứu MCC" (`CardProfileAuditService`). Sau khi thêm thẻ, mở tab này: không được có dòng "Lệch"; dòng "Cần xem" là danh mục có luật mà hồ sơ không có dòng tương ứng.
+- **Tab Tài liệu**: tải file thể lệ/biểu phí, ghi loại, **ngày ban hành**, hiệu lực từ–đến, link gốc, ngày tra; đánh dấu "Đang áp dụng" (bản cũ cùng loại tự chuyển "Đã thay thế") và gắn làm **căn cứ cho phiên bản luật**. Tài liệu hết hiệu lực ⇒ mẫu hiện "Nguồn cũ".
+
+Mục "Còn thiếu" và ô "Lưu ý" (mô tả dưới đây) nằm ở tab Tổng quan. Mỗi mẫu thẻ có:
 
 - **Còn thiếu**, do hệ thống tự kiểm tra:
   - chưa có hồ sơ MCC hoặc bảng ánh xạ;

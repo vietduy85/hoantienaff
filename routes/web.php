@@ -174,6 +174,13 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:60,1')->name('notifications.read-all');
     Route::post('/thong-bao/{notification}/da-doc', [\App\Http\Controllers\UserNotificationController::class, 'read'])
         ->whereNumber('notification')->middleware('throttle:120,1')->name('notifications.read');
+    // Bật/tắt thông báo đẩy trên thiết bị (ô "Thông báo" trong menu Avatar + dải trong chuông).
+    Route::post('/thong-bao/push/bat', [App\Http\Controllers\Admin\PushSubscriptionController::class, 'store'])
+        ->middleware('throttle:20,1')->name('notifications.push.subscribe');
+    Route::post('/thong-bao/push/tat', [App\Http\Controllers\Admin\PushSubscriptionController::class, 'destroy'])
+        ->middleware('throttle:20,1')->name('notifications.push.unsubscribe');
+    Route::post('/thong-bao/push/gui-thu', [App\Http\Controllers\Admin\PushSubscriptionController::class, 'testMine'])
+        ->middleware('throttle:6,1')->name('notifications.push.test');
     Route::get('/guide', [GuideController::class, 'index'])->name('guide.index');
     Route::get('/guide/link-facebook', [GuideController::class, 'facebookLink'])->name('guide.facebook-link');
     Route::get('/guide/{slug}', [GuideController::class, 'show'])->name('guide.show');
@@ -397,21 +404,15 @@ Route::middleware('auth')->group(function () {
 });
 
 // TEST/DEVELOPMENT price comparison catalog endpoint.
-// Open in local/testing so it can be checked from a browser;
-// locked behind auth + Admin|Operator role in production.
-Route::prefix('api/price-comparison')->group(function () {
-    Route::get('/', [PriceComparisonController::class, 'searchAll'])
-        ->middleware(app()->environment('production') ? ['auth', 'role:Admin|Operator'] : []);
-    Route::get('/coop', [PriceComparisonController::class, 'search'])
-        ->middleware(app()->environment('production') ? ['auth', 'role:Admin|Operator'] : []);
-    Route::get('/bhx', [PriceComparisonController::class, 'searchBhx'])
-        ->middleware(app()->environment('production') ? ['auth', 'role:Admin|Operator'] : []);
-    Route::get('/kingfoodmart', [PriceComparisonController::class, 'searchKingfoodmart'])
-        ->middleware(app()->environment('production') ? ['auth', 'role:Admin|Operator'] : []);
-    Route::get('/winmart', [PriceComparisonController::class, 'searchWinmart'])
-        ->middleware(app()->environment('production') ? ['auth', 'role:Admin|Operator'] : []);
-    Route::get('/affiliate-search-links', [PriceComparisonController::class, 'affiliateSearchLinks'])
-        ->middleware(app()->environment('production') ? ['auth', 'role:Admin|Operator'] : []);
+// Luôn khoá sau auth + Admin|Operator, KHÔNG phụ thuộc APP_ENV: máy chủ thật chạy
+// APP_ENV=local nên điều kiện "chỉ khoá khi production" trước đây để ngỏ cho khách.
+Route::prefix('api/price-comparison')->middleware(['auth', 'role:Admin|Operator'])->group(function () {
+    Route::get('/', [PriceComparisonController::class, 'searchAll']);
+    Route::get('/coop', [PriceComparisonController::class, 'search']);
+    Route::get('/bhx', [PriceComparisonController::class, 'searchBhx']);
+    Route::get('/kingfoodmart', [PriceComparisonController::class, 'searchKingfoodmart']);
+    Route::get('/winmart', [PriceComparisonController::class, 'searchWinmart']);
+    Route::get('/affiliate-search-links', [PriceComparisonController::class, 'affiliateSearchLinks']);
 });
 
 Route::get('/so-sanh-gia', [App\Http\Controllers\PriceComparisonController::class, 'index'])->name('price-comparison.index');
@@ -749,6 +750,17 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->middleware('permission:credit-cards.manage')
         ->name('credit-card.profile-notes.specs');
 
+    // Thông tin mở thẻ: Sale chung (SĐT/Zalo) + link "Mở thẻ online" từng mẫu thẻ (trang Lựa chọn thẻ).
+    Route::get('/credit-card/open-info', [App\Http\Controllers\Admin\CreditCard\CardOpeningInfoAdminController::class, 'index'])
+        ->middleware('permission:credit-cards.view')
+        ->name('credit-card.open-info.index');
+    Route::patch('/credit-card/open-info/sale', [App\Http\Controllers\Admin\CreditCard\CardOpeningInfoAdminController::class, 'updateSale'])
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.open-info.sale');
+    Route::patch('/credit-card/open-info/links', [App\Http\Controllers\Admin\CreditCard\CardOpeningInfoAdminController::class, 'updateLinks'])
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.open-info.links');
+
     Route::get('/credit-card/policies', [SystemPolicyAdminController::class, 'index'])
         ->middleware('permission:credit-cards.view')
         ->name('credit-card-policies.index');
@@ -876,6 +888,30 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
                 ->middleware('permission:credit-cards.manage')
                 ->name('destroy');
         });
+
+    // === Quản trị "Hồ sơ thẻ" (22/11/2026) — gộp "Quản lý MCC" + "Lưu ý hồ sơ" ===
+    // Trang danh sách/chi tiết; 2 trang cũ chuyển hướng về đây. Tài liệu nguồn: tải lên + thông tin.
+    Route::get('/credit-card/profiles', [App\Http\Controllers\Admin\CreditCard\CardProfileAdminController::class, 'index'])
+        ->middleware('permission:credit-cards.view')
+        ->name('credit-card.profiles.index');
+    Route::get('/credit-card/profiles/{template}', [App\Http\Controllers\Admin\CreditCard\CardProfileAdminController::class, 'show'])
+        ->whereNumber('template')
+        ->middleware('permission:credit-cards.view')
+        ->name('credit-card.profiles.show');
+    Route::post('/credit-card/profiles/{template}/documents', [App\Http\Controllers\Admin\CreditCard\CardProfileAdminController::class, 'storeDocument'])
+        ->whereNumber('template')
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.profiles.documents.store');
+    Route::patch('/credit-card/profiles/{template}/documents/{document}', [App\Http\Controllers\Admin\CreditCard\CardProfileAdminController::class, 'updateDocument'])
+        ->whereNumber('template')
+        ->whereNumber('document')
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.profiles.documents.update');
+    Route::delete('/credit-card/profiles/{template}/documents/{document}', [App\Http\Controllers\Admin\CreditCard\CardProfileAdminController::class, 'destroyDocument'])
+        ->whereNumber('template')
+        ->whereNumber('document')
+        ->middleware('permission:credit-cards.manage')
+        ->name('credit-card.profiles.documents.destroy');
 
     // === Quản trị "Quản lý MCC" (Credit Card) — HỒ SƠ MCC chính sách ===
     // Hồ sơ MCC admin nhập tay cho từng chính sách hệ thống (bảng included/excluded

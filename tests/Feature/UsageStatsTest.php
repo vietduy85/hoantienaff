@@ -145,6 +145,51 @@ class UsageStatsTest extends TestCase
         $today->assertViewHas('clicks', 2);
     }
 
+    public function test_custom_range_inputs_show_vietnamese_dates_and_submit_iso_values(): void
+    {
+        $html = $this->actingAs($this->userWithRole('Admin'))
+            ->get(route('admin.usage-stats.index', ['range' => 'custom', 'from' => '2026-11-01', 'to' => '2026-11-20']))
+            ->assertOk()
+            ->getContent();
+
+        // Ô gõ hiện dd/mm/yyyy (không theo ngôn ngữ trình duyệt); ô ẩn gửi Y-m-d như ô date cũ.
+        $this->assertStringContainsString('value="01/11/2026"', $html);
+        $this->assertStringContainsString('value="20/11/2026"', $html);
+        $this->assertMatchesRegularExpression('/type="hidden" name="from" value="2026-11-01"/', $html);
+        $this->assertMatchesRegularExpression('/type="hidden" name="to" value="2026-11-20"/', $html);
+    }
+
+    public function test_install_app_tile_counts_people_who_clicked_install(): void
+    {
+        Carbon::setTestNow('2026-11-13 10:00:00');
+        $admin = $this->userWithRole('Admin');
+        $a = $this->userWithRole();
+        $b = $this->userWithRole();
+
+        $this->actingAs($a)
+            ->postJson(route('usage-events.store'), ['events' => ['pwa_install_click']])
+            ->assertNoContent();
+        $this->event($a, 'pwa_install_click', '2026-11-13 08:05:00');
+        $this->event($b, 'pwa_install_click', '2026-11-12 08:00:00');
+        // Ngoài khoảng 7 ngày.
+        $this->event($b, 'pwa_install_click', '2026-11-01 08:00:00');
+
+        $response = $this->actingAs($admin)->get(route('admin.usage-stats.index', ['range' => '7']))->assertOk();
+        $response->assertViewHas('installUsers', 2);
+        $response->assertViewHas('installClicks', 3);
+        $response->assertSee('data-testid="usage-install"', false);
+        $response->assertSee('Bấm "Cài ứng dụng" (menu Avatar)');
+    }
+
+    public function test_install_app_tile_in_account_menu_is_tracked(): void
+    {
+        config(['pwa.enabled' => true]);
+
+        $html = $this->actingAs($this->userWithRole())->get(route('wallet.index'))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/data-testid="pwa-install-tile"[^>]*data-track="pwa_install_click"/', $html);
+    }
+
     public function test_daily_breakdown_for_one_event_and_custom_range(): void
     {
         Carbon::setTestNow('2026-11-13 10:00:00');

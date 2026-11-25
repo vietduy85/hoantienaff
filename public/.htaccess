@@ -10,6 +10,12 @@
         Header set Cache-Control "no-cache, no-store, must-revalidate"
         Header set CDN-Cache-Control "no-store"
     </Files>
+
+    # File build của Vite có mã băm trong tên (đổi nội dung ⇒ đổi tên) ⇒ cho trình duyệt giữ 1 năm,
+    # không phải hỏi lại máy chủ mỗi lần mở trang.
+    <If "%{REQUEST_URI} =~ m#^/build/assets/#">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </If>
 </IfModule>
 
 <IfModule mod_rewrite.c>

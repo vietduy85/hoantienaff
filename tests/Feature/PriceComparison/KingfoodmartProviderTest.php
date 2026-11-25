@@ -27,6 +27,8 @@ class KingfoodmartProviderTest extends TestCase
     {
         parent::setUp();
 
+        // Quyền truy cập API được kiểm ở PriceComparisonApiAccessTest; ở đây chỉ test logic.
+        $this->withoutMiddleware([\Illuminate\Auth\Middleware\Authenticate::class, \Spatie\Permission\Middleware\RoleMiddleware::class]);
         Http::preventStrayRequests();
         Cache::flush();
 

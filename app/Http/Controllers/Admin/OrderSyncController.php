@@ -63,34 +63,25 @@ class OrderSyncController extends Controller
 
         $hasOrderedAtRo = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'ordered_at');
         $hasCreatedAtRo = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'created_at');
-        if ($hasOrderedAtRo && $hasCreatedAtRo) {
-            $recentOrders = AffiliateOrderItem::query()
-                ->with(['user', 'affiliateAccount'])
-                ->orderByRaw('COALESCE(ordered_at, created_at) DESC')
-                ->orderByDesc('id')
-                ->limit(50)
-                ->get();
-        } elseif ($hasOrderedAtRo) {
-            $recentOrders = AffiliateOrderItem::query()
-                ->with(['user', 'affiliateAccount'])
-                ->orderByRaw('ordered_at DESC')
-                ->orderByDesc('id')
-                ->limit(50)
-                ->get();
-        } elseif ($hasCreatedAtRo) {
-            $recentOrders = AffiliateOrderItem::query()
-                ->with(['user', 'affiliateAccount'])
-                ->orderByRaw('created_at DESC')
-                ->orderByDesc('id')
-                ->limit(50)
-                ->get();
-        } else {
-            $recentOrders = AffiliateOrderItem::query()
-                ->with(['user', 'affiliateAccount'])
-                ->orderByDesc('id')
-                ->limit(50)
-                ->get();
-        }
+        // Đơn gần đây: 50 dòng/trang (?recent_page=) + lọc sàn (?recent_platform=). Tên tham số riêng
+        // để không đụng bộ lọc khác trên trang.
+        $recentPlatforms = ['Shopee', 'ShopeeFood', 'TikTok', 'Lazada'];
+        $recentPlatform = in_array(request()->query('recent_platform'), $recentPlatforms, true)
+            ? (string) request()->query('recent_platform') : null;
+        $recentOrderBy = match (true) {
+            $hasOrderedAtRo && $hasCreatedAtRo => 'COALESCE(ordered_at, created_at) DESC',
+            $hasOrderedAtRo => 'ordered_at DESC',
+            $hasCreatedAtRo => 'created_at DESC',
+            default => 'id DESC',
+        };
+        $recentOrders = AffiliateOrderItem::query()
+            ->with(['user', 'affiliateAccount'])
+            ->when($recentPlatform, fn ($q) => $q->where('platform', $recentPlatform))
+            ->orderByRaw($recentOrderBy)
+            ->orderByDesc('id')
+            ->paginate(50, ['*'], 'recent_page')
+            ->withQueryString()
+            ->fragment('recent-orders');
 
         // Attach link-request commission rate snapshot for orders from 2026-10-25 onward (read-only, no backfill)
         try {
@@ -359,6 +350,8 @@ class OrderSyncController extends Controller
             'accountStats',
             'syncSources',
             'recentOrders',
+            'recentPlatforms',
+            'recentPlatform',
             'stats',
             'dailyOrders',
             'shopeeMissingDate',

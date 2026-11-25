@@ -116,7 +116,7 @@
         ];
     @endphp
 
-    <div x-data="creditCardManager(@js($initialState))" class="space-y-4">
+    <div x-data="creditCardManager(@js($initialState))" x-effect="choiceSyncRules()" class="space-y-4">
 
         {{-- ═══ SẮP XẾP THẺ ═══
              Cùng partial với Tổng quan và Sao kê để ba màn không lệch nhau. --}}
@@ -607,8 +607,8 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div class="space-y-1.5">
                                 <label for="cc-period-start" class="block text-xs text-gray-500">Ngày mở chu kỳ</label>
-                                <input id="cc-period-start" type="date" x-model="form.statement_period_start" @change="onPeriodStartChange()"
-                                       class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                                <x-vi-date id="cc-period-start" model="form.statement_period_start" change="onPeriodStartChange()"
+                                       class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
                             </div>
                             <div class="space-y-1.5">
                                 <span class="block text-xs text-gray-500">Ngày kết thúc (tự tính)</span>
@@ -700,8 +700,8 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
 
                         <div class="space-y-1.5">
                             <label for="cc-next-annual-fee-date" class="block text-sm font-semibold text-gray-700">Ngày tính phí tiếp theo</label>
-                            <input id="cc-next-annual-fee-date" type="date" x-model="form.next_annual_fee_date"
-                                   class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                            <x-vi-date id="cc-next-annual-fee-date" model="form.next_annual_fee_date"
+                                   class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
                             <p class="text-xs text-gray-500">Ngày dự kiến ngân hàng tính phí thường niên tiếp theo. Để trống nếu chưa biết.</p>
                         </div>
                     </fieldset>
@@ -922,6 +922,86 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                     Thẻ này đang không khớp — nếu lưu, máy chủ sẽ từ chối. Hãy chọn mẫu khác hoặc sửa ngân hàng/tên thẻ.
                                 </div>
                             </div>
+
+                            {{-- Danh mục tự chọn (Cake chọn 2, Flex chọn 1, FlexCard 1–3…): chọn ngay ở đây,
+                                 không phải sửa quy tắc trong "Chi tiết". Server áp lựa chọn khi "Lưu thẻ". --}}
+                            <template x-if="policy.choice">
+                                <div class="border-t border-gray-100 pt-3 mt-1 space-y-3" data-testid="policy-choice">
+                                    <div class="flex items-baseline justify-between gap-3">
+                                        <span class="text-sm font-semibold text-gray-700">Danh mục tự chọn</span>
+                                        <span class="text-xs text-gray-500 whitespace-nowrap" x-text="choiceCountLabel()"></span>
+                                    </div>
+
+                                    {{-- Chọn đúng N danh mục ⇒ N ô chọn; danh mục đã chọn ở ô này ẩn ở ô kia. --}}
+                                    <template x-if="policy.choice.min === policy.choice.max">
+                                        <div class="grid gap-3" :class="policy.choice.max > 1 ? 'min-[900px]:grid-cols-2' : ''">
+                                            <template x-for="(pick, i) in policy.choice_picks" :key="'slot' + i">
+                                                <label class="block space-y-1.5 min-w-0">
+                                                    <span class="block text-xs font-medium text-gray-600"
+                                                          x-text="policy.choice.max > 1 ? 'Danh mục tự chọn ' + (i + 1) : 'Nhóm hoàn tiền đã đăng ký'"></span>
+                                                    <select x-model="policy.choice_picks[i]" :data-testid="'policy-choice-slot-' + i"
+                                                            class="w-full min-h-12 rounded-xl border border-gray-300 bg-white text-base px-3 focus:border-emerald-500 focus:ring-emerald-500">
+                                                        <option value="">— Chọn danh mục —</option>
+                                                        <template x-for="o in choiceSlotOptions(i)" :key="o.key">
+                                                            <option :value="o.key" :selected="o.key === policy.choice_picks[i]" x-text="choiceOptionText(o)"></option>
+                                                        </template>
+                                                    </select>
+                                                </label>
+                                            </template>
+                                        </div>
+                                    </template>
+
+                                    {{-- Chọn từ min đến max ⇒ các ô tick dạng viên thuốc. --}}
+                                    <template x-if="policy.choice.min !== policy.choice.max">
+                                        <div class="flex flex-wrap gap-2">
+                                            <template x-for="o in policy.choice.options" :key="o.key">
+                                                <label class="min-h-11 inline-flex items-center gap-2 rounded-full border px-3 text-sm cursor-pointer"
+                                                       :class="choiceSelected().includes(o.key) ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-gray-300 text-gray-700'">
+                                                    <input type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500"
+                                                           :checked="choiceSelected().includes(o.key)"
+                                                           :disabled="!choiceSelected().includes(o.key) && choiceSelected().length >= policy.choice.max"
+                                                           @change="choiceToggle(o.key)">
+                                                    <span x-text="choiceOptionText(o)"></span>
+                                                </label>
+                                            </template>
+                                        </div>
+                                    </template>
+
+                                    <p class="text-xs text-gray-500" x-show="policy.choice.change_rule" x-text="policy.choice.change_rule"></p>
+
+                                    {{-- Đổi lựa chọn trên thẻ đang dùng ⇒ hỏi áp dụng từ kỳ nào. --}}
+                                    <fieldset x-show="form.id && !policy.template_id && choiceChanged()" x-cloak class="space-y-2">
+                                        <legend class="text-xs font-semibold text-gray-700 mb-2">Áp dụng danh mục mới từ</legend>
+                                        <div class="grid gap-2 min-[900px]:grid-cols-2">
+                                            <label class="min-h-12 flex items-center gap-3 rounded-xl border px-3 py-2 cursor-pointer"
+                                                   :class="policy.choice_from === 'current' ? 'border-emerald-300 bg-emerald-50' : 'border-gray-300'">
+                                                <input type="radio" value="current" x-model="policy.choice_from" class="text-emerald-600 focus:ring-emerald-500">
+                                                <span class="flex flex-col">
+                                                    <span class="text-sm font-semibold text-gray-800">Kỳ sao kê đang mở</span>
+                                                    <span class="text-xs text-gray-500">Tính lại cả kỳ hiện tại</span>
+                                                </span>
+                                            </label>
+                                            <label class="min-h-12 flex items-center gap-3 rounded-xl border px-3 py-2 cursor-pointer"
+                                                   :class="policy.choice_from === 'next' ? 'border-emerald-300 bg-emerald-50' : 'border-gray-300'">
+                                                <input type="radio" value="next" x-model="policy.choice_from" class="text-emerald-600 focus:ring-emerald-500">
+                                                <span class="flex flex-col">
+                                                    <span class="text-sm font-semibold text-gray-800">Kỳ sao kê tiếp theo</span>
+                                                    <span class="text-xs text-gray-500 whitespace-nowrap"
+                                                          x-text="policy.choice.next_period_start ? 'Từ ' + ccChoiceDate(policy.choice.next_period_start) + ' · kỳ này giữ danh mục cũ' : 'Kỳ này giữ danh mục cũ'"></span>
+                                                </span>
+                                            </label>
+                                        </div>
+                                    </fieldset>
+
+                                    <p class="text-xs text-red-600" x-show="choiceError()" x-text="choiceError()" data-testid="policy-choice-error"></p>
+                                </div>
+                            </template>
+                        </div>
+
+                        {{-- Chế độ chỉ đọc (sửa thẻ, chưa bấm Chỉnh sửa): hiện lựa chọn đang áp dụng. --}}
+                        <div x-show="policyReadonly && policy.choice" x-cloak class="rounded-xl border border-gray-200 px-4 py-3 text-sm flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                            <span class="font-semibold text-gray-700">Danh mục tự chọn:</span>
+                            <span class="text-gray-800" x-text="choiceSummary()"></span>
                         </div>
 
                         {{-- Chi tiết cấu hình gập lại mặc định: tóm tắt phía trên đã đủ
@@ -1175,7 +1255,19 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                     // Template mà chính sách ĐANG CHẠY của thẻ clone từ — để hiện
                     // "Lưu ý"/"Danh mục tuỳ chọn" khi chưa chọn mẫu mới.
                     source_template_id: null,
+                    // Danh mục tự chọn: cấu hình của mẫu (null = mẫu không cho chọn), lựa chọn
+                    // đang chọn trên form, lựa chọn đang áp dụng khi mở form, và kỳ áp dụng.
+                    choice: null,
+                    choice_picks: [],
+                    choice_original: [],
+                    choice_from: 'current',
                 };
+            }
+
+            /** `Y-m-d` ⇒ `dd/mm/yyyy` cho nhãn "Áp dụng từ". */
+            function ccChoiceDate(value) {
+                const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value ?? ''));
+                return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
             }
 
             /**
@@ -1840,6 +1932,9 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                 : null,
                             qualification_source: this.policyEditor?.qualification_source ?? '',
                             qualification_touched: this.policyEditor?.qualification_touched ?? false,
+                            choice: this.policy.choice,
+                            choice_picks: [...this.policy.choice_picks],
+                            choice_original: [...this.policy.choice_original],
                         };
 
                         this.policyEditMode = true;
@@ -1865,6 +1960,10 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         this.policy.template_id = snapshot.template_id;
                         this.policy.current_version_id = snapshot.current_version_id;
                         this.policy.current_version_no = snapshot.current_version_no;
+                        this.policy.choice = snapshot.choice ?? null;
+                        this.policy.choice_picks = [...(snapshot.choice_picks ?? [])];
+                        this.policy.choice_original = [...(snapshot.choice_original ?? [])];
+                        this.policy.choice_from = 'current';
 
                         if (snapshot.meta) {
                             this.mountPolicyEditor({
@@ -1961,6 +2060,11 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
 
                         const policy = this.policyPayload();
 
+                        if (policy?.choices && this.choiceError()) {
+                            this.error = this.choiceError();
+                            return;
+                        }
+
                         if (policy) body.policy = policy;
 
                         const creating = !this.form.id;
@@ -2039,7 +2143,9 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                      * chỉ có MỘT nơi định nghĩa.
                      */
                     policyPayload() {
-                        if (!this.policy.template_id && !this.policyEditor) return null;
+                        const choice = this.choicePayload();
+
+                        if (!this.policy.template_id && !this.policyEditor) return choice;
 
                         const payload = this.policyEditor
                             ? {
@@ -2063,7 +2169,104 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                             payload.spend_qualification = this.policyEditor.spendQualificationPayload();
                         }
 
+                        if (choice) Object.assign(payload, choice);
+
                         return payload;
+                    },
+
+                    // ----- Danh mục tự chọn -------------------------------------------------
+
+                    /** Nạp cấu hình lựa chọn (từ mẫu vừa chọn hoặc từ chính sách đang chạy của thẻ). */
+                    setChoice(choice) {
+                        const picks = [...(choice?.picks ?? [])];
+                        this.policy.choice = choice ?? null;
+                        this.policy.choice_original = [...picks];
+                        this.policy.choice_from = 'current';
+                        this.policy.choice_picks = !choice
+                            ? []
+                            : (choice.min === choice.max
+                                ? Array.from({ length: choice.max }, (_, i) => picks[i] ?? '')
+                                : picks);
+                    },
+
+                    choiceSelected() {
+                        return (this.policy.choice_picks ?? []).filter((key) => key);
+                    },
+
+                    /**
+                     * Bật/tắt rule của các lựa chọn trong editor theo lựa chọn hiện tại ⇒ tóm tắt
+                     * và "Chi tiết" chỉ hiện danh mục đã chọn ngay khi đổi, trước khi lưu.
+                     * Chạy qua `x-effect` ở gốc component; server vẫn áp lại khi lưu.
+                     */
+                    choiceSyncRules() {
+                        const map = this.policy.choice?.rule_options;
+                        const picked = this.choiceSelected();
+                        if (!map || !this.policyEditor) return;
+                        for (const tier of this.policyEditor.tiers ?? []) {
+                            for (const rule of tier.rules ?? []) {
+                                const option = rule.id != null ? map[rule.id] : undefined;
+                                if (option !== undefined) rule.is_enabled = picked.includes(option);
+                            }
+                        }
+                    },
+
+                    choiceChanged() {
+                        const a = [...this.choiceSelected()].sort().join('|');
+                        const b = [...(this.policy.choice_original ?? [])].sort().join('|');
+                        return a !== b;
+                    },
+
+                    /** Lựa chọn cho ô thứ i: bỏ các lựa chọn đã nằm ở ô khác. */
+                    choiceSlotOptions(i) {
+                        const others = this.policy.choice_picks.filter((key, j) => j !== i && key);
+                        return (this.policy.choice?.options ?? []).filter((o) => !others.includes(o.key));
+                    },
+
+                    choiceToggle(key) {
+                        const picks = this.policy.choice_picks;
+                        const at = picks.indexOf(key);
+                        if (at >= 0) picks.splice(at, 1);
+                        else if (picks.length < (this.policy.choice?.max ?? 0)) picks.push(key);
+                    },
+
+                    choiceOptionText(o) {
+                        return [o.label, o.rate, o.detail].filter(Boolean).join(' · ');
+                    },
+
+                    choiceCountLabel() {
+                        const c = this.policy.choice;
+                        if (!c) return '';
+                        const total = c.options.length;
+                        return c.min === c.max ? `Chọn ${c.max} trong ${total}` : `Chọn ${c.min}–${c.max} trong ${total} · đã chọn ${this.choiceSelected().length}`;
+                    },
+
+                    choiceSummary() {
+                        const options = this.policy.choice?.options ?? [];
+                        const labels = this.choiceSelected().map((key) => options.find((o) => o.key === key)?.label).filter(Boolean);
+                        return labels.length ? labels.join(', ') : 'chưa chọn';
+                    },
+
+                    choiceError() {
+                        const c = this.policy.choice;
+                        if (!c) return '';
+                        const n = this.choiceSelected().length;
+                        if (n >= c.min && n <= c.max) return '';
+                        return c.min === c.max ? `Cần chọn đủ ${c.max} danh mục tự chọn.` : `Chọn từ ${c.min} đến ${c.max} danh mục tự chọn.`;
+                    },
+
+                    /**
+                     * Phần `choices` của payload: chọn mẫu mới ⇒ luôn gửi (áp từ kỳ đang mở); sửa thẻ
+                     * đang dùng ⇒ chỉ gửi khi lựa chọn đổi, kèm "áp dụng từ kỳ nào".
+                     */
+                    choicePayload() {
+                        if (!this.policy.choice || this.policyReadonly) return null;
+                        const fresh = !!this.policy.template_id;
+                        if (!fresh && !this.choiceChanged()) return null;
+
+                        return {
+                            choices: this.choiceSelected(),
+                            choice_from: fresh ? 'current' : this.policy.choice_from,
+                        };
                     },
 
                     upsertCard(saved) {
@@ -2143,6 +2346,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
 
                         this.policy.current_version_no = detail.data.version_no ?? null;
                         this.policy.source_template_id = detail.data.template_id ?? null;
+                        this.setChoice(detail.data.choice ?? null);
                         this.mountPolicyEditor(detail.data);
                     },
 
@@ -2171,6 +2375,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                      */
                     async loadDraftFromTemplate() {
                         this.policyEditor = null;
+                        this.setChoice(null);
                         this.policyDetailsOpen = false;
                         this.policy.current_version_id = null;
                         this.policy.current_version_no = null;
@@ -2184,6 +2389,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         const payload = await this.request(`/thetindung/api/mau-chinh-sach/${this.policy.template_id}`);
                         if (!payload) return;
 
+                        this.setChoice(payload.data.choice ?? null);
                         this.mountPolicyEditor(payload.data);
                     },
 

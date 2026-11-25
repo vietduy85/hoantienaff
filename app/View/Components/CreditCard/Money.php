@@ -2,8 +2,10 @@
 
 namespace App\View\Components\CreditCard;
 
+use App\Support\CreditCard\CreditCardMoneyFormatter;
+use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\HtmlString;
 use Illuminate\View\Component;
-use Illuminate\View\View;
 
 /**
  * MỘT chỗ duy nhất định dạng tiền cho toàn bộ view của Module Thẻ tín dụng.
@@ -16,6 +18,17 @@ use Illuminate\View\View;
  * CHỈ định dạng để hiển thị — không dùng để tính toán. Mọi phép cộng/trừ vẫn
  * thực hiện ở tầng SQL/service bằng `decimal`, không bao giờ qua đây.
  *
+ * Hậu tố (`đ` | `nghìn` | ký tự tuỳ chỉnh của user) theo `money_unit` + `money_unit_symbol`
+ * của USER ĐANG THAO TÁC (`CreditCardMoneyFormatter`) — DB LUÔN LƯU VND, đây chỉ là CÁCH ĐỌC:
+ * - Hậu tố KHÔNG có class riêng: kế thừa cỡ chữ/độ đậm của số tiền đứng cạnh.
+ * - Giữa số và hậu tố là `&nbsp;` để hậu tố không rơi xuống dòng riêng trên mobile.
+ * - Chỗ gọi KHÔNG tự nối thêm "đ"/"nghìn" (sẽ ra "345.000 đ đ").
+ * - Hậu tố rỗng (user xoá ký tự) ⇒ không có phần tử hậu tố, không có `&nbsp;` treo.
+ *
+ * Trả thẳng HTML (Htmlable) thay vì dựng một view Blade: component này được gọi hàng trăm
+ * lần mỗi trang (Báo cáo ~480 lần), dựng view mỗi lần tốn ~0,4 ms. Markup giữ nguyên
+ * như partial cũ `credit-card/partials/money.blade.php`.
+ *
  * Dùng: `<x-credit-card.money :value="$totalLimit" />`
  */
 class Money extends Component
@@ -27,8 +40,12 @@ class Money extends Component
         public mixed $value = 0,
     ) {}
 
-    public function render(): View
+    public function render(): Htmlable
     {
-        return view('credit-card.partials.money');
+        $userId = auth()->id();
+        $number = CreditCardMoneyFormatter::number($this->value, $userId);
+        $suffix = CreditCardMoneyFormatter::suffix($userId);
+
+        return new HtmlString('<span>'.e($number).($suffix !== '' ? '&nbsp;<span>'.e($suffix).'</span>' : '').'</span>');
     }
 }

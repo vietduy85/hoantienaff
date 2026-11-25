@@ -70,6 +70,27 @@ test('VND: một dấu phẩy là thập phân, số 0 hợp lệ', () => {
     assert.equal(parse('0,5'), 0.5);
 });
 
+// "295,747" là người dùng gõ 295 nghìn đồng kiểu en-US — trước đây bị đọc thành 295,747 đ
+// rồi hiện "296 đ". Đơn vị đồng: một dấu phẩy + đúng 3 chữ số = phân cách nghìn.
+test('VND: "295,747" và "295.747" cùng là 295.747 đ', () => {
+    const parse = loadParser('VND');
+
+    assert.equal(parse('295,747'), 295747);
+    assert.equal(parse('295.747'), 295747);
+    assert.equal(parse('1,500'), 1500);
+    assert.equal(parse('-295,747'), -295747);
+    // Không đúng 3 chữ số sau dấu phẩy ⇒ vẫn là thập phân.
+    assert.equal(parse('295,74'), 295.74);
+    assert.equal(parse('295,7470'), 295.74);
+});
+
+test('THOUSAND_VND: một dấu phẩy vẫn là thập phân của nghìn', () => {
+    const parse = loadParser('THOUSAND_VND');
+
+    assert.equal(parse('295,747'), 295747);
+    assert.equal(parse('0,747'), 747);
+});
+
 test('không đọc được ⇒ trả chuỗi rỗng (KHÔNG âm thầm thành 0)', () => {
     const parse = loadParser('VND');
 

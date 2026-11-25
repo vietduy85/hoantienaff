@@ -25,6 +25,8 @@ final class BulkLinkResult
         public readonly string $output,
         public readonly array $items,
         public readonly int $occurrences,
+        // > 0: API link ngắn đang giới hạn tần suất — chờ ngần này giây rồi mới gửi đợt tiếp.
+        public readonly int $retryAfter = 0,
     ) {}
 
     /** @return array<string, int> */
@@ -53,6 +55,7 @@ final class BulkLinkResult
             'output' => $this->output,
             'items' => $this->items,
             'counts' => $this->counts(),
+            'retry_after' => $this->retryAfter,
         ];
     }
 }

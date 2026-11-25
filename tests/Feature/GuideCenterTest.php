@@ -67,6 +67,31 @@ class GuideCenterTest extends TestCase
         }
     }
 
+    public function test_install_app_guide_sits_above_double_cashback_and_covers_every_device(): void
+    {
+        $user = User::factory()->create();
+
+        // Thẻ lớn "Cài đặt App" nằm TRÊN thẻ "Hoàn tiền kép".
+        $index = $this->actingAs($user)->get(route('guide.index'))->assertOk()->getContent();
+        $app = strpos($index, 'data-testid="guide-install-app"');
+        $bridge = strpos($index, 'data-testid="guide-bridge"');
+        $this->assertNotFalse($app);
+        $this->assertNotFalse($bridge);
+        $this->assertLessThan($bridge, $app);
+        $this->assertStringContainsString('href="'.route('guide.show', 'cai-dat-app').'"', $index);
+
+        // Bài có đủ iPhone / Android / máy tính, mỗi phần có ảnh minh họa khoanh đỏ.
+        $html = $this->actingAs($user)->get(route('guide.show', 'cai-dat-app'))->assertOk()
+            ->assertSee('data-testid="guide-illustrated"', false)
+            ->assertSee('data-testid="install-guide-ios"', false)
+            ->assertSee('data-testid="install-guide-android"', false)
+            ->assertSee('data-testid="install-guide-desktop"', false)
+            ->assertSee('Thêm vào MH chính')
+            ->assertSee('Cài đặt ứng dụng')
+            ->getContent();
+        $this->assertGreaterThanOrEqual(11, substr_count($html, 'border-red-500'));
+    }
+
     public function test_back_links_and_index_keep_the_module_filter(): void
     {
         $user = User::factory()->create();

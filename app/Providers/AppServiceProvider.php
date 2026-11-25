@@ -128,6 +128,39 @@ class AppServiceProvider extends ServiceProvider
 
         // Chuông thông báo (cạnh avatar): quét sự kiện mới + nạp thông báo đã lưu.
         View::composer('layouts.navigation', BellNotificationComposer::class);
+
+        $this->registerEventPush();
+    }
+
+    /**
+     * Thông báo đẩy theo sự kiện: model event chỉ ghi lại user bị ảnh hưởng (không đụng luồng tiền),
+     * cuối request / lệnh artisan / job mới dựng thông báo và đẩy (xem UserPushDispatcher).
+     */
+    private function registerEventPush(): void
+    {
+        $this->app->singleton(\App\Services\Notifications\UserPushDispatcher::class);
+        $touch = fn ($model) => $this->app->make(\App\Services\Notifications\UserPushDispatcher::class)->touch($model->user_id);
+
+        \App\Models\AffiliateOrderItem::created($touch);
+        \App\Models\AffiliateOrderItem::updated(function ($item) use ($touch) {
+            if ($item->wasChanged('affiliate_status')) {
+                $touch($item);
+            }
+        });
+        \App\Models\WalletTransaction::created($touch);
+        \App\Models\WithdrawRequest::updated(function ($request) use ($touch) {
+            if ($request->wasChanged('status')) {
+                $touch($request);
+            }
+        });
+
+        $flush = function () {
+            if ($this->app->resolved(\App\Services\Notifications\UserPushDispatcher::class)) {
+                $this->app->make(\App\Services\Notifications\UserPushDispatcher::class)->flush();
+            }
+        };
+        $this->app->terminating($flush);
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Queue\Events\JobProcessed::class, $flush);
     }
 
     /**

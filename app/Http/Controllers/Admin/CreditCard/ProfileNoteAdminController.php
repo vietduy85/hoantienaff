@@ -5,56 +5,23 @@ namespace App\Http\Controllers\Admin\CreditCard;
 use App\Http\Controllers\Controller;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Services\CreditCard\CardProductSpecsEditor;
-use App\Services\CreditCard\ProfileGapService;
+use App\Support\ViDateInput;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
 
 /**
- * Quản trị "Lưu ý hồ sơ": mỗi mẫu thẻ hệ thống một mục — thông tin còn thiếu (tự kiểm tra
- * + câu trong ghi chú hồ sơ) và ô ghi chú `profile_todo` admin tự sửa.
- * Xem: `credit-cards.view`; sửa ghi chú: `credit-cards.manage` (khai báo ở routes).
+ * "Lưu ý hồ sơ" — trang danh sách đã gộp vào "Hồ sơ thẻ" (CardProfileAdminController, 22/11/2026).
+ * Còn giữ 2 thao tác ghi dùng chung từ tab Tổng quan: lưu ô `profile_todo` và lưu thông số thẻ.
+ * Sửa: `credit-cards.manage` (khai báo ở routes).
  */
 class ProfileNoteAdminController extends Controller
 {
-    public function index(Request $request, ProfileGapService $gaps, CardProductSpecsEditor $editor): View
+    /** Trang cũ đã gộp vào "Hồ sơ thẻ" (22/11/2026) — giữ đường dẫn, chuyển hướng. */
+    public function index(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'q' => ['nullable', 'string', 'max:100'],
-            'all' => ['nullable', 'boolean'],
-        ]);
-
-        $search = trim((string) ($validated['q'] ?? ''));
-        $showAll = (bool) ($validated['all'] ?? false);
-        $rows = collect($gaps->rows());
-
-        $summary = [
-            'templates' => $rows->count(),
-            'missing' => $rows->filter(fn (array $r): bool => $this->hasMissing($r))->count(),
-            'todos' => $rows->filter(fn (array $r): bool => trim((string) $r['todo']) !== '')->count(),
-        ];
-
-        if ($search !== '') {
-            $needle = mb_strtolower($search);
-            $rows = $rows->filter(fn (array $r): bool => str_contains(mb_strtolower(
-                $r['template']->name.' '.($r['template']->applicableBank?->short_name ?? '').' '.($r['template']->applicableBank?->name ?? '').' '.$r['template']->slug
-            ), $needle));
-        }
-
-        if (! $showAll) {
-            $rows = $rows->filter(fn (array $r): bool => $this->hasMissing($r));
-        }
-
-        $rows = $rows->values();
-
-        return view('admin.credit-card-profile-notes.index', [
-            'rows' => $rows,
-            'targets' => $editor->targets($rows->pluck('template')),
-            'summary' => $summary,
-            'search' => $search,
-            'showAll' => $showAll,
-            'canManage' => $request->user()->can('credit-cards.manage'),
-        ]);
+        return redirect()->route('admin.credit-card.profiles.index', array_filter([
+            'q' => trim((string) $request->query('q', '')) ?: null,
+        ]));
     }
 
     public function update(Request $request, PolicyTemplate $template): RedirectResponse
@@ -69,10 +36,7 @@ class ProfileNoteAdminController extends Controller
         $template->forceFill(['profile_todo' => $todo === '' ? null : $todo])->save();
 
         return redirect()
-            ->to(route('admin.credit-card.profile-notes.index', array_filter([
-                'q' => $request->input('q') ?: null,
-                'all' => $request->boolean('all') ? 1 : null,
-            ])).'#template-'.$template->id)
+            ->route('admin.credit-card.profiles.show', ['template' => $template->id, 'tab' => 'overview'])
             ->with('status', 'Đã lưu lưu ý hồ sơ "'.$template->name.'".');
     }
 
@@ -84,9 +48,12 @@ class ProfileNoteAdminController extends Controller
     {
         abort_unless($template->isSystemScope(), 404);
 
+        ViDateInput::normalize($request, ['welcome_offer_until', 'info_checked_at']);
         $validated = $request->validate(CardProductSpecsEditor::rules(), [
             'info_source_url.url' => 'Link nguồn phải là địa chỉ http(s) hợp lệ.',
             'info_checked_at.before_or_equal' => 'Ngày tra không được ở tương lai.',
+            'info_checked_at.date' => 'Ngày tra cứu phải theo dạng dd/mm/yyyy.',
+            'welcome_offer_until.date' => 'Ngày hết hạn khuyến mãi phải theo dạng dd/mm/yyyy.',
             'foreign_fee_percent.max' => 'Phí ngoại tệ tối đa 100%.',
         ]);
 
@@ -94,16 +61,7 @@ class ProfileNoteAdminController extends Controller
         abort_if($mode === CardProductSpecsEditor::MODE_NONE, 422, 'Mẫu thẻ chưa có hồ sơ MCC.');
 
         return redirect()
-            ->to(route('admin.credit-card.profile-notes.index', array_filter([
-                'q' => $request->input('q') ?: null,
-                'all' => $request->boolean('all') ? 1 : null,
-            ])).'#template-'.$template->id)
+            ->route('admin.credit-card.profiles.show', ['template' => $template->id, 'tab' => 'overview'])
             ->with('status', 'Đã lưu thông số thẻ "'.$template->name.'"'.($mode === CardProductSpecsEditor::MODE_TIER ? ' (ô riêng của hạng thẻ).' : '.'));
-    }
-
-    /** @param array{gaps: array<int, string>, hints: array<int, string>, todo: string|null} $row */
-    private function hasMissing(array $row): bool
-    {
-        return $row['gaps'] !== [] || $row['hints'] !== [] || trim((string) $row['todo']) !== '';
     }
 }

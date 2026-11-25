@@ -59,7 +59,7 @@
              * không đổi dữ liệu, không gọi API, không reload trang. Vì vậy để trong
              * `localStorage` là đủ — không cần cột DB, migration hay endpoint.
              */
-            const ccDisplayStorageKey = 'cc-display-v3';
+            var ccDisplayStorageKey = 'cc-display-v3';
 
             /**
              * Nhập bằng giọng nói / ảnh — các hàm thuần (không đụng state Alpine).
@@ -69,22 +69,22 @@
              * ≈ 2,9MB). Ảnh thu nhỏ cạnh dài ≤ 2000px + JPEG để tải nhanh trên 4G.
              */
             // Đủ để đọc nhiều giao dịch ở nhiều thẻ trong một lần (WAV 16kHz ≈ 2,9MB < giới hạn 4MB).
-            const ccAiMaxRecordSeconds = 90;
-            const ccAiMaxImages = {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }};
+            var ccAiMaxRecordSeconds = 90;
+            var ccAiMaxImages = {{ \App\Http\Requests\CreditCard\ExtractTransactionsRequest::MAX_IMAGES }};
 
             // Im lặng liên tục chừng này giây thì tự kết thúc và gửi (nếu chưa ai nói
             // câu nào thì HỦY, không gửi tệp im lặng lên AI vì vẫn tốn tiền).
-            const ccAiSilenceSeconds = 5;
-            const ccAiVoiceLevel = 0.015; // RMS tối thiểu coi là "đang nói"
+            var ccAiSilenceSeconds = 5;
+            var ccAiVoiceLevel = 0.015; // RMS tối thiểu coi là "đang nói"
 
             // Đối tượng gốc của trình duyệt (MediaRecorder/stream) phải đứng NGOÀI state
             // Alpine: bị bọc Proxy thì gọi phương thức sẽ lỗi "Illegal invocation".
-            let ccAiRecorder = null;
-            let ccAiStream = null;
-            let ccAiTimer = null;
-            let ccAiCancelled = false;
-            let ccAiCtx = null;
-            let ccAiWatch = null;
+            var ccAiRecorder = null;
+            var ccAiStream = null;
+            var ccAiTimer = null;
+            var ccAiCancelled = false;
+            var ccAiCtx = null;
+            var ccAiWatch = null;
 
             async function ccBlobToWav(blob) {
                 const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -156,7 +156,7 @@
             }
 
             /** Số thẻ hiện trước khi bấm "Xem thêm". */
-            const ccCardPageSize = 9;
+            var ccCardPageSize = 9;
 
             /**
              * 7 tùy chọn độc lập của thiết kế v3; MẶC ĐỊNH bật hết.
@@ -1222,6 +1222,8 @@
                      *  không để trang bị "đóng băng" vĩnh viễn. */
                     destroy() {
                         this.unlockPageScroll();
+                        // Rời trang khi đang ghi âm (chuyển trang không tải lại) ⇒ tắt micro, không gửi AI.
+                        this.aiCancelRecording();
                     },
 
                     /** Mở form ngay khi vào trang nếu URL yêu cầu (xem `ccOpenFormParams`). */

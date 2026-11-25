@@ -56,8 +56,8 @@
         {{-- Chọn tháng: hiện ở cả PC và mobile. --}}
         <div class="panel" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px">
             <button type="button" class="btn" @click="shift(-1)" aria-label="Tháng trước" data-testid="cash-prev-month">‹</button>
-            <input type="month" x-model="month" @change="load()" aria-label="Tháng" data-testid="cash-month"
-                   class="h-10 rounded-xl border-gray-300 text-sm font-semibold text-center">
+            <x-vi-date mode="month" model="month" change="load()" aria-label="Tháng" data-testid="cash-month"
+                   class="h-10 w-32 rounded-xl border-gray-300 text-sm font-semibold text-center" />
             <button type="button" class="btn" @click="shift(1)" aria-label="Tháng sau" data-testid="cash-next-month">›</button>
         </div>
 

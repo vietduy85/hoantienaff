@@ -121,3 +121,9 @@
         }
     }
 }
+
+/* Thanh tiến trình khi chuyển trang module thẻ (Turbo, chỉ hiện nếu trang mới chờ > 0,5 giây). */
+.turbo-progress-bar {
+    height: 3px;
+    background-color: #047857;
+}

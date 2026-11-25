@@ -65,12 +65,12 @@
 
     <div>
         <label class="block text-sm font-medium text-gray-700 mb-1">Bắt đầu</label>
-        <input type="datetime-local" name="start_at" value="{{ old('start_at', $dateValue('start_at')) }}" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+        <x-vi-date mode="datetime" name="start_at" :value="old('start_at', $dateValue('start_at'))" aria-label="Bắt đầu" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg" />
     </div>
 
     <div>
         <label class="block text-sm font-medium text-gray-700 mb-1">Kết thúc</label>
-        <input type="datetime-local" name="end_at" value="{{ old('end_at', $dateValue('end_at')) }}" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+        <x-vi-date mode="datetime" name="end_at" :value="old('end_at', $dateValue('end_at'))" aria-label="Kết thúc" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg" />
     </div>
 
     <div>

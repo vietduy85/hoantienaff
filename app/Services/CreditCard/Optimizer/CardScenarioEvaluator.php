@@ -210,7 +210,8 @@ class CardScenarioEvaluator
 
         $qualificationSummary = $this->qualificationSummary($scaffold, $lines);
 
-        if ($scaffold->isOwned && ! $this->summaryPasses($qualificationSummary)) {
+        // Áp cho cả thẻ mới (scaffold thị trường mang qualification của mẫu).
+        if (! $this->summaryPasses($qualificationSummary)) {
             return $this->scenarioIneligible($scaffold, $base, 'qualification_not_met', $tier, $perCategories, $qualificationSummary);
         }
 
@@ -513,7 +514,8 @@ class CardScenarioEvaluator
 
         $qualificationSummary = $this->qualificationSummary($scaffold, $lines);
 
-        if ($scaffold->isOwned && ! $this->summaryPasses($qualificationSummary)) {
+        // Áp cho cả thẻ mới (scaffold thị trường mang qualification của mẫu).
+        if (! $this->summaryPasses($qualificationSummary)) {
             return $this->scenarioIneligible($scaffold, $base, 'qualification_not_met', $tier, $perCategories, $qualificationSummary);
         }
 

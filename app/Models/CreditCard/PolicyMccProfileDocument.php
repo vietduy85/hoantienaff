@@ -35,6 +35,35 @@ class PolicyMccProfileDocument extends CreditCardModel
         'extension',
         'size',
         'uploaded_by',
+        'doc_type',
+        'issued_at',
+        'effective_from',
+        'effective_to',
+        'doc_status',
+        'source_url',
+        'checked_at',
+    ];
+
+    /** Loại tài liệu ⇒ nhãn. */
+    public const TYPES = [
+        'terms' => 'Thể lệ hoàn tiền',
+        'fee' => 'Biểu phí',
+        'mcc_list' => 'Danh sách MCC',
+        'web' => 'Trang web',
+        'other' => 'Khác',
+    ];
+
+    public const STATUS_ACTIVE = 'active';
+
+    public const STATUS_SUPERSEDED = 'superseded';
+
+    public const STATUS_REFERENCE = 'reference';
+
+    /** Trạng thái ⇒ nhãn (NULL = chưa phân loại). */
+    public const STATUSES = [
+        self::STATUS_ACTIVE => 'Đang áp dụng',
+        self::STATUS_SUPERSEDED => 'Đã thay thế',
+        self::STATUS_REFERENCE => 'Tham khảo',
     ];
 
     protected function casts(): array
@@ -43,7 +72,21 @@ class PolicyMccProfileDocument extends CreditCardModel
             'policy_mcc_profile_id' => 'integer',
             'size' => 'integer',
             'uploaded_by' => 'integer',
+            'issued_at' => 'date',
+            'effective_from' => 'date',
+            'effective_to' => 'date',
+            'checked_at' => 'date',
         ];
+    }
+
+    public function typeLabel(): string
+    {
+        return self::TYPES[$this->doc_type] ?? 'Chưa phân loại';
+    }
+
+    public function statusLabel(): string
+    {
+        return self::STATUSES[$this->doc_status] ?? 'Chưa phân loại';
     }
 
     public function profile(): BelongsTo

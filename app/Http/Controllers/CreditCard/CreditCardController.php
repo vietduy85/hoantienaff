@@ -52,6 +52,14 @@ class CreditCardController extends Controller
         'am-thuc-an-uong', 'sieu-thi-tien-loi', 'shopee', 'goi-xe-di-chuyen', 'y-te-benh-vien', 'bao-hiem',
     ];
 
+    /**
+     * Danh mục KHÔNG phải chi tiêu cần tối ưu (lương, phí, ghi có, huỷ, chi không hoàn / không
+     * tính doanh số) — ẩn khỏi bảng nhập "Tối ưu bộ thẻ" (user yêu cầu 24/11/2026).
+     */
+    private const OPTIMIZE_HIDDEN_CATEGORY_SLUGS = [
+        'luong', 'phi', 'hoan-tien', 'huy-giao-dich', 'chi-tieu-khong-hoan-tien', 'chi-tieu-khong-tinh-doanh-so',
+    ];
+
     public function __construct(
         private readonly BankService $banks,
         private readonly CategoryService $categories,
@@ -262,20 +270,23 @@ class CreditCardController extends Controller
         CreditCardReportService $reports,
     ): View {
         $userId = (int) auth()->id();
+        $selectable = $this->categories->selectableFor($userId);
+        $toOption = fn (Category $category): array => [
+            'id' => (int) $category->id,
+            'label' => CategoryIcon::for($category).' '.$category->name,
+            'sublabel' => $category->isSystem() ? 'Hệ thống' : 'Của tôi',
+        ];
 
         return view('credit-card.compare', [
             // Danh mục người dùng được phép chọn — CHỈ hệ thống + riêng của
             // user đang đăng nhập (`Category::scopeSelectableBy`), để form không
             // hiện danh mục của người khác (quyền cũng được kiểm lại ở endpoint).
             // Shape khớp `x-credit-card.searchable-select` (id / label / sublabel).
-            'categories' => $this->categories->selectableFor($userId)
-                ->map(fn (Category $category): array => [
-                    'id' => (int) $category->id,
-                    'label' => CategoryIcon::for($category).' '.$category->name,
-                    'sublabel' => $category->isSystem() ? 'Hệ thống' : 'Của tôi',
-                ])
-                ->values()
-                ->all(),
+            'categories' => $selectable->map($toOption)->values()->all(),
+            // Bảng nhập "Tối ưu bộ thẻ": bỏ các danh mục không phải chi tiêu cần tối ưu.
+            'optimizeCategories' => $selectable
+                ->reject(fn (Category $category): bool => in_array((string) $category->slug, self::OPTIMIZE_HIDDEN_CATEGORY_SLUGS, true))
+                ->map($toOption)->values()->all(),
             // "Chọn theo mã MCC" (thay cho danh mục): ~300 mã, nhúng thẳng để tìm tức thì.
             // `default_category_id` để tự chọn danh mục; người dùng vẫn đổi được.
             'mccOptions' => MccCode::query()
@@ -319,6 +330,8 @@ class CreditCardController extends Controller
                 ->mapWithKeys(fn (UserCard $card): array => [(int) $card->id => \App\Support\CreditCard\CardColor::for($card)])
                 ->all(),
             'palette' => \App\Support\CreditCard\CardColor::PALETTE,
+            // Nút "Mở thẻ online" + "Liên hệ Sale" ở thẻ đề xuất — null ⇒ người xem không được thấy.
+            'openCard' => app(\App\Services\CreditCard\CardOpeningInfoService::class)->forViewer($request->user()),
         ]);
     }
 
@@ -433,12 +446,12 @@ class CreditCardController extends Controller
     }
 
     /**
-     * Tuỳ chọn "Tính phí thường niên" — hiện CHỈ Admin (đang thử nghiệm). User
-     * thường gửi tham số cũng bị bỏ qua ⇒ hành vi cũ.
+     * Tuỳ chọn "Tính phí thường niên (quy về tháng)" — mở cho mọi user từ 21/11/2026
+     * (trước đó chỉ Admin thử nghiệm). Không tick ⇒ hành vi cũ.
      */
     private function includeAnnualFee(Request $request): bool
     {
-        return $request->boolean('include_annual_fee') && (bool) $request->user()?->isAdmin();
+        return $request->boolean('include_annual_fee');
     }
 
     /**

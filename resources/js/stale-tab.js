@@ -13,6 +13,9 @@ const RESTORED_AFTER_S = 120;
 const HIDDEN_AFTER_MS = 60000;
 const RELOADED_KEY = 'ht_ui_build_reloaded';
 
+// Đọc lại thẻ meta mỗi lần: module thẻ chuyển trang không tải lại (turbo-nav.js) nên <head> được thay,
+// thẻ cũ không còn đúng mã/giờ của trang đang xem.
+const currentMeta = () => document.querySelector('meta[name="ui-build"]') || meta;
 const meta = document.querySelector('meta[name="ui-build"]');
 
 function typing() {
@@ -23,15 +26,16 @@ function typing() {
 
 async function check() {
     if (typing()) return;
+    const m = currentMeta();
     try {
-        const res = await fetch(meta.dataset.url, {
+        const res = await fetch(m.dataset.url, {
             credentials: 'same-origin',
             cache: 'no-store',
-            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-UI-Build': meta.content },
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-UI-Build': m.content },
         });
         if (!res.ok) return;
         const build = (await res.json())?.build;
-        if (!build || build === meta.content || typing()) return;
+        if (!build || build === m.content || typing()) return;
         if (sessionStorage.getItem(RELOADED_KEY) === build) return;
         sessionStorage.setItem(RELOADED_KEY, build);
         window.location.reload();
@@ -39,9 +43,8 @@ async function check() {
 }
 
 if (meta && meta.dataset.url) {
-    const rendered = parseInt(meta.dataset.rendered || '0', 10) || 0;
-
     window.addEventListener('pageshow', (e) => {
+        const rendered = parseInt(currentMeta().dataset.rendered || '0', 10) || 0;
         if (e.persisted || Date.now() / 1000 - rendered > RESTORED_AFTER_S) check();
     });
 

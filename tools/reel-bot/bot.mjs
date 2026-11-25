@@ -286,7 +286,10 @@ async function postBatch(context, job, timings = {}) {
             block = await detectBlock(page);
             if (block) return { result: 'uncertain', error: block };
             // Comment phải hiện ra VÀ hết trạng thái "Posting..." (Facebook đã nhận) mới tính là đã đăng.
-            if (needles.length && await appeared() && !(await stillPosting(page))) {
+            const shown = needles.length > 0 && await appeared();
+            // appear: từ lúc bấm gửi đến khi comment hiện trên trang (phần còn lại của confirm = Facebook đang "Posting...").
+            if (shown && timings.appear === undefined) timings.appear = Date.now() - t;
+            if (shown && !(await stillPosting(page))) {
                 lap('confirm');
                 keepTab = true;
                 const posted = page;

@@ -60,6 +60,11 @@ trait ValidatesCardPolicySelection
             // (service rơi về giá trị mẫu).
             "{$prefix}policy.min_total_spend" => ['sometimes', 'nullable', 'numeric', 'min:0'],
             "{$prefix}policy.name" => ['nullable', 'string', 'max:150'],
+            // Danh mục tự chọn (khoá lựa chọn trong `choice_config` của mẫu); số lượng/khoá hợp lệ
+            // do `PolicyChoiceService` kiểm. `choice_from`: áp từ kỳ đang mở hay kỳ sau.
+            "{$prefix}policy.choices" => ['sometimes', 'nullable', 'array', 'max:10'],
+            "{$prefix}policy.choices.*" => ['string', 'max:60'],
+            "{$prefix}policy.choice_from" => ['sometimes', 'nullable', Rule::in(['current', 'next'])],
 
             // Điều kiện hoàn tiền đặc biệt (SpendQualification) — khối này CHỈ
             // được gửi khi form đang chỉnh một bộ điều kiện ĐÃ CÓ (meta đã hydrate).
@@ -212,6 +217,11 @@ trait ValidatesCardPolicySelection
 
         if (isset($policy['tiers']) && is_array($policy['tiers'])) {
             $selection['tiers'] = array_values($policy['tiers']);
+        }
+
+        if (isset($policy['choices']) && is_array($policy['choices'])) {
+            $selection['choices'] = array_values(array_map('strval', $policy['choices']));
+            $selection['choice_from'] = ($policy['choice_from'] ?? null) === 'next' ? 'next' : 'current';
         }
 
         return $selection === [] ? null : $selection;

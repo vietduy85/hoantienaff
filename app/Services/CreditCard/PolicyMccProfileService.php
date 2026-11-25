@@ -7,6 +7,7 @@ use App\Models\CreditCard\PolicyMccProfile;
 use App\Models\CreditCard\PolicyMccProfileDocument;
 use App\Models\CreditCard\PolicyMccProfileRow;
 use App\Models\CreditCard\PolicyMccProfileRowCode;
+use App\Models\CreditCard\PolicyVersion;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -145,9 +146,12 @@ class PolicyMccProfileService
      * Lưu các tài liệu tải lên (KHÔNG xoá tài liệu cũ — giữ lịch sử đối chiếu).
      *
      * @param  array<int, UploadedFile>  $documents
+     * @return array<int, PolicyMccProfileDocument> tài liệu vừa tạo
      */
-    public function storeDocuments(PolicyMccProfile $profile, array $documents, ?int $userId = null): void
+    public function storeDocuments(PolicyMccProfile $profile, array $documents, ?int $userId = null): array
     {
+        $created = [];
+
         foreach ($documents as $file) {
             if (! $file instanceof UploadedFile) {
                 continue;
@@ -163,7 +167,7 @@ class PolicyMccProfileService
                 throw new RuntimeException('Không lưu được tài liệu đính kèm.');
             }
 
-            PolicyMccProfileDocument::create([
+            $created[] = PolicyMccProfileDocument::create([
                 'policy_mcc_profile_id' => $profile->id,
                 'disk' => self::DOCUMENT_DISK,
                 'path' => $path,
@@ -174,6 +178,8 @@ class PolicyMccProfileService
                 'uploaded_by' => $userId,
             ]);
         }
+
+        return $created;
     }
 
     /**
@@ -185,9 +191,50 @@ class PolicyMccProfileService
             $disk = $document->disk;
             $path = $document->path;
 
+            // Phiên bản luật đang ghi "căn cứ" vào tài liệu này → bỏ gắn (cột không có khoá ngoại).
+            PolicyVersion::query()->where('source_document_id', $document->id)->update(['source_document_id' => null]);
             $document->delete();
 
-            if ($path !== '') {
+            $this->deleteFileIfUnused($disk, $path);
+        });
+    }
+
+    /**
+     * Thay file của một tài liệu (giữ nguyên dòng + thông tin nguồn). File cũ bị xoá nếu không còn
+     * dòng nào khác trỏ tới.
+     */
+    public function replaceDocumentFile(PolicyMccProfileDocument $document, UploadedFile $file): void
+    {
+        $extension = strtolower($file->getClientOriginalExtension() ?: ($file->extension() ?? ''));
+        $path = $file->storeAs(
+            self::DOCUMENT_DIRECTORY.'/'.$document->policy_mcc_profile_id,
+            (string) Str::uuid().($extension !== '' ? '.'.$extension : ''),
+            self::DOCUMENT_DISK,
+        );
+        if ($path === false) {
+            throw new RuntimeException('Không lưu được tài liệu đính kèm.');
+        }
+
+        [$oldDisk, $oldPath] = [$document->disk, $document->path];
+        $document->forceFill([
+            'disk' => self::DOCUMENT_DISK,
+            'path' => $path,
+            'mime' => $file->getClientMimeType(),
+            'extension' => $extension !== '' ? $extension : null,
+            'size' => (int) $file->getSize(),
+        ])->save();
+
+        $this->deleteFileIfUnused($oldDisk, $oldPath);
+    }
+
+    /** Xoá file vật lý SAU khi transaction commit (rollback thì file cũ vẫn còn) và chỉ khi không dòng nào trỏ tới. */
+    private function deleteFileIfUnused(string $disk, string $path): void
+    {
+        if ($path === '') {
+            return;
+        }
+        (new PolicyMccProfileDocument)->getConnection()->afterCommit(function () use ($disk, $path): void {
+            if (! PolicyMccProfileDocument::query()->where('disk', $disk)->where('path', $path)->exists()) {
                 Storage::disk($disk)->delete($path);
             }
         });

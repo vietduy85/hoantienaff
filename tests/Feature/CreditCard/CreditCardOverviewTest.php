@@ -437,9 +437,10 @@ class CreditCardOverviewTest extends TestCase
             'Ô ngày phải đứng trước ô số tiền',
         );
 
-        // Ô ngày là `type="date"` và KHÔNG bị khoá: không `min`/`max` theo kỳ sao kê,
-        // không `min="today"` — người dùng chọn được BẤT KỲ ngày nào, kể cả PC.
-        $this->assertMatchesRegularExpression('/id="tx-transaction-date"[^>]*type="date"/', $html);
+        // Ô ngày gõ dd/mm/yyyy (`<x-vi-date>` — không theo ngôn ngữ trình duyệt) và KHÔNG bị khoá:
+        // không `min`/`max` theo kỳ sao kê, không `min="today"` — chọn được BẤT KỲ ngày nào.
+        $this->assertMatchesRegularExpression('/placeholder="dd\/mm\/yyyy"[^>]*id="tx-transaction-date"/', $html);
+        $this->assertStringContainsString('x-effect="setValue(form.transaction_date)"', $html);
         $this->assertDoesNotMatchRegularExpression('/id="tx-transaction-date"[^>]*\bmin=/', $html);
         $this->assertDoesNotMatchRegularExpression('/id="tx-transaction-date"[^>]*\bmax=/', $html);
 

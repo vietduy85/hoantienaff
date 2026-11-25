@@ -101,9 +101,96 @@ class CreditCardUserAdminTest extends TestCase
 
             $pick = fn (string $period) => array_map(fn ($m) => [$m['now'], $m['prev']], $activity[$period]['metrics']);
 
-            $this->assertSame(['users' => [0, 1], 'cards' => [1, 1], 'transactions' => [2, 0], 'ai' => [1, 0], 'links' => [0, 1]], $pick('day'));
-            $this->assertSame(['users' => [1, 0], 'cards' => [2, 0], 'transactions' => [3, 2], 'ai' => [1, 0], 'links' => [1, 0]], $pick('week'));
-            $this->assertSame(['users' => [1, 1], 'cards' => [2, 1], 'transactions' => [5, 0], 'ai' => [1, 0], 'links' => [1, 0]], $pick('month'));
+            $this->assertSame(['users' => [0, 1], 'cards' => [1, 1], 'transactions' => [2, 0], 'ai' => [1, 0], 'links' => [0, 1], 'ai_cost' => [0, 0], 'ai_charged' => [0, 0]], $pick('day'));
+            $this->assertSame(['users' => [1, 0], 'cards' => [2, 0], 'transactions' => [3, 2], 'ai' => [1, 0], 'links' => [1, 0], 'ai_cost' => [0, 0], 'ai_charged' => [0, 0]], $pick('week'));
+            $this->assertSame(['users' => [1, 1], 'cards' => [2, 1], 'transactions' => [5, 0], 'ai' => [1, 0], 'links' => [1, 0], 'ai_cost' => [0, 0], 'ai_charged' => [0, 0]], $pick('month'));
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+    }
+
+    #[Test]
+    public function active_card_users_are_those_with_card_actions_in_the_last_3_days(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow('2026-11-25 10:00:00'); // mốc 3 ngày: 22/11 10:00
+
+        try {
+            [$viewer, $txUser, $aiUser, $old, $otherModule, $recalc] = User::factory()->count(6)->create()->all();
+            $stamp = fn ($model, string $at) => $model->forceFill(['created_at' => $at, 'updated_at' => $at])->saveQuietly();
+
+            foreach ([$viewer, $txUser, $aiUser, $old, $otherModule, $recalc] as $u) {
+                $stamp($this->makeUserCard($u->id), '2026-11-01 09:00:00');
+            }
+
+            // Hệ thống tự tính lại giao dịch/thẻ cũ (chỉ đổi updated_at) ⇒ KHÔNG phải thao tác của người dùng.
+            $recalcCard = UserCard::where('user_id', $recalc->id)->first();
+            $this->addTransactions($recalcCard, 1, '2026-11-10 09:00:00');
+            Transaction::where('user_card_id', $recalcCard->id)->first()->forceFill(['updated_at' => '2026-11-23 09:00:00'])->saveQuietly();
+            $recalcCard->forceFill(['updated_at' => '2026-11-23 09:00:00'])->saveQuietly();
+
+            $event = fn (User $u, string $e, string $at) => \App\Models\UsageEvent::create(['user_id' => $u->id, 'event' => $e, 'occurred_at' => $at]);
+            $event($viewer, 'cc_view_index', '2026-11-24 08:00:00');          // mở trang thẻ ⇒ tính
+            $event($old, 'cc_view_index', '2026-11-21 08:00:00');             // quá 3 ngày ⇒ không
+            $event($otherModule, 'wallet_view', '2026-11-24 08:00:00');       // trang khác ⇒ không
+
+            $this->addTransactions(UserCard::where('user_id', $txUser->id)->first(), 1, '2026-11-23 09:00:00'); // nhập giao dịch mới ⇒ tính
+
+            \App\Models\GeminiUsageLog::forceCreate(['user_id' => $aiUser->id, 'kind' => 'image', 'feature' => 'card',
+                'cost_usd' => 0, 'usd_vnd' => 25000, 'markup' => 1, 'cost_vnd' => 1, 'charge_vnd' => 1, 'created_at' => '2026-11-25 09:00:00']);
+            \App\Models\GeminiUsageLog::forceCreate(['user_id' => $otherModule->id, 'kind' => 'audio', 'feature' => 'cash_book',
+                'cost_usd' => 0, 'usd_vnd' => 25000, 'markup' => 1, 'cost_vnd' => 1, 'charge_vnd' => 1, 'created_at' => '2026-11-25 09:00:00']); // Sổ thu chi ⇒ không
+
+            $this->actingAs($this->admin)->get(route('admin.credit-card.users.index'))
+                ->assertOk()
+                ->assertSee('Thường xuyên (3 ngày)')
+                ->assertViewHas('summary', fn ($s) => $s['active_users'] === 3);
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+    }
+
+    #[Test]
+    public function ai_money_per_period_and_user_totals_for_cards_transactions_and_ai(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow('2026-11-19 15:00:00');
+
+        try {
+            [$ann, $bob, $cy] = User::factory()->count(3)->create()->all();
+            $annCard = $this->makeUserCard($ann->id);
+            $this->makeUserCard($bob->id); // thêm thẻ nhưng chưa nhập giao dịch
+            $cyCard = $this->makeUserCard($cy->id);
+            $this->addTransactions($annCard, 2, '2026-11-19 08:00:00');
+            $this->addTransactions($cyCard, 1, '2026-11-19 08:00:00');
+            Transaction::where('user_card_id', $cyCard->id)->first()->delete(); // chỉ có giao dịch đã xoá ⇒ không tính
+
+            $log = fn (User $u, ?string $feature, string $at, float $cost, ?float $charged) => \App\Models\GeminiUsageLog::forceCreate([
+                'user_id' => $u->id, 'kind' => 'image', 'feature' => $feature, 'cost_usd' => 0, 'usd_vnd' => 25000, 'markup' => 1.1,
+                'cost_vnd' => $cost, 'charge_vnd' => $cost * 1.1, 'charged_vnd' => $charged, 'created_at' => $at,
+            ]);
+            $log($ann, 'card', '2026-11-19 10:00:00', 12.4, 14);
+            $log($ann, 'card', '2026-11-18 10:00:00', 10.2, null);     // hôm qua cùng kỳ, miễn phí
+            $log($bob, 'cash_book', '2026-11-19 11:00:00', 5.3, 6);    // Sổ thu chi: tính tiền, không tính "dùng AI nhập GD thẻ"
+            $log($cy, 'card', '2026-11-16 09:00:00', 20.0, 22);        // đầu tuần này
+
+            $response = $this->actingAs($this->admin)->get(route('admin.credit-card.users.index'))
+                ->assertOk()
+                ->assertSee('Đã nhập giao dịch')
+                ->assertSee('Đã dùng AI nhập GD thẻ')
+                ->assertSee('Thu phí AI từ ví');
+
+            $summary = $response->viewData('summary');
+            $this->assertSame(3, $summary['users']);
+            $this->assertSame(1, $summary['tx_users']);
+            $this->assertSame(2, $summary['ai_users']);
+
+            $activity = $response->viewData('activity');
+            $money = fn (string $p) => [
+                $activity[$p]['metrics']['ai_cost']['now'], $activity[$p]['metrics']['ai_cost']['prev'],
+                $activity[$p]['metrics']['ai_charged']['now'], $activity[$p]['metrics']['ai_charged']['prev'],
+            ];
+            $this->assertSame([18, 10, 20, 0], $money('day'));   // 12,4 + 5,3 = 17,7 ⇒ 18đ
+            $this->assertSame([48, 0, 42, 0], $money('week'));   // + 20 + 10,2 = 47,9 ⇒ 48đ
+            $this->assertTrue($activity['day']['metrics']['ai_cost']['money']);
         } finally {
             \Illuminate\Support\Carbon::setTestNow();
         }
@@ -129,7 +216,8 @@ class CreditCardUserAdminTest extends TestCase
         $this->assertSame([2, 1, 4], [(int) $rows[$ann->id]->cards, (int) $rows[$ann->id]->active_cards, (int) $rows[$ann->id]->tx_count]);
         $this->assertSame([1, 0], [(int) $rows[$bob->id]->cards, (int) $rows[$bob->id]->tx_count]);
         $this->assertNull($rows[$bob->id]->last_tx_at);
-        $this->assertSame(['users' => 2, 'cards' => 3, 'transactions' => 4], $response->viewData('summary'));
+        // active_users = 2: cả hai vừa thêm thẻ (bây giờ) ⇒ có thao tác trong 3 ngày.
+        $this->assertSame(['users' => 2, 'cards' => 3, 'transactions' => 4, 'tx_users' => 1, 'ai_users' => 0, 'active_users' => 2, 'active_days' => 3], $response->viewData('summary'));
 
         $response->assertSee('14/11/2026 21:30')->assertSee('1 đang dùng')->assertSee('Ann');
     }

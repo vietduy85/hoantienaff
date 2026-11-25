@@ -7,10 +7,12 @@ use App\Models\CreditCard\Policy;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\PolicyVersion;
+use App\Services\CreditCard\PolicyChoiceService;
 use App\Support\CreditCard\SystemPolicyPresenter;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 /**
  * API xem mẫu chính sách (Phase 1C).
@@ -37,6 +39,7 @@ class PolicyTemplateController extends Controller
 
     public function __construct(
         private readonly SystemPolicyPresenter $presenter,
+        private readonly PolicyChoiceService $choices,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -63,7 +66,7 @@ class PolicyTemplateController extends Controller
      * Cùng quy tắc với {@see PolicyTemplate::defaultBlueprint()}: dùng version mặc định nếu
      * còn hợp lệ (thuộc mẫu này, là blueprint rời), không thì version ACTIVE cao nhất.
      *
-     * @param  \Illuminate\Support\Collection<int, PolicyTemplate>  $templates
+     * @param  Collection<int, PolicyTemplate>  $templates
      * @return array<int, array{blueprint: PolicyVersion|null, tiers_count: int, categories_count: int}>
      */
     private function preloadSummaries($templates): array
@@ -173,6 +176,13 @@ class PolicyTemplateController extends Controller
             // mẫu (null = mẫu không có điều kiện).
             'tiers' => $this->presenter->tiers($blueprint),
             'spend_qualification' => $this->presenter->spendQualification((int) $blueprint->id),
+            // Danh mục tự chọn (null = mẫu không cho chọn); `picks` = lựa chọn mặc định của mẫu.
+            'choice' => ($choice = $this->choices->config($template)) === null
+                ? null
+                : $choice + [
+                    'picks' => $this->choices->picksOf($blueprint, $choice),
+                    'rule_options' => $this->choices->ruleOptions($blueprint, $choice),
+                ],
         ];
     }
 }

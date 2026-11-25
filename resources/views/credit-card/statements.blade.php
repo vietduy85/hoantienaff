@@ -406,7 +406,6 @@
                                    x-show="openId === {{ $rid }}" x-cloak
                                    value="{{ CreditCardMoneyFormatter::input($statement['actual_spend'] ?? null, $ccUserId) }}"
                                    aria-label="Tổng sao kê {{ $row['name'] }}"
-                                   placeholder="Nhập 0 nếu kỳ không chi"
                                    :disabled="busyId === {{ $rid }}"
                                    :class="{ 'is-error': errorId === {{ $rid }} && errors.actual_spend }"
                                    @keydown.enter.prevent="save({{ $rid }}, true)">
@@ -425,7 +424,6 @@
                                    x-show="openId === {{ $rid }}" x-cloak
                                    value="{{ CreditCardMoneyFormatter::input($statement['actual_reward'] ?? null, $ccUserId) }}"
                                    aria-label="Số tiền hoàn {{ $row['name'] }}"
-                                   placeholder="Nhập 0 nếu không có hoàn"
                                    :disabled="busyId === {{ $rid }}"
                                    :class="{ 'is-error': errorId === {{ $rid }} && errors.actual_reward }"
                                    @keydown.enter.prevent="save({{ $rid }}, true)">

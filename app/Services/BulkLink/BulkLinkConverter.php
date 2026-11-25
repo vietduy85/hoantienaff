@@ -55,6 +55,9 @@ class BulkLinkConverter
 
     public const TIME_BUDGET_SECONDS = 75;
 
+    /** Lớn nhất số giây phải chờ API link ngắn (429) trong lần chạy hiện tại. */
+    private int $retryAfter = 0;
+
     public function __construct(
         private readonly LinkExtractor $extractor,
         private readonly PlatformResolver $platforms,
@@ -70,9 +73,20 @@ class BulkLinkConverter
         private readonly AffiliateSubId $subIds,
     ) {}
 
-    public function convert(string $text, User $user): BulkLinkResult
+    /**
+     * @param  list<string>|null  $only  "Chuyển đổi tiếp": CHỈ xử lý các link này (link chưa xử lý / lỗi của lần trước).
+     *                                   Link khác trong văn bản (gồm link affiliate vừa tạo) giữ nguyên và không báo lại —
+     *                                   tránh đổi lần hai một link đã là link affiliate.
+     */
+    public function convert(string $text, User $user, ?array $only = null): BulkLinkResult
     {
         $found = $this->extractor->extract($text);
+        $this->retryAfter = 0;
+
+        if ($only !== null) {
+            $only = array_flip($only);
+            $found = array_values(array_filter($found, fn (array $m) => isset($only[$m['url']])));
+        }
 
         /** @var array<string, array<string, mixed>> $items url => dòng kết quả */
         $items = [];
@@ -98,7 +112,7 @@ class BulkLinkConverter
 
             if ($attempted >= self::MAX_LINKS || (microtime(true) - $startedAt) > self::TIME_BUDGET_SECONDS) {
                 $items[$url] = $this->item($url, $target->platform, BulkLinkResult::PENDING, null,
-                    'Chưa xử lý (mỗi lần tối đa '.self::MAX_LINKS.' link) — bấm chuyển đổi lại để xử lý tiếp.');
+                    'Chưa xử lý (mỗi lần tối đa '.self::MAX_LINKS.' link) — bấm "Chuyển đổi tiếp" để xử lý.');
 
                 continue;
             }
@@ -107,7 +121,7 @@ class BulkLinkConverter
             $items[$url] = $this->convertOne($url, $target, $user);
         }
 
-        return new BulkLinkResult($this->rebuild($text, $found, $items), array_values($items), count($found));
+        return new BulkLinkResult($this->rebuild($text, $found, $items), array_values($items), count($found), $this->retryAfter);
     }
 
     /**
@@ -162,6 +176,10 @@ class BulkLinkConverter
             }
 
             return $this->item($url, $target->platform, BulkLinkResult::CONVERTED, $out, $note, $via);
+        } catch (BulkLinkRateLimited $e) {
+            $this->retryAfter = max($this->retryAfter, $e->seconds);
+
+            return $this->item($url, $target->platform, BulkLinkResult::PENDING, null, $e->getMessage());
         } catch (BulkLinkException $e) {
             return $this->item($url, $target->platform, BulkLinkResult::FAILED, null, $e->getMessage());
         } catch (LazadaException $e) {
@@ -196,6 +214,9 @@ class BulkLinkConverter
             throw new BulkLinkException('Chưa cấu hình Affiliate ID Shopee.');
         }
 
+        $apiKey = filled(config('services.addlivetag.api_key'));
+        $this->assertNotRateLimited($apiKey);
+
         // Giống DirectLinkStrategy: link rút gọn BẮT BUỘC resolve; link khác resolve khi bật cấu hình.
         $mustResolve = $this->urlResolver->isShortLink($url);
         $mayResolve = Setting::get('affiliate.direct.resolve_shortlink', 'true') === 'true';
@@ -218,11 +239,16 @@ class BulkLinkConverter
         // về tài khoản khác. Mọi trường hợp còn lại quay về direct và ghi rõ lý do.
         $note = null;
 
-        if (! filled(config('services.addlivetag.api_key'))) {
+        if (! $apiKey) {
             $note = 'Chưa cấu hình API key AddLiveTag nên dùng link direct (dài).';
         } else {
             // Gửi `aff_id` để API tạo đúng trên Affiliate ID đang áp dụng (cần cookie của ID đó ở addlivetag.com).
-            $viaApi = $this->addLiveTagLink->generate(explode('?', $url)[0], $subId, $affiliateId);
+            $viaApi = $this->addLiveTagLink->generate(ShopeeAffiliateUrl::landing($url), $subId, $affiliateId);
+
+            // Vừa chạm giới hạn 30 link/phút: để link chờ đợt sau, KHÔNG quay về link dài.
+            if ($viaApi === null) {
+                $this->assertNotRateLimited(true);
+            }
 
             if ($viaApi === null) {
                 $note = 'API AddLiveTag không trả được link nên dùng link direct (dài).';
@@ -234,6 +260,19 @@ class BulkLinkConverter
         }
 
         return ['url' => ShopeeAffiliateUrl::build($url, $affiliateId, $subId), 'via' => 'direct', 'note' => $note];
+    }
+
+    /**
+     * API link ngắn đang bị giới hạn tần suất (429) ⇒ báo "chờ" để trình duyệt đợi rồi gửi lại.
+     * Chỉ áp dụng cho 429: API sập / lỗi khác vẫn quay về link direct như trước (không chờ vô hạn).
+     */
+    private function assertNotRateLimited(bool $apiKey): void
+    {
+        $wait = $apiKey ? $this->addLiveTagLink->rateLimitedSeconds() : 0;
+
+        if ($wait > 0) {
+            throw new BulkLinkRateLimited($wait);
+        }
     }
 
     private function toShopeeFood(string $url, User $user): string

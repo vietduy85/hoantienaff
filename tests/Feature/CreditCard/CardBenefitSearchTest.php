@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\CreditCard;
 
+use App\Models\CreditCard\CategoryCombo;
+use App\Models\CreditCard\CategoryComboItem;
 use App\Models\CreditCard\Policy;
 use App\Models\CreditCard\PolicyMccProfile;
 use App\Models\CreditCard\PolicyMccProfileTemplateFee;
@@ -63,6 +65,7 @@ class CardBenefitSearchTest extends TestCase
                 PolicyTierCategory::create([
                     'tier_id' => $tierModel->id,
                     'category_id' => $rule['category_id'] ?? null,
+                    'combo_id' => $rule['combo_id'] ?? null,
                     'scope_type' => $rule['scope'] ?? PolicyTierCategory::SCOPE_CATEGORY,
                     'sort_order' => 0,
                     'spend_from' => 0,
@@ -133,6 +136,35 @@ class CardBenefitSearchTest extends TestCase
         $this->assertSame(0.3, (float) $row['other_cashback']['percent']);
         $this->assertContains(['id' => $food->id, 'name' => 'Ăn uống'], $data['categories']);
         $this->assertFalse($row['owned']);
+    }
+
+    #[Test]
+    public function a_category_with_its_own_rule_does_not_take_the_combo_rate(): void
+    {
+        // Như VPBank StepUp: combo Online 15% có Shopee, nhưng Shopee có rule riêng 0.1%
+        // ⇒ engine tính 0.1% (rule danh mục ưu tiên hơn combo), trang tìm phải hiện 0.1%.
+        $online = $this->makeSystemCategory(['name' => 'Mua sắm trực tuyến']);
+        $shopee = $this->makeSystemCategory(['name' => 'Shopee']);
+        $combo = CategoryCombo::create([
+            'scope' => CategoryCombo::SCOPE_SYSTEM,
+            'name' => 'Online '.uniqid(),
+            'slug' => 'online-'.uniqid(),
+            'is_active' => true,
+        ]);
+        CategoryComboItem::create(['combo_id' => $combo->id, 'category_id' => $online->id, 'sort_order' => 0]);
+        CategoryComboItem::create(['combo_id' => $combo->id, 'category_id' => $shopee->id, 'sort_order' => 1]);
+
+        $card = $this->makeCard('StepUp giả lập', [
+            ['min' => 0, 'rules' => [
+                ['combo_id' => $combo->id, 'percent' => 15],
+                ['category_id' => $shopee->id, 'percent' => 0.1],
+            ]],
+        ]);
+
+        $row = collect($this->catalog()['cards'])->firstWhere('template_id', $card->id);
+
+        $this->assertSame(15.0, (float) $row['cashback'][$online->id]['percent']);
+        $this->assertSame(0.1, (float) $row['cashback'][$shopee->id]['percent']);
     }
 
     #[Test]

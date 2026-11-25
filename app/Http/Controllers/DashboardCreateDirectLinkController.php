@@ -674,7 +674,8 @@ class DashboardCreateDirectLinkController extends Controller
      */
     private function cleanShopeeProductUrl(string $resolvedUrl): string
     {
-        return explode('?', $resolvedUrl)[0];
+        // Bỏ query; riêng trang cào xu giữ dạng mở được trong app (xem ShopeeAffiliateUrl::landing).
+        return \App\Services\Url\ShopeeAffiliateUrl::landing($resolvedUrl);
     }
 
     /**

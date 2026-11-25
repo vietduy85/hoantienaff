@@ -59,6 +59,19 @@ class PushSubscriptionController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /** Gửi thử tới các thiết bị của chính user đang đăng nhập (ô "Thông báo" cho mọi user). */
+    public function testMine(Request $request, WebPushSender $sender): JsonResponse
+    {
+        $sent = $sender->send(
+            PushSubscription::where('user_id', $request->user()->id)->get(),
+            '🔔 Thông báo đã bật',
+            'Bạn sẽ nhận thông báo khi có đơn mới, tiền hoàn vào ví, rút tiền được xử lý.',
+            route('dashboard'),
+        );
+
+        return response()->json(['ok' => $sent > 0, 'sent' => $sent]);
+    }
+
     /** Gửi thử tới các thiết bị của chính admin đang đăng nhập. */
     public function test(Request $request, WebPushSender $sender): JsonResponse
     {

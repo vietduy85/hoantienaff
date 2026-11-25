@@ -87,7 +87,9 @@ class CardPolicyLookupService
                 'min_total_spend' => $tier->min_total_spend,
                 'max_total_spend' => $tier->max_total_spend,
                 'max_cashback_per_period' => $tier->max_cashback_per_period,
+                // Rule tắt (danh mục tự chọn chưa chọn) không hiện như đang áp dụng.
                 'rules' => $tier->tierCategoryRules
+                    ->filter(fn (PolicyTierCategory $rule): bool => (bool) $rule->is_enabled)
                     ->map(fn (PolicyTierCategory $rule): array => $this->rulePayload($rule))
                     ->values()
                     ->all(),

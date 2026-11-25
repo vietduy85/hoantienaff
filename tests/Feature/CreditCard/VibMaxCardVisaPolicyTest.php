@@ -4,9 +4,9 @@ namespace Tests\Feature\CreditCard;
 
 use App\Models\CreditCard\Bank;
 use App\Models\CreditCard\Category;
+use App\Models\CreditCard\CategoryCombo;
 use App\Models\CreditCard\Policy;
 use App\Models\CreditCard\PolicyTemplate;
-use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\PolicyTierCategory;
 use App\Models\CreditCard\StatementPeriod;
 use App\Models\CreditCard\Transaction;
@@ -18,7 +18,6 @@ use App\Services\CreditCard\PolicyService;
 use App\Services\CreditCard\StatementPeriodService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\CreditCardSeeder;
-use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\InteractsWithCreditCardDatabase;
 use Tests\TestCase;
@@ -56,7 +55,7 @@ class VibMaxCardVisaPolicyTest extends TestCase
 
     /** Danh mục hệ thống đại diện cho từng nhóm nhiều danh mục (đều có trong bộ seed gốc). */
     private const COMBO_GROUPS = [
-        'vib-shopping' => ['sieu-thi-tien-loi', 'thoi-trang'],
+        'vib-shopping' => ['bach-hoa-tong-hop', 'thoi-trang'],
         'vib-travel' => ['ve-may-bay-du-lich', 'khach-san-luu-tru', 'chi-tieu-nuoc-ngoai-offline'],
         'vib-online' => ['mua-sam-truc-tuyen', 'san-thuong-mai-dien-tu', 'shopee', 'tiki', 'lazada', 'tiktok'],
     ];
@@ -240,7 +239,7 @@ class VibMaxCardVisaPolicyTest extends TestCase
 
         foreach (['vib-dining', 'vib-entertainment'] as $removed) {
             $this->assertNull(
-                \App\Models\CreditCard\CategoryCombo::query()->system()->where('slug', $removed)->first(),
+                CategoryCombo::query()->system()->where('slug', $removed)->first(),
                 "Combo một-phần-tử {$removed} không được seed nữa."
             );
         }
@@ -641,7 +640,7 @@ class VibMaxCardVisaPolicyTest extends TestCase
 
     private function comboBySlug(string $slug)
     {
-        $combo = \App\Models\CreditCard\CategoryCombo::query()->system()->where('slug', $slug)->first();
+        $combo = CategoryCombo::query()->system()->where('slug', $slug)->first();
 
         $this->assertNotNull($combo, "Seeder phải tạo combo {$slug}.");
 

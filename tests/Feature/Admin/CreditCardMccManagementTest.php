@@ -76,19 +76,23 @@ class CreditCardMccManagementTest extends TestCase
     #[Test]
     public function menu_entry_is_visible_for_viewer_and_hidden_for_member(): void
     {
+        // "Quản lý MCC" đã gộp vào mục "Hồ sơ thẻ" (22/11/2026).
         $viewerHtml = $this->actingAs($this->viewer)->get(route('dashboard'))->assertOk()->getContent();
-        $this->assertStringContainsString('Quản lý MCC', $viewerHtml);
-        $this->assertStringContainsString('href="'.route('admin.credit-card.mcc.index').'"', $viewerHtml);
+        $this->assertStringContainsString('Hồ sơ thẻ', $viewerHtml);
+        $this->assertStringContainsString('href="'.route('admin.credit-card.profiles.index').'"', $viewerHtml);
+        $this->assertStringNotContainsString('href="'.route('admin.credit-card.mcc.index').'"', $viewerHtml);
 
         $memberHtml = $this->actingAs($this->member)->get(route('dashboard'))->assertOk()->getContent();
-        $this->assertStringNotContainsString('Quản lý MCC', $memberHtml);
+        $this->assertStringNotContainsString('href="'.route('admin.credit-card.profiles.index').'"', $memberHtml);
     }
 
     #[Test]
     public function index_requires_view_permission(): void
     {
         $this->actingAs($this->member)->get(route('admin.credit-card.mcc.index'))->assertForbidden();
-        $this->actingAs($this->viewer)->get(route('admin.credit-card.mcc.index'))->assertOk();
+        $this->actingAs($this->viewer)->get(route('admin.credit-card.mcc.index'))->assertRedirect(route('admin.credit-card.profiles.index'));
+        $this->actingAs($this->member)->get(route('admin.credit-card.profiles.index'))->assertForbidden();
+        $this->actingAs($this->viewer)->get(route('admin.credit-card.profiles.index'))->assertOk();
     }
 
     #[Test]
@@ -287,8 +291,13 @@ class CreditCardMccManagementTest extends TestCase
 
         $this->actingAs($this->viewer)
             ->get(route('admin.credit-card.mcc.show', $profile->id))
+            ->assertRedirect(route('admin.credit-card.profiles.show', ['template' => $template->id, 'tab' => 'mcc']));
+
+        $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card.profiles.show', ['template' => $template->id, 'tab' => 'mcc']))
             ->assertOk()
             ->assertSee('MCC Xem')
+            ->assertSee('Siêu thị')
             ->assertSee('5411');
     }
 
@@ -318,7 +327,7 @@ class CreditCardMccManagementTest extends TestCase
                     ['category_name' => 'Cờ bạc', 'codes' => ['7995']],
                 ],
             ])
-            ->assertRedirect(route('admin.credit-card.mcc.show', $profile->id));
+            ->assertRedirect(route('admin.credit-card.profiles.show', ['template' => $template->id, 'tab' => 'mcc']));
 
         $profile->refresh();
         $this->assertSame('MCC Mới', $profile->name);
@@ -346,22 +355,25 @@ class CreditCardMccManagementTest extends TestCase
         ]);
 
         $this->actingAs($this->viewer)
-            ->get(route('admin.credit-card.mcc.show', $withFees->id))
+            ->get(route('admin.credit-card.profiles.show', $template->id))
             ->assertOk()
-            ->assertSee('Phí thường niên thẻ chính')
+            ->assertSee('Phí thường niên')
             ->assertSee('1.200.000')
+            ->assertSee('Phí thẻ phụ')
             ->assertSee('600.000')
             ->assertSee('120.000.000');
 
-        $withoutFees = PolicyMccProfile::create([
-            'policy_template_id' => $template->id,
+        $other = $this->makeSystemTemplate();
+        PolicyMccProfile::create([
+            'policy_template_id' => $other->id,
             'name' => 'MCC không phí',
         ]);
 
-        $this->actingAs($this->viewer)
-            ->get(route('admin.credit-card.mcc.show', $withoutFees->id))
+        $html = $this->actingAs($this->viewer)
+            ->get(route('admin.credit-card.profiles.show', $other->id))
             ->assertOk()
-            ->assertSee('Chưa có thông tin phí thường niên.');
+            ->getContent();
+        $this->assertMatchesRegularExpression('/Phí thường niên<\/dt>\s*<dd[^>]*>\s*<span[^>]*>chưa rõ/u', $html, 'Chưa có phí ⇒ "chưa rõ".');
     }
 
     #[Test]
@@ -384,7 +396,7 @@ class CreditCardMccManagementTest extends TestCase
                 'annual_fee_supplementary' => '',
                 'annual_spend_for_annual_fee_waiver' => '',
             ])
-            ->assertRedirect(route('admin.credit-card.mcc.show', $profile->id));
+            ->assertRedirect(route('admin.credit-card.profiles.show', ['template' => $template->id, 'tab' => 'mcc']));
 
         $profile->refresh();
         $this->assertSame('1500000.00', $profile->annual_fee_primary);

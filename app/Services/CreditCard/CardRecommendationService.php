@@ -97,6 +97,7 @@ class CardRecommendationService
         private readonly SpendQualificationService $qualifications,
         private readonly MccCategoryResolver $mcc,
         private readonly SpendCategoryTreatment $treatment,
+        private readonly PolicyChoiceService $choices,
     ) {}
 
     /** MCC thuộc danh mục không hoàn tiền / không tính doanh số của thẻ. */
@@ -151,7 +152,7 @@ class CardRecommendationService
     }
 
     /**
-     * Tuỳ chọn "Tính phí thường niên" (hiện chỉ Admin): gắn `annual_fee` (phí quy về
+     * Tuỳ chọn "Tính phí thường niên" (mọi user): gắn `annual_fee` (phí quy về
      * tháng, coi khoản chi đang hỏi là chi tiêu tháng của thẻ) + `net_cashback`
      * (= hoàn − phí tháng) cho từng dòng, rồi xếp lại theo hoàn RÒNG. Thẻ của tôi
      * vẫn ưu tiên thẻ hợp lệ trước. Không đổi số hoàn tiền.
@@ -645,6 +646,21 @@ class CardRecommendationService
 
         $tiers = $this->tierList($version, $line, $amount, $scenarioTotal, $applicableTierId);
 
+        // Thẻ có danh mục tự chọn: thử từng lựa chọn khác mặc định, lấy lựa chọn hoàn cao nhất
+        // cho khoản chi này và ghi rõ phải chọn nhóm nào (nhóm mặc định của mẫu có thể không hoàn).
+        $choiceHint = null;
+        $config = $this->choices->config($template);
+        if ($config !== null) {
+            $labels = array_column($config['options'], 'label', 'key');
+            foreach ($this->choices->disabledRuleIdsByOption($version, $config) as $key => $ruleIds) {
+                $alt = $this->tierList($version, $line, $amount, $scenarioTotal, $applicableTierId, includeRuleIds: $ruleIds);
+                if ($alt !== [] && ($tiers === [] || [$this->maxRateOf($alt), (float) $this->maxCashbackOf($alt)] > [$this->maxRateOf($tiers), (float) $this->maxCashbackOf($tiers)])) {
+                    $tiers = $alt;
+                    $choiceHint = 'Cần chọn nhóm “'.$labels[$key].'” trong danh mục tự chọn của thẻ.';
+                }
+            }
+        }
+
         if ($tiers === []) {
             return null;
         }
@@ -672,6 +688,7 @@ class CardRecommendationService
             'assumption' => $this->marketAssumption($amount),
             'quota_note' => 'Hạn mức hiển thị là giới hạn THEO CHÍNH SÁCH cho một giao dịch giả định — chưa trừ phần bạn đã chi.',
             'qualification_notice' => $this->qualificationNotice($version),
+            'choice_hint' => $choiceHint,
             'tiers' => $tiers,
         ];
     }
@@ -698,6 +715,7 @@ class CardRecommendationService
         float $scenarioTotal,
         ?int $applicableTierId,
         float $minPercent = self::MIN_DISPLAY_PERCENT,
+        array $includeRuleIds = [],
     ): array {
         $rows = [];
 
@@ -712,6 +730,7 @@ class CardRecommendationService
                 $amount,
                 $scenarioTotal,
                 (int) $tier->id === $applicableTierId,
+                $includeRuleIds,
             );
 
             // Bậc không có rule DƯƠNG cho danh mục này, hoặc dưới ngưỡng hiển thị ⇒ bỏ.
@@ -743,9 +762,10 @@ class CardRecommendationService
         string $amount,
         float $scenarioTotal,
         bool $applies,
+        array $includeRuleIds = [],
     ): array {
         $results = $this->calculator->calculate(
-            rules: $this->tiers->rulesForTier($tier),
+            rules: $this->tiers->rulesForTierIncluding($tier, $includeRuleIds),
             transactions: [$line],
             minTotalSpend: 0.0,
             maxCashbackPerPeriod: $tier->max_cashback_per_period === null

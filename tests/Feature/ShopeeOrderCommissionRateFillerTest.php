@@ -169,6 +169,23 @@ class ShopeeOrderCommissionRateFillerTest extends TestCase
         $this->assertSame('exact', $fresh->commission_rate_confidence);
     }
 
+    public function test_fashion_seven_percent_via_facebook_matches_the_promo_cap_of_seven_and_a_half(): void
+    {
+        $user = User::factory()->create();
+        // Thời trang: Sàn 7% + shop 2% = 9%; thực nhận 9,5% (Facebook nâng Sàn lên 7,5%, không phải ×3 = 21%).
+        $order = $this->order($user, ['order_amount' => 200000, 'total_order_commission' => 19000]);
+        $this->cache($order->item_id, 0.07, 0.02);
+
+        app(ShopeeOrderCommissionRateFiller::class)->fill();
+
+        $fresh = $order->fresh();
+        $this->assertSame(7.5, (float) $fresh->shopee_commission_rate);
+        $this->assertSame(2.0, (float) $fresh->seller_commission_rate);
+        $this->assertSame('cache*max', $fresh->commission_rate_source);
+        $this->assertSame('exact', $fresh->commission_rate_confidence);
+        $this->assertSame(19000.0, (float) $fresh->total_order_commission);
+    }
+
     public function test_commission_above_listed_that_matches_no_multiplier_stays_a_plain_estimate(): void
     {
         $user = User::factory()->create();

@@ -34,11 +34,11 @@
                 @endif
                 <label class="text-xs text-gray-500 space-y-1">
                     <span class="block">Từ ngày</span>
-                    <input type="date" name="from" value="{{ $from->toDateString() }}" class="h-11 px-3 rounded-xl border border-gray-300 text-sm">
+                    <x-vi-date name="from" :value="$from->toDateString()" aria-label="Từ ngày" class="w-40 h-11 px-3 rounded-xl border border-gray-300 text-sm" />
                 </label>
                 <label class="text-xs text-gray-500 space-y-1">
                     <span class="block">Đến ngày</span>
-                    <input type="date" name="to" value="{{ $to->toDateString() }}" class="h-11 px-3 rounded-xl border border-gray-300 text-sm">
+                    <x-vi-date name="to" :value="$to->toDateString()" aria-label="Đến ngày" class="w-40 h-11 px-3 rounded-xl border border-gray-300 text-sm" />
                 </label>
                 <button type="submit" class="h-11 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl">Xem</button>
             </form>
@@ -49,7 +49,7 @@
         </div>
 
         {{-- Tổng --}}
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
                 <p class="text-sm text-gray-500">Người truy cập</p>
                 <p class="text-2xl font-bold text-gray-900 tracking-tight" data-testid="usage-visitors">{{ number_format($visitors, 0, ',', '.') }}</p>
@@ -60,6 +60,13 @@
                 <p class="text-2xl font-bold text-gray-900 tracking-tight" data-testid="usage-clicks">{{ number_format($clicks, 0, ',', '.') }}</p>
                 <p class="text-xs text-gray-500 mt-0.5">các mục bên dưới</p>
             </div>
+            {{-- Mobile: ô thứ 3 chiếm cả hàng dưới; PC: 3 ô một hàng. --}}
+            <a href="{{ route('admin.usage-stats.index', $query(['event' => \App\Support\UsageEvents::PWA_INSTALL_CLICK])) }}"
+               class="col-span-2 md:col-span-1 block bg-white rounded-2xl shadow-sm border border-gray-100 p-4 hover:border-emerald-200">
+                <p class="text-sm text-gray-500">Bấm "Cài ứng dụng"</p>
+                <p class="text-2xl font-bold text-gray-900 tracking-tight" data-testid="usage-install">{{ number_format($installUsers, 0, ',', '.') }}</p>
+                <p class="text-xs text-gray-500 mt-0.5 whitespace-nowrap">người · {{ number_format($installClicks, 0, ',', '.') }} lần bấm (menu Avatar)</p>
+            </a>
         </div>
 
         {{-- Theo từng nút --}}

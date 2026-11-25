@@ -302,8 +302,8 @@
 
                         <div class="space-y-1.5">
                             <label class="block text-xs font-semibold text-gray-600">Ngày giao dịch</label>
-                            <input type="date" x-model="form.transaction_date"
-                                   class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                            <x-vi-date model="form.transaction_date" aria-label="Ngày giao dịch"
+                                   class="w-full h-12 rounded-xl border-gray-300 text-base px-4 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
                             <p class="text-xs text-red-600" x-show="errors.transaction_date" x-cloak x-text="errors.transaction_date"></p>
                         </div>
 

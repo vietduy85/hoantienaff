@@ -45,11 +45,14 @@ return [
     '5552' => 'xang-dau',
     '5983' => 'xang-dau',
 
+    // Bách hoá tổng hợp (tách khỏi Siêu thị 20/11/2026 — ngân hàng coi siêu thị là 5411)
+    '5300' => 'bach-hoa-tong-hop',
+    '5309' => 'bach-hoa-tong-hop',
+    '5310' => 'bach-hoa-tong-hop',
+    '5311' => 'bach-hoa-tong-hop',
+    '5331' => 'bach-hoa-tong-hop',
+
     // Siêu thị
-    '5300' => 'sieu-thi-tien-loi',
-    '5310' => 'sieu-thi-tien-loi',
-    '5311' => 'sieu-thi-tien-loi',
-    '5331' => 'sieu-thi-tien-loi',
     '5399' => 'sieu-thi-tien-loi',
     '5411' => 'sieu-thi-tien-loi',
     '5422' => 'sieu-thi-tien-loi',

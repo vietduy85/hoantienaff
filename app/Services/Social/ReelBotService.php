@@ -98,7 +98,7 @@ class ReelBotService
     public const WARM_REELS = 8;
 
     /** Bước bot đo (mili giây) khi đăng 1 lô; xem postBatch trong bot.mjs. */
-    public const TIMING_STEPS = ['browser', 'open', 'composer', 'type', 'confirm'];
+    public const TIMING_STEPS = ['browser', 'open', 'composer', 'type', 'confirm', 'appear'];
 
     public function __construct(
         private readonly ReelCommentService $comments,

@@ -214,11 +214,13 @@ class CashbackCalculator
                 $caps[] = ['type' => 'per_transaction', 'limit' => $capPerTransaction, 'raw' => $raw, 'applied' => $applied];
             }
 
-            // Cap 2 — trần mỗi danh mục mỗi kỳ
+            // Cap 2 — trần mỗi danh mục mỗi kỳ. Rule COMBO: trần CHUNG cho cả nhóm
+            // (thể lệ "tối đa X cho các nhóm A, B, C"), khớp `CashbackQuotaService`
+            // — trước 22/11/2026 mỗi thành viên được nguyên trần riêng.
+            $capKey = $this->capScopeKey($rule, (int) $line->categoryId);
             $capPerCategory = $this->nullableFloat($rule['max_cashback_per_category_per_period'] ?? null);
             if ($capPerCategory !== null) {
-                $categoryId = (int) $line->categoryId;
-                $usedBefore = $usedByCategory[$categoryId] ?? 0.0;
+                $usedBefore = $usedByCategory[$capKey] ?? 0.0;
                 $remaining = max($capPerCategory - $usedBefore, 0.0);
                 $applied = $cashback > $remaining;
                 $cashback = min($cashback, $remaining);
@@ -250,7 +252,7 @@ class CashbackCalculator
             $cashback = $this->round($cashback);
             $cashback = max($cashback, 0.0);
 
-            $usedByCategory[(int) $line->categoryId] = ($usedByCategory[(int) $line->categoryId] ?? 0.0) + $cashback;
+            $usedByCategory[$capKey] = ($usedByCategory[$capKey] ?? 0.0) + $cashback;
 
             if ($countsTowardCap) {
                 $usedTotal += $cashback;
@@ -267,6 +269,14 @@ class CashbackCalculator
         }
 
         return $results;
+    }
+
+    /** Phạm vi tiêu trần Cap 2: một combo dùng chung một trần, còn lại theo danh mục. */
+    private function capScopeKey(array $rule, int $categoryId): string
+    {
+        $comboId = $rule['combo_id'] ?? null;
+
+        return $comboId !== null ? 'combo:'.(int) $comboId : 'category:'.$categoryId;
     }
 
     /**

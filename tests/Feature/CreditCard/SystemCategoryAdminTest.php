@@ -680,7 +680,9 @@ class SystemCategoryAdminTest extends TestCase
 
         $seeder->run();
 
-        $this->assertSame(19, Category::query()->system()->count(), 'Seeder tạo đủ 19 danh mục hệ thống.');
+        // 19 gốc + Chi tiêu nước ngoài Offline + Bách hoá tổng hợp (20/11/2026) + Rạp chiếu phim,
+        // Hàng không (22/11/2026).
+        $this->assertSame(23, Category::query()->system()->count(), 'Seeder tạo đủ 23 danh mục hệ thống.');
 
         // Admin đổi tên + sắp lại + thêm mới một danh mục.
         $shopee = Category::query()->system()->where('slug', 'shopee')->firstOrFail();
@@ -700,12 +702,12 @@ class SystemCategoryAdminTest extends TestCase
             'sort_order' => 100,
         ]);
 
-        $this->assertSame(20, Category::query()->system()->count());
+        $this->assertSame(24, Category::query()->system()->count());
 
         // Chạy lại seeder: không nhân bản, không reset tên/thứ tự admin chỉnh.
         $seeder->run();
 
-        $this->assertSame(20, Category::query()->system()->count(), 'Chạy lại seeder không nhân bản danh mục.');
+        $this->assertSame(24, Category::query()->system()->count(), 'Chạy lại seeder không nhân bản danh mục.');
         $this->assertSame(
             'Shopee (admin đổi tên)',
             Category::query()->system()->where('slug', 'shopee')->firstOrFail()->name,
@@ -752,7 +754,7 @@ class SystemCategoryAdminTest extends TestCase
         $xangDau = Category::query()->system()->where('slug', 'xang-dau')->first();
         $this->assertNotNull($xangDau, 'Seeder phải tạo lại danh mục gốc còn thiếu.');
         $this->assertSame('Xăng dầu', $xangDau->name);
-        $this->assertSame(19, Category::query()->system()->count());
+        $this->assertSame(23, Category::query()->system()->count());
     }
 
     // =====================================================================

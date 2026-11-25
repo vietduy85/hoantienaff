@@ -158,7 +158,8 @@
      *     phân cách nghìn:                "1.234,56"    ⇒ 1234.56
      *                                     "1,234.56"    ⇒ 1234.56
      *   - Một dấu duy nhất:
-     *       dấu phẩy                        ⇒ thập phân (vi-VN): "103,4" ⇒ 103.4
+     *       dấu phẩy + đúng 3 chữ số (đơn vị đồng) ⇒ phân cách nghìn: "295,747" ⇒ 295747
+     *       dấu phẩy còn lại                ⇒ thập phân (vi-VN): "103,4" ⇒ 103.4
      *       dấu chấm khớp nhóm 3 từ phải    ⇒ phân cách nghìn:   "4.237" ⇒ 4237
      *       dấu chấm không khớp nhóm        ⇒ thập phân:         "4237000.5" ⇒ 4237000.5
      *
@@ -202,8 +203,10 @@
         } else if (hasComma) {
             const parts = text.split(',');
 
-            if (parts.length > 2) {
-                // Nhiều dấu phẩy ⇒ phân cách nghìn ("28,005,700").
+            if (parts.length > 2 || (window.ccMoneyUnit !== 'THOUSAND_VND' && /^\d+,\d{3}$/.test(text))) {
+                // Nhiều dấu phẩy ⇒ phân cách nghìn ("28,005,700"). Đơn vị ĐỒNG: một dấu phẩy +
+                // đúng 3 chữ số cũng là phân cách nghìn ("295,747" ⇒ 295.747 đ, như "295.747") —
+                // tiền đồng không có phần lẻ 3 chữ số. Đơn vị nghìn giữ thập phân ("0,747" nghìn = 747 đ).
                 integer = text.replace(/,/g, '');
             } else {
                 // Một dấu phẩy ⇒ thập phân (vi-VN).

@@ -164,6 +164,15 @@ class PortfolioOptimizerService
      */
     private const COMPUTATION_BUDGET_SECONDS = 110;
 
+    /** Số vòng tối đa thử bỏ thẻ có phí khi bật "Tính phí thường niên". */
+    private const FEE_PRUNE_ROUNDS = 3;
+
+    /** Số thẻ có phí (lỗ nhất) được thử bỏ mỗi vòng. */
+    private const FEE_PRUNE_TRIES = 2;
+
+    /** Số lần tối đa loại dần sản phẩm lỗ rồi sinh lại (xem addFeeAwarePlans bước A). */
+    private const FEE_LOSS_ROUNDS = 4;
+
     public function __construct(
         private readonly StatementPeriodService $periods,
         private readonly PolicyEngineService $engine,
@@ -188,15 +197,28 @@ class PortfolioOptimizerService
     /** Mốc thời gian tuyệt đối (hrtime ns) mà thuật toán phải dừng an toàn. */
     private ?int $deadlineNs = null;
 
+    /**
+     * Đang sinh lại trong bước tính phí (A/B của addFeeAwarePlans): bỏ kích hoạt điều kiện
+     * (theo GỘP) cho THẺ MỚI — bước (C) kích hoạt theo RÒNG thay thế; giữ thời gian chạy.
+     */
+    private bool $skipMarketActivation = false;
+
     /** True khi một mốc kiểm soát thời gian đã kích hoạt trong lần chạy này. */
     private bool $computationTimedOut = false;
 
     /**
-     * Tuỳ chọn "Tính phí thường niên" (hiện chỉ Admin): trừ phí quy về tháng của
-     * từng thẻ trong phương án và XẾP HẠNG theo hoàn tiền RÒNG. Không đổi cách
-     * sinh phân bổ (giai đoạn 1) và không đổi số hoàn tiền gộp.
+     * Tuỳ chọn "Tính phí thường niên" (mọi user): trừ phí quy về tháng của
+     * từng thẻ trong phương án và XẾP HẠNG theo hoàn tiền RÒNG; bổ sung phương án
+     * bỏ bớt thẻ có phí (xem addFeeAwarePlans). Không đổi số hoàn tiền gộp.
      */
     private bool $includeAnnualFee = false;
+
+    /**
+     * Phí đã tra trong lần optimize() hiện tại (reset mỗi lần chạy).
+     *
+     * @var array{card: array<int, mixed>, template: array<int, mixed>}
+     */
+    private array $feeCache = ['card' => [], 'template' => []];
 
     /** Bật/tắt tuỳ chọn "Tính phí thường niên" cho các lần `optimize()` sau đó. */
     public function withAnnualFee(bool $include): static
@@ -304,6 +326,8 @@ class PortfolioOptimizerService
         $budget = max(0, $budgetSeconds ?? self::COMPUTATION_BUDGET_SECONDS);
         $this->deadlineNs = $startedNs + (int) round($budget * 1_000_000_000);
         $this->computationTimedOut = false;
+        $this->feeCache = ['card' => [], 'template' => []];
+        $this->skipMarketActivation = false;
         $this->activeMaxCards = self::clampMaxDesiredCards($maxDesiredCards);
 
         $amounts = $this->normalizeAmounts($amounts);
@@ -321,36 +345,11 @@ class PortfolioOptimizerService
 
         $configs = $this->configsFor($criterion, $amounts);
 
-        $plans = [];
-
-        foreach ($configs as $config) {
-            // Dừng an toàn: hết ngân sách thì KHÔNG chạy thêm cấu hình, vẫn giữ
-            // các phương án đã được đánh giá đầy đủ.
-            if ($this->timeExceeded()) {
-                $this->computationTimedOut = true;
-
-                break;
-            }
-
-            $result = $this->run($candidates, $positiveMap, $singles, $amounts, $config);
-
-            if ($result === null) {
-                continue;
-            }
-
-            $plan = $this->planFrom($candidates, $result['allocation']);
-
-            if ($plan !== null) {
-                $plan['audit'] = $result['audit']->entries();
-                $plan['excluded'] = $this->excludedCandidates($candidates, $plan, $amounts);
-                $plans[] = $plan;
-            }
-        }
-
-        $distinct = $this->distinct($plans);
+        $distinct = $this->distinct($this->generatePlans($candidates, $positiveMap, $singles, $amounts, $configs));
 
         if ($this->includeAnnualFee) {
             $distinct = $this->attachAnnualFees($candidates, $distinct);
+            $distinct = $this->addFeeAwarePlans($candidates, $positiveMap, $singles, $amounts, $configs, $distinct);
         }
 
         $distinct = $this->rank($distinct, $criterion);
@@ -397,6 +396,522 @@ class PortfolioOptimizerService
     }
 
     /**
+     * Chạy lần lượt các cấu hình sinh phân bổ trên tập ứng viên cho trước.
+     *
+     * @param  array<string, CardScaffold>  $candidates
+     * @param  array<int, array<string, mixed>>  $configs
+     * @return array<int, array<string, mixed>>
+     */
+    private function generatePlans(array $candidates, array $positiveMap, array $singles, array $amounts, array $configs): array
+    {
+        $plans = [];
+
+        foreach ($configs as $config) {
+            // Dừng an toàn: hết ngân sách thì KHÔNG chạy thêm cấu hình, vẫn giữ
+            // các phương án đã được đánh giá đầy đủ.
+            if ($this->timeExceeded()) {
+                $this->computationTimedOut = true;
+
+                break;
+            }
+
+            $result = $this->run($candidates, $positiveMap, $singles, $amounts, $config);
+
+            if ($result === null) {
+                continue;
+            }
+
+            $plan = $this->planFrom($candidates, $result['allocation']);
+
+            if ($plan !== null) {
+                $plan['audit'] = $result['audit']->entries();
+                $plan['excluded'] = $this->excludedCandidates($candidates, $plan, $amounts);
+                $plans[] = $plan;
+            }
+        }
+
+        return $plans;
+    }
+
+    /**
+     * Khi "Tính phí thường niên": việc sinh phân bổ chỉ tối đa hoàn tiền GỘP, nên thẻ phí
+     * cao (vd. VIB Max Elite) có thể chiếm mọi phương án dù hoàn ròng âm. Bước này thử BỎ
+     * sản phẩm có phí trong phương án ròng tốt nhất rồi sinh lại (tham lam: mỗi vòng thử
+     * FEE_PRUNE_TRIES thẻ lỗ nhất, tối đa FEE_PRUNE_ROUNDS vòng, dừng khi ròng không tăng
+     * hoặc hết ngân sách thời gian) và
+     * GỘP thêm các phương án mới. Không đổi phương án gốc, không đổi số hoàn tiền gộp.
+     *
+     * @param  array<string, CardScaffold>  $candidates
+     * @param  array<int, array<string, mixed>>  $configs
+     * @param  array<int, array<string, mixed>>  $plans  đã gắn phí
+     * @return array<int, array<string, mixed>>
+     */
+    private function addFeeAwarePlans(array $candidates, array $positiveMap, array $singles, array $amounts, array $configs, array $plans): array
+    {
+        // Sinh lại chỉ bằng MỘT cấu hình — lens cân bằng, danh mục chi nhiều trước
+        // (configsFor()[1]) — để giữ thời gian chạy; đo 21/11/2026: cùng kết quả với cả bộ.
+        $pruneConfigs = [$configs[1] ?? $configs[0]];
+        $bestNet = fn (array $list): ?array => array_reduce($list, fn (?array $carry, array $p): array => $carry === null || $p['net_total'] > $carry['net_total'] ? $p : $carry);
+        $excluded = [];
+
+        // Phương án có thẻ LỖ được THAY bằng bản đã cắt thẻ lỗ (xem trimLossCards — ròng luôn
+        // cao hơn), để không đề xuất thẻ mà phí vượt tiền hoàn. Trả về các phương án giữ lại.
+        $initial = $plans;
+        $plans = [];
+        $seen = [];
+        $absorb = function (array $batch) use (&$plans, &$seen, $candidates, $amounts): array {
+            $out = [];
+
+            foreach ($batch as $plan) {
+                $plan = $this->trimLossCards($candidates, $amounts, $plan) ?? $plan;
+                $out[] = $plan;
+
+                if (! isset($seen[$plan['fingerprint']])) {
+                    $seen[$plan['fingerprint']] = true;
+                    $plans[] = $plan;
+                }
+            }
+
+            return $out;
+        };
+
+        $absorb($initial);
+
+        // (A) Loại dần sản phẩm LỖ (hoàn trên thẻ < phí tháng) khỏi tập ứng viên rồi sinh lại,
+        // tới khi lô mới không còn sản phẩm lỗ mới. Cần vì bỏ một thẻ lỗ thì bước sinh (tối đa
+        // hoàn gộp) hay chọn ngay thẻ lỗ kế tiếp (VIB Max Elite → Pro → Plus…).
+        $lossProducts = function (array $batch) use ($candidates): array {
+            $found = [];
+
+            foreach ($batch as $plan) {
+                foreach (array_keys($plan['allocation']) as $key) {
+                    $net = (float) ($plan['scenarios'][$key]->totalCashback ?? 0) - (float) ($plan['fees'][$key]['monthly_fee'] ?? 0);
+
+                    if ($net < 0 && isset($candidates[$key])) {
+                        $found[$candidates[$key]->productKey ?? $key] = true;
+                    }
+                }
+            }
+
+            return $found;
+        };
+
+        $batch = $initial;
+        $lossExcluded = [];
+        $this->skipMarketActivation = true;
+
+        for ($i = 0; $i < self::FEE_LOSS_ROUNDS; $i++) {
+            $newLoss = array_diff_key($lossProducts($batch), $lossExcluded);
+
+            if ($newLoss === []) {
+                break;
+            }
+
+            if ($this->timeExceeded()) {
+                $this->computationTimedOut = true;
+
+                break;
+            }
+
+            $lossExcluded += $newLoss;
+            $keep = array_filter($candidates, fn (CardScaffold $s): bool => ! isset($lossExcluded[$s->productKey ?? $s->key]));
+
+            if ($keep === []) {
+                break;
+            }
+
+            $batch = $this->attachAnnualFees($candidates, $this->distinct($this->generatePlans(
+                $keep,
+                array_intersect_key($positiveMap, $keep),
+                array_intersect_key($singles, $keep),
+                $amounts,
+                $pruneConfigs,
+            )));
+            $absorb($batch);
+        }
+
+        // (B) Thử bỏ từng thẻ có phí (kể cả không lỗ) trong phương án ròng tốt nhất.
+
+        for ($round = 0; $round < self::FEE_PRUNE_ROUNDS; $round++) {
+            $best = $bestNet($plans);
+
+            if ($best === null) {
+                break;
+            }
+
+            $roundBest = null;
+            $roundExcluded = null;
+
+            // Chỉ thử bỏ FEE_PRUNE_TRIES thẻ "lỗ" nhất (hoàn trên thẻ − phí tháng thấp nhất)
+            // để giữ thời gian chạy (mỗi lần sinh lại ≈ một lần tối ưu đầy đủ).
+            $feeCards = [];
+
+            foreach (array_keys($best['allocation']) as $key) {
+                $fee = (float) ($best['fees'][$key]['monthly_fee'] ?? 0);
+
+                if ($fee > 0 && isset($candidates[$key])) {
+                    $feeCards[$key] = (float) ($best['scenarios'][$key]->totalCashback ?? 0) - $fee;
+                }
+            }
+
+            asort($feeCards);
+
+            foreach (array_slice(array_keys($feeCards), 0, self::FEE_PRUNE_TRIES) as $key) {
+                $scaffold = $candidates[$key];
+
+                if ($this->timeExceeded()) {
+                    $this->computationTimedOut = true;
+
+                    break 2;
+                }
+
+                $tryExcluded = $excluded + [$scaffold->productKey ?? $scaffold->key => true];
+                $keep = array_filter($candidates, fn (CardScaffold $s): bool => ! isset($tryExcluded[$s->productKey ?? $s->key]));
+
+                if ($keep === []) {
+                    continue;
+                }
+
+                $new = $absorb($this->attachAnnualFees($candidates, $this->distinct($this->generatePlans(
+                    $keep,
+                    array_intersect_key($positiveMap, $keep),
+                    array_intersect_key($singles, $keep),
+                    $amounts,
+                    $pruneConfigs,
+                ))));
+
+                $candidateBest = $bestNet($new);
+
+                if ($candidateBest !== null && $candidateBest['net_total'] > ($roundBest['net_total'] ?? $best['net_total'])) {
+                    $roundBest = $candidateBest;
+                    $roundExcluded = $tryExcluded;
+                }
+            }
+
+            if ($roundExcluded === null) {
+                break;
+            }
+
+            $excluded = $roundExcluded;
+        }
+
+        $this->skipMarketActivation = false;
+
+        // (C) Kích hoạt "điều kiện hoàn tiền đặc biệt" theo RÒNG. Bước kích hoạt trong lúc sinh
+        // chỉ nhận khi hoàn GỘP tăng, nên thẻ có điều kiện (vd MB Ultimate: chi khác ≥ 2tr) bị
+        // bỏ dù ròng tốt hơn. Thử đưa thẻ đó vào phương án ròng tốt nhất, đủ điều kiện.
+        $doneProducts = [];
+
+        foreach ($candidates as $key => $scaffold) {
+            if ($scaffold->qualification === null || isset($doneProducts[$scaffold->productKey ?? $key])) {
+                continue;
+            }
+
+            if ($this->timeExceeded()) {
+                $this->computationTimedOut = true;
+
+                break;
+            }
+
+            $best = $bestNet($plans);
+
+            if ($best === null || isset($best['allocation'][$key])) {
+                continue;
+            }
+
+            $doneProducts[$scaffold->productKey ?? $key] = true;
+            $absorb($this->conditionVariants($candidates, $positiveMap, $singles, $amounts, $best, $key));
+        }
+
+        return $plans;
+    }
+
+    /**
+     * Các phương án dựng từ `$plan` sao cho thẻ `$target` (có điều kiện hoàn tiền đặc biệt)
+     * nhận toàn bộ danh mục sinh hoàn của nó VÀ đạt điều kiện: bù mức chi tối thiểu bằng phần
+     * CHƯA PHÂN BỔ trước, rồi rút từ thẻ khác (mỗi biến thể ưu tiên rút một danh mục, còn lại
+     * theo % hoàn thấp nhất). Không bịa thêm chi tiêu: thiếu thì bỏ biến thể. Đã gắn phí.
+     *
+     * @param  array<string, CardScaffold>  $candidates
+     * @param  array<string, mixed>  $plan  đã gắn phí
+     * @return list<array<string, mixed>>
+     */
+    private function conditionVariants(array $candidates, array $positiveMap, array $singles, array $amounts, array $plan, string $target): array
+    {
+        $qualification = $candidates[$target]->qualification;
+        $conditions = $qualification?->conditions->filter(fn ($c): bool => (bool) $c->is_enabled) ?? collect();
+
+        if ($conditions->isEmpty() || ! isset($positiveMap[$target])) {
+            return [];
+        }
+
+        $base = $plan['allocation'];
+
+        // Gỡ $amount của danh mục khỏi các thẻ khác (không có thì lấy phần chưa phân bổ).
+        $take = function (array &$alloc, int $category, int $amount, ?string $from = null) use ($target): int {
+            $got = 0;
+
+            foreach ($alloc as $key => $cats) {
+                if ($key === $target || ($from !== null && $key !== $from) || $got >= $amount) {
+                    continue;
+                }
+
+                $move = min((int) ($cats[$category] ?? 0), $amount - $got);
+
+                if ($move <= 0) {
+                    continue;
+                }
+
+                $alloc[$key][$category] -= $move;
+
+                if ($alloc[$key][$category] <= 0) {
+                    unset($alloc[$key][$category]);
+                }
+
+                if ($alloc[$key] === []) {
+                    unset($alloc[$key]);
+                }
+
+                $alloc[$target][$category] = (int) ($alloc[$target][$category] ?? 0) + $move;
+                $got += $move;
+            }
+
+            return $got;
+        };
+
+        $unallocated = function (array $alloc, int $category) use ($amounts): int {
+            $used = 0;
+
+            foreach ($alloc as $cats) {
+                $used += (int) ($cats[$category] ?? 0);
+            }
+
+            return max(0, (int) ($amounts[$category] ?? 0) - $used);
+        };
+
+        // (1) Toàn bộ danh mục sinh hoàn của thẻ đích về thẻ đích.
+        foreach ($amounts as $category => $amount) {
+            $category = (int) $category;
+
+            if ((int) $amount > 0 && $this->isPositive($positiveMap[$target], $category)) {
+                $free = $unallocated($base, $category);
+
+                if ($free > 0) {
+                    $base[$target][$category] = (int) ($base[$target][$category] ?? 0) + $free;
+                }
+
+                $take($base, $category, (int) $amount);
+            }
+        }
+
+        // Danh mục có thể rút để bù điều kiện "chi tiêu khác" (mọi danh mục còn chi tiêu).
+        $primaries = [null];
+
+        foreach ($amounts as $category => $amount) {
+            if ((int) $amount > 0) {
+                $primaries[] = (int) $category;
+            }
+        }
+
+        $variants = [];
+
+        foreach ($primaries as $primary) {
+            $alloc = $base;
+            $ok = true;
+
+            foreach ($conditions as $condition) {
+                if ($condition->isCategory()) {
+                    $category = (int) $condition->category_id;
+                    $need = (int) ceil((float) $condition->min_spend) - (int) ($alloc[$target][$category] ?? 0);
+
+                    if ($need > 0) {
+                        $free = min($need, $unallocated($alloc, $category));
+                        $alloc[$target][$category] = (int) ($alloc[$target][$category] ?? 0) + $free;
+                        $need -= $free + $take($alloc, $category, $need - $free);
+                    }
+
+                    $ok = $ok && $need <= 0;
+
+                    continue;
+                }
+
+                $excludedIds = $condition->excludedCategories->pluck('category_id')->map(fn ($id): int => (int) $id)->all();
+                $onTarget = 0;
+
+                foreach ($alloc[$target] ?? [] as $category => $amount) {
+                    if (! in_array((int) $category, $excludedIds, true)) {
+                        $onTarget += (int) $amount;
+                    }
+                }
+
+                $need = (int) ceil((float) $condition->min_spend) - $onTarget;
+                $eligible = array_values(array_filter(array_map('intval', array_keys($amounts)), fn (int $c): bool => ! in_array($c, $excludedIds, true)));
+
+                // Phần chưa phân bổ trước (không mất hoàn ở đâu cả).
+                foreach ($eligible as $category) {
+                    if ($need <= 0) {
+                        break;
+                    }
+
+                    $free = min($need, $unallocated($alloc, $category));
+
+                    if ($free > 0) {
+                        $alloc[$target][$category] = (int) ($alloc[$target][$category] ?? 0) + $free;
+                        $need -= $free;
+                    }
+                }
+
+                // Rồi rút từ thẻ khác: danh mục ưu tiên của biến thể, sau đó % hoàn thấp nhất.
+                $sources = [];
+
+                foreach ($alloc as $key => $cats) {
+                    if ($key === $target) {
+                        continue;
+                    }
+
+                    foreach ($cats as $category => $amount) {
+                        if ((int) $amount > 0 && in_array((int) $category, $eligible, true)) {
+                            $sources[] = [
+                                'key' => $key,
+                                'category' => (int) $category,
+                                'rank' => (int) $category === $primary ? -1.0 : (float) ($singles[$key][(int) $category]['percent'] ?? 0),
+                            ];
+                        }
+                    }
+                }
+
+                usort($sources, fn (array $a, array $b): int => [$a['rank'], $a['category'], $a['key']] <=> [$b['rank'], $b['category'], $b['key']]);
+
+                foreach ($sources as $source) {
+                    if ($need <= 0) {
+                        break;
+                    }
+
+                    $need -= $take($alloc, $source['category'], $need, $source['key']);
+                }
+
+                $ok = $ok && $need <= 0;
+            }
+
+            if (! $ok) {
+                continue;
+            }
+
+            $variant = $this->feePlan($candidates, $alloc);
+
+            if ($variant === null) {
+                continue;
+            }
+
+            $variant['audit'] = $plan['audit'] ?? [];
+            $variant['excluded'] = $this->excludedCandidates($candidates, $variant, $amounts);
+            $variants[$variant['fingerprint']] = $variant;
+        }
+
+        // Chỉ giữ biến thể ròng tốt nhất (sau khi cắt thẻ lỗ) để không làm loãng danh sách.
+        $best = null;
+
+        foreach ($variants as $variant) {
+            $variant = $this->trimLossCards($candidates, $amounts, $variant) ?? $variant;
+
+            if ($best === null || $variant['net_total'] > $best['net_total']) {
+                $best = $variant;
+            }
+        }
+
+        return $best === null || $best['net_total'] <= $plan['net_total'] ? [] : [$best];
+    }
+
+    /**
+     * Bản phương án đã CẮT THẺ LỖ: lặp bỏ thẻ có hoàn trên thẻ < phí tháng (lỗ nhất trước)
+     * — bỏ thẻ không làm đổi hoàn của thẻ khác nên ròng chắc chắn tăng. Danh mục của thẻ
+     * bị bỏ được thử dời sang thẻ CÒN LẠI trong phương án (không phát sinh phí mới), giữ
+     * cách cho ròng cao nhất; không lợi thì để "chưa phân bổ". Null nếu không có thẻ lỗ.
+     *
+     * Cần vì bước sinh phân bổ chỉ tối đa hoàn GỘP: bỏ VIB Max Elite thì nó chọn ngay
+     * VIB Max Pro (cũng lỗ) — chưa bao giờ xét phương án "không dùng thẻ đó".
+     *
+     * @param  array<string, CardScaffold>  $candidates
+     * @param  array<string, mixed>  $plan  đã gắn phí
+     * @return array<string, mixed>|null
+     */
+    private function trimLossCards(array $candidates, array $amounts, array $plan): ?array
+    {
+        $original = $plan;
+        $changed = false;
+
+        for ($guard = 0; $guard < 20; $guard++) {
+            $worstKey = null;
+            $worst = 0.0;
+
+            foreach (array_keys($plan['allocation']) as $key) {
+                $net = (float) ($plan['scenarios'][$key]->totalCashback ?? 0) - (float) ($plan['fees'][$key]['monthly_fee'] ?? 0);
+
+                if ($net < $worst) {
+                    $worst = $net;
+                    $worstKey = $key;
+                }
+            }
+
+            if ($worstKey === null) {
+                break;
+            }
+
+            $moved = $plan['allocation'][$worstKey];
+            $allocation = $plan['allocation'];
+            unset($allocation[$worstKey]);
+
+            $next = $allocation === [] ? null : $this->feePlan($candidates, $allocation);
+
+            if ($next === null) {
+                break; // Bỏ hết thẻ ⇒ không còn phương án.
+            }
+
+            foreach ($moved as $categoryId => $amount) {
+                $best = $next;
+
+                foreach (array_keys($next['allocation']) as $key) {
+                    $try = $next['allocation'];
+                    $try[$key][$categoryId] = (int) ($try[$key][$categoryId] ?? 0) + (int) $amount;
+                    $candidate = $this->feePlan($candidates, $try);
+
+                    if ($candidate !== null && $candidate['net_total'] > $best['net_total']) {
+                        $best = $candidate;
+                    }
+                }
+
+                $next = $best;
+            }
+
+            $plan = $next;
+            $changed = true;
+        }
+
+        if (! $changed) {
+            return null;
+        }
+
+        $plan['audit'] = $original['audit'] ?? [];
+        $plan['excluded'] = $this->excludedCandidates($candidates, $plan, $amounts);
+
+        return $plan;
+    }
+
+    /**
+     * Đánh giá một phân bổ và gắn phí.
+     *
+     * @param  array<string, CardScaffold>  $candidates
+     * @param  array<string, array<int, int>>  $allocation
+     * @return array<string, mixed>|null
+     */
+    private function feePlan(array $candidates, array $allocation): ?array
+    {
+        $plan = $this->planFrom($candidates, $allocation);
+
+        return $plan === null ? null : $this->attachAnnualFees($candidates, [$plan])[0];
+    }
+
+    /**
      * Gắn phí thường niên quy về tháng cho từng thẻ của mỗi phương án:
      * `fees[key]`, `fee_total`, `net_total` (= hoàn tiền gộp − phí). Mức miễn phí
      * xét theo chi tiêu tháng phân bổ cho thẻ × 12.
@@ -428,8 +943,24 @@ class PortfolioOptimizerService
             }
         }
 
-        $cardFees = $service->forCards($templateByCard);
-        $templateFees = $service->forTemplates($templateIds);
+        // Bộ nhớ đệm trong một lần optimize() (bước cắt thẻ lỗ gọi hàm này nhiều lần).
+        $missingCards = array_diff_key($templateByCard, $this->feeCache['card']);
+        $missingTemplates = array_values(array_diff(array_unique($templateIds), array_keys($this->feeCache['template'])));
+
+        if ($missingCards !== []) {
+            $this->feeCache['card'] = $service->forCards($missingCards) + $this->feeCache['card'];
+        }
+
+        if ($missingTemplates !== []) {
+            $fetched = $service->forTemplates($missingTemplates);
+
+            foreach ($missingTemplates as $templateId) {
+                $this->feeCache['template'][$templateId] = $fetched[$templateId] ?? null;
+            }
+        }
+
+        $cardFees = $this->feeCache['card'];
+        $templateFees = $this->feeCache['template'];
 
         foreach ($plans as $i => $plan) {
             $feeTotal = '0.00';
@@ -510,6 +1041,16 @@ class PortfolioOptimizerService
      */
     private function buildCandidates(int $userId, string $scope, int $maxCopies): array
     {
+        if ($scope === OptimizerScope::ALL) {
+            // "Tất cả thẻ hệ thống (thẻ mới)": chỉ xét sản phẩm trên thị trường như thẻ
+            // MỚI, KHÔNG trộn thẻ đang sở hữu; mỗi sản phẩm tối đa `$maxCopies` bản
+            // (user chốt 24/11/2026 — trước đây thẻ sở hữu cùng sản phẩm được thay vào
+            // và không bị giới hạn, nên sở hữu 2 mDigi vẫn ra 2 mDigi khi đặt tối đa 1).
+            $marketTemplateIds = [];
+
+            return $this->marketScaffolds($maxCopies, [], $marketTemplateIds);
+        }
+
         $owned = $this->ownedScaffolds($userId);
 
         if ($scope === OptimizerScope::OWNED) {
@@ -526,27 +1067,12 @@ class PortfolioOptimizerService
             }
         }
 
-        $candidates = [];
-
-        if ($scope === OptimizerScope::COMPARE) {
-            // Toàn bộ thẻ của người dùng (kể cả sản phẩm không có template hệ thống).
-            $candidates = $owned;
-        }
+        // COMPARE: toàn bộ thẻ của người dùng (kể cả sản phẩm không có template hệ thống).
+        $candidates = $owned;
 
         $marketTemplateIds = [];
 
         $market = $this->marketScaffolds($maxCopies, $ownedByTemplate, $marketTemplateIds);
-
-        if ($scope === OptimizerScope::ALL) {
-            // Phạm vi "all" chỉ gồm sản phẩm hệ thống; thẻ đang sở hữu thuộc một
-            // sản phẩm hệ thống phải được nhận diện là thẻ của bạn, không phải thẻ mới.
-            foreach ($owned as $scaffold) {
-                if ($scaffold->templateId !== null
-                    && in_array($scaffold->templateId, $marketTemplateIds, true)) {
-                    $candidates[$scaffold->key] = $scaffold;
-                }
-            }
-        }
 
         $this->mergeDistinct($candidates, $market);
 
@@ -668,12 +1194,16 @@ class PortfolioOptimizerService
             $templateId = (int) $template->id;
             $marketTemplateIds[] = $templateId;
 
-            $hasCondition = SpendQualification::query()
+            // Điều kiện hoàn tiền đặc biệt của mẫu (vd MB Ultimate: chi tiêu khác
+            // ≥ 2tr) áp dụng CẢ cho thẻ mới: evaluator chấm 0 đồng khi chưa đạt và
+            // allocator chủ động dồn chi tiêu đủ điều kiện sang thẻ (từ 23/11/2026).
+            $qualification = SpendQualification::query()
                 ->where('policy_version_id', $version->id)
                 ->where('enabled', true)
-                ->exists();
+                ->with(['conditions.category', 'conditions.excludedCategories'])
+                ->first();
 
-            $hasConditionNotice = $hasCondition ? 'Thẻ có điều kiện hoàn tiền đặc biệt: kết quả chưa xác nhận bạn đủ điều kiện.' : null;
+            $hasConditionNotice = $qualification !== null ? 'Thẻ có điều kiện hoàn tiền đặc biệt: phương án đã phân bổ chi tiêu để đạt điều kiện.' : null;
 
             // Dữ liệu phụ thuộc version chỉ dựng MỘT LẦN rồi tái dùng cho mọi bản
             // sao của sản phẩm (bản sao chỉ khác danh tính instance).
@@ -707,7 +1237,7 @@ class PortfolioOptimizerService
                     periodEnd: null,
                     minTotalSpend: (float) $version->min_total_spend,
                     roundingMode: (string) $version->rounding_mode,
-                    qualification: null,
+                    qualification: $qualification,
                     qualificationNotice: $hasConditionNotice,
                     marketAssumption: 'Mô phỏng thẻ mới chưa có chi tiêu trong kỳ; bậc áp dụng sẽ phụ thuộc tổng chi thực tế khi bạn mở và dùng thẻ.',
                     idNumber: $templateId,
@@ -1017,7 +1547,7 @@ class PortfolioOptimizerService
         $bestTotal = $this->allocationValue($candidates, $best, $evalCache)['total'];
 
         foreach ($candidates as $scaffold) {
-            if ($scaffold->qualification === null) {
+            if ($scaffold->qualification === null || ($this->skipMarketActivation && ! $scaffold->isOwned)) {
                 continue;
             }
 
@@ -3542,6 +4072,8 @@ class PortfolioOptimizerService
             $cards[] = [
                 'key' => $key,
                 'is_owned' => $scenario->isOwned,
+                // Chỉ để hiển thị (nút "Mở thẻ online" của thẻ mới) — không dùng trong tính toán.
+                'template_id' => $scenario->templateId,
                 'name' => $displayName,
                 'instance_index' => $scenario->instanceIndex,
                 'product_key' => $scenario->productKey,
@@ -3886,7 +4418,9 @@ class PortfolioOptimizerService
         $rows = [];
 
         foreach ($candidates as $key => $scaffold) {
-            if (isset($present[$key]) || $scaffold->qualification === null) {
+            // Chỉ liệt kê thẻ ĐANG SỞ HỮU: thẻ mới không dùng trong phương án thì
+            // không cần báo "chưa đạt điều kiện".
+            if (isset($present[$key]) || $scaffold->qualification === null || ! $scaffold->isOwned) {
                 continue;
             }
 

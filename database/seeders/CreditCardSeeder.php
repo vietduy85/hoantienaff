@@ -158,10 +158,15 @@ class CreditCardSeeder extends Seeder
     private const CATEGORIES = [
         ['slug' => 'am-thuc-an-uong', 'name' => 'Ẩm thực & Ăn uống', 'description' => 'Nhà hàng, quán ăn, cà phê, giao đồ ăn.', 'sort_order' => 10, 'is_default' => true],
         ['slug' => 'sieu-thi-tien-loi', 'name' => 'Siêu thị & Cửa hàng tiện lợi', 'description' => 'Siêu thị, cửa hàng thực phẩm, cửa hàng tiện lợi.', 'sort_order' => 20, 'is_default' => true],
+        // Tách khỏi Siêu thị (20/11/2026): MCC 5300/5309/5310/5311/5331 — VIB tính vào "Mua sắm",
+        // các ngân hàng khác không coi là siêu thị (siêu thị = 5411).
+        ['slug' => 'bach-hoa-tong-hop', 'name' => 'Bách hoá tổng hợp', 'description' => 'Cửa hàng bách hoá, bán lẻ tổng hợp, cửa hàng giảm giá, miễn thuế (MCC 5300, 5309, 5310, 5311, 5331).', 'sort_order' => 25, 'is_default' => false],
         ['slug' => 'mua-sam-truc-tuyen', 'name' => 'Mua sắm trực tuyến', 'description' => 'Mua sắm online chung, website bán hàng.', 'sort_order' => 30, 'is_default' => false],
         ['slug' => 'xang-dau', 'name' => 'Xăng dầu', 'description' => 'Trạm xăng, dầu, bảo dưỡng xe.', 'sort_order' => 40, 'is_default' => false],
         ['slug' => 'goi-xe-di-chuyen', 'name' => 'Ứng dụng gọi xe & Di chuyển', 'description' => 'Grab, taxi, xe ôm công nghệ, phí gửi xe, tàu điện.', 'sort_order' => 50, 'is_default' => false],
         ['slug' => 've-may-bay-du-lich', 'name' => 'Vé máy bay & Du lịch', 'description' => 'Vé máy bay, tour, du lịch.', 'sort_order' => 60, 'is_default' => false],
+        // 22/11/2026: Cake Freedom tách "Hàng không" (4511, tự chọn) khỏi nhóm cố định Đại lý du lịch (4722).
+        ['slug' => 'hang-khong', 'name' => 'Hàng không', 'description' => 'Vé máy bay mua trực tiếp của hãng hàng không (MCC 4511). Dùng cho thẻ tách riêng nhóm hàng không (Cake Freedom).', 'sort_order' => 61, 'is_default' => false],
         ['slug' => 'khach-san-luu-tru', 'name' => 'Khách sạn & Lưu trú', 'description' => 'Khách sạn, homestay, nhà nghỉ.', 'sort_order' => 70, 'is_default' => false],
         ['slug' => 'bao-hiem', 'name' => 'Bảo hiểm', 'description' => 'Bảo hiểm nhân thọ, sức khoẻ, xe cộ, du lịch.', 'sort_order' => 80, 'is_default' => false],
         ['slug' => 'y-te-benh-vien', 'name' => 'Y tế & Bệnh viện', 'description' => 'Bệnh viện, phòng khám, nhà thuốc.', 'sort_order' => 90, 'is_default' => false],
@@ -171,6 +176,8 @@ class CreditCardSeeder extends Seeder
         ['slug' => 'chi-tieu-nuoc-ngoai', 'name' => 'Chi tiêu nước ngoài Online', 'description' => 'Mua hàng, dịch vụ trực tuyến bằng ngoại tệ hoặc với đơn vị nước ngoài.', 'sort_order' => 120, 'is_default' => false],
         ['slug' => 'chi-tieu-nuoc-ngoai-offline', 'name' => 'Chi tiêu nước ngoài Offline', 'description' => 'Quẹt/chạm thẻ trực tiếp tại máy POS ở nước ngoài.', 'sort_order' => 121, 'is_default' => false],
         ['slug' => 'ung-dung-so-dich-vu-giai-tri', 'name' => 'Ứng dụng số & Dịch vụ giải trí trực tuyến', 'description' => 'Ứng dụng số, streaming, nhạc, xem phim.', 'sort_order' => 130, 'is_default' => false],
+        // 22/11/2026: MSB Online hoàn riêng vé xem phim (CGV, BHD, Lotte, Beta — MCC 7832).
+        ['slug' => 'rap-chieu-phim', 'name' => 'Rạp chiếu phim', 'description' => 'Mua vé xem phim tại rạp hoặc online (CGV, BHD, Galaxy, Lotte, Beta, Cinestar — MCC 7832).', 'sort_order' => 131, 'is_default' => false],
         ['slug' => 'thoi-trang', 'name' => 'Thời trang', 'description' => 'Quần áo, giày dép, phụ kiện.', 'sort_order' => 140, 'is_default' => false],
         ['slug' => 'shopee', 'name' => 'Shopee', 'description' => 'Giao dịch tại sàn Shopee.', 'sort_order' => 150, 'is_default' => false],
         ['slug' => 'tiki', 'name' => 'Tiki', 'description' => 'Giao dịch tại sàn Tiki.', 'sort_order' => 160, 'is_default' => false],
@@ -351,6 +358,11 @@ class CreditCardSeeder extends Seeder
     /**
      * Template mẫu: "Cashback phổ thông" — minh hoạ đủ cấu trúc policy thật.
      *
+     * Chỉ là mẫu chuẩn basic của quản trị (21/11/2026) ⇒ `is_active = false`: không hiện ở
+     * gợi ý thẻ, tìm quyền lợi, tối ưu danh mục thẻ và danh sách chọn chính sách; vẫn
+     * xem/sửa được trong Quản trị → Chính sách hệ thống. Thẻ đã gắn trước đó giữ chính sách
+     * đã sao chép.
+     *
      * @param  array<string, Category>  $categories
      */
     private function seedBuiltinTemplate(array $categories): void
@@ -365,7 +377,7 @@ class CreditCardSeeder extends Seeder
                 'name' => 'Cashback phổ thông',
                 'description' => 'Template khởi đầu: 2 bậc chi tiêu, cashback theo danh mục, có trần.',
                 'is_builtin' => true,
-                'is_active' => true,
+                'is_active' => false,
                 'sort_order' => 1,
             ]
         );
@@ -637,9 +649,10 @@ class CreditCardSeeder extends Seeder
             [
                 'slug' => 'vib-shopping',
                 'name' => 'Mua sắm — Shopping',
-                'description' => 'Nhóm "Mua sắm" của VIB Max Card Visa: siêu thị, thời trang, cửa hàng tiện lợi, điện máy, nhà sách, chăm sóc sắc đẹp.',
+                'description' => 'Nhóm "Mua sắm" của VIB Max Card Visa: bách hoá tổng hợp, thời trang, điện máy, nhà sách, chăm sóc sắc đẹp. KHÔNG gồm siêu thị (5411), cửa hàng tiện lợi (5499).',
                 'sort_order' => 10,
-                'category_slugs' => ['sieu-thi-tien-loi', 'thoi-trang', 'cua-hang-tien-loi', 'dien-may', 'nha-sach', 'cham-soc-sac-dep'],
+                // Theo danh sách MCC của VIB (5300–5331, 56xx, 59xx…): không có 5411/5499 (20/11/2026).
+                'category_slugs' => ['bach-hoa-tong-hop', 'thoi-trang', 'dien-may', 'nha-sach', 'cham-soc-sac-dep'],
             ],
             [
                 'slug' => 'vib-travel',
@@ -892,9 +905,10 @@ class CreditCardSeeder extends Seeder
             [
                 'slug' => 'vib-one-card-mua-sam',
                 'name' => 'Mua sắm — Shopping',
-                'description' => 'DMCT "Mua sắm" của VIB One Card (PDF mục 2.12): siêu thị, thời trang, điện máy, cửa hàng tiện lợi, nhà sách, chăm sóc sắc đẹp.',
+                'description' => 'DMCT "Mua sắm" của VIB One Card (PDF mục 2.12): bách hoá tổng hợp, thời trang, điện máy, nhà sách, chăm sóc sắc đẹp. KHÔNG gồm siêu thị (5411), cửa hàng tiện lợi (5499).',
                 'sort_order' => 60,
-                'category_slugs' => ['sieu-thi-tien-loi', 'thoi-trang', 'dien-may', 'cua-hang-tien-loi', 'nha-sach', 'cham-soc-sac-dep'],
+                // Theo danh sách MCC của VIB (5300–5331, 56xx, 59xx…): không có 5411/5499 (20/11/2026).
+                'category_slugs' => ['bach-hoa-tong-hop', 'thoi-trang', 'dien-may', 'nha-sach', 'cham-soc-sac-dep'],
             ],
             [
                 'slug' => 'vib-one-card-du-lich',
@@ -1259,6 +1273,24 @@ class CreditCardSeeder extends Seeder
                 'sort_order' => 73,
                 'category_slugs' => ['sieu-thi-tien-loi', 'cua-hang-tien-loi', 'am-thuc-an-uong', 'chi-tieu-nuoc-ngoai', 'chi-tieu-nuoc-ngoai-offline'],
             ],
+            [
+                // Spa (MCC 7298) xấp xỉ bằng "Chăm sóc sắc đẹp" — danh mục chỉ có trên DB live,
+                // DB test bỏ qua (xem vòng lặp dưới).
+                'slug' => 'lpb-ultimate-tinh-hoa',
+                'name' => 'LPBank JCB Ultimate — Ẩm thực, Nghỉ dưỡng, Spa (gói Trải nghiệm tinh hoa)',
+                'description' => 'Nhóm 10% của gói 2 "Trải nghiệm tinh hoa" thẻ LPBank JCB Ultimate, dùng chung trần 800.000đ/kỳ sao kê: ẩm thực (MCC 5812–5814), nghỉ dưỡng (khách sạn/resort 3501–3839, 7011), spa (7298, xấp xỉ bằng Chăm sóc sắc đẹp).',
+                'sort_order' => 74,
+                'category_slugs' => ['am-thuc-an-uong', 'khach-san-luu-tru', 'cham-soc-sac-dep'],
+            ],
+            [
+                // Một thành viên (spa/làm đẹp MCC 7297, 7298) — danh mục chỉ có trên DB live,
+                // nên rule phải đi qua combo. Dùng cho SeABank Visa Signature, SeALady Cashback.
+                'slug' => 'combo-cham-soc-sac-dep',
+                'name' => 'Chăm sóc sắc đẹp (spa, massage, làm đẹp)',
+                'description' => 'Spa, massage, chăm sóc sắc đẹp (MCC 7297, 7298). Combo một danh mục để mẫu thẻ dùng được danh mục Chăm sóc sắc đẹp.',
+                'sort_order' => 75,
+                'category_slugs' => ['cham-soc-sac-dep'],
+            ],
         ];
 
         foreach ($definition as $row) {
@@ -1407,37 +1439,27 @@ class CreditCardSeeder extends Seeder
             // -----------------------------------------------------------------
             // MB JCB PLATINUM
             // -----------------------------------------------------------------
-            // Nguồn: T&C "Thẻ tín dụng quốc tế MB JCB Platinum" hiệu lực 01/11/2025.
-            // Tỷ lệ theo tổng chi tiêu/kỳ: dưới 5 triệu → 5% (Ẩm thực MCC 5812 +
-            // siêu thị Nhật: Aeon, Muji, FujiMart, FamilyMart, Ministop), trần
-            // 200.000đ; từ 5 triệu → 10%, trần 500.000đ. "Siêu thị Nhật" là danh
-            // mục riêng (Aeon...) ⇒ xấp xỉ sieu-thi-tien-loi. Tỷ lệ giao dịch khác
-            // KHÔNG được T&C chính thức công bố ⇒ nền 0%.
+            // Nguồn: MB "Thể lệ hoàn tiền thẻ MB JCB Platinum" (file đính kèm hồ sơ MCC,
+            // áp dụng thẻ kích hoạt từ 01/11/2025; có cập nhật giao dịch Shopee từ
+            // 12/08/2026). Hoàn 10% mua sắm online: Shopee (merchant_name chứa "SHOPEE",
+            // trừ MCC 5462/5811–5814/4900, ShopeeFood/ShopeeMart) khi doanh số Shopee
+            // trong kỳ sao kê ≥ 2 triệu; TikTok Shop (MCC 5399) khi doanh số TikTok Shop
+            // ≥ 2 triệu. Tổng tối đa 500.000đ/kỳ cho cả 2. Chi tiêu khác: không hoàn.
+            // Ngưỡng 2 triệu theo TỪNG sàn ⇒ `from` của rule (engine tính hồi tố: đạt
+            // ngưỡng thì cả doanh số sàn đó được 10%).
+            // (Bản seed 12/10/2026 dùng nhầm chương trình cũ "Ẩm thực & siêu thị Nhật";
+            // DB đang chạy sửa bằng migration 2026_11_21_000006.)
             [
                 'slug' => 'mb-jcb-platinum',
                 'name' => 'MB JCB Platinum',
                 'sort_order' => 52,
                 'bank' => 'mb',
                 'match' => 'jcb platinum',
-                'description' => 'Thẻ tín dụng quốc tế MB JCB Platinum: Ẩm thực & siêu thị Nhật Bản (Aeon, Muji, FujiMart, FamilyMart, Ministop) 5% khi tổng chi tiêu dưới 5.000.000đ/kỳ, 10% khi từ 5.000.000đ; trần 200.000đ/500.000đ/kỳ; ngoài nhóm 0% (tỷ lệ "khác" chưa công bố chính thức).',
+                'description' => 'MB JCB Platinum (thể lệ hoàn tiền cho thẻ kích hoạt từ 01/11/2025): hoàn 10% mua sắm tại Shopee khi doanh số Shopee trong kỳ sao kê từ 2.000.000đ, 10% tại TikTok Shop (MCC 5399) khi doanh số TikTok Shop từ 2.000.000đ; tối đa 500.000đ/kỳ cho cả hai. Không hoàn ShopeeFood, ShopeeMart, nạp tiền, hoá đơn, vé, quảng cáo. Chi tiêu khác không hoàn.',
                 'tiers' => [
                     [
-                        'name' => 'Bậc 1 – Dưới 5 triệu',
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
                         'min' => 0,
-                        'max' => 5000000,
-                        'cap' => '200000.00',
-                        'fallback' => [
-                            'percent' => '0.000',
-                            'counts_cap' => false,
-                        ],
-                        'rules' => [
-                            ['category' => 'am-thuc-an-uong', 'percent' => '5.000', 'counts_cap' => true],
-                            ['category' => 'sieu-thi-tien-loi', 'percent' => '5.000', 'counts_cap' => true],
-                        ],
-                    ],
-                    [
-                        'name' => 'Bậc 2 – Từ 5 triệu',
-                        'min' => 5000000,
                         'max' => null,
                         'cap' => '500000.00',
                         'fallback' => [
@@ -1445,8 +1467,8 @@ class CreditCardSeeder extends Seeder
                             'counts_cap' => false,
                         ],
                         'rules' => [
-                            ['category' => 'am-thuc-an-uong', 'percent' => '10.000', 'counts_cap' => true],
-                            ['category' => 'sieu-thi-tien-loi', 'percent' => '10.000', 'counts_cap' => true],
+                            ['category' => 'shopee', 'percent' => '10.000', 'from' => '2000000.00', 'counts_cap' => true],
+                            ['category' => 'tiktok', 'percent' => '10.000', 'from' => '2000000.00', 'counts_cap' => true],
                         ],
                     ],
                 ],
@@ -1741,13 +1763,17 @@ class CreditCardSeeder extends Seeder
                         'min' => 0,
                         'max' => null,
                         'cap' => null,
+                        // Sửa 22/11/2026: "Chăm sóc sức khỏe" thay cho Bảo hiểm; giao dịch khác 0,3%
+                        // theo thể lệ (trước ghi nhầm 0,5%). Bộ seed gốc không có "Nhà thuốc" ⇒ dùng
+                        // Y tế & Bệnh viện (gồm nhà thuốc); DB đang chạy thêm rule Nhà thuốc
+                        // (migration 2026_11_22_000003).
                         'fallback' => [
-                            'percent' => '0.500',
+                            'percent' => '0.300',
                             'counts_cap' => false,
                         ],
                         'rules' => [
                             ['category' => 'sieu-thi-tien-loi', 'percent' => '6.000', 'cap_cat' => 200000],
-                            ['category' => 'bao-hiem', 'percent' => '1.000'],
+                            ['category' => 'y-te-benh-vien', 'percent' => '1.000'],
                             ['category' => 'giao-duc-hoc-phi', 'percent' => '1.000'],
                         ],
                     ],
@@ -2834,6 +2860,289 @@ class CreditCardSeeder extends Seeder
                     ],
                 ],
             ],
+            // -----------------------------------------------------------------
+            // LPBANK JCB ULTIMATE — GÓI 2 "TRẢI NGHIỆM TINH HOA"
+            // -----------------------------------------------------------------
+            // Nguồn: LPBank "Điều khoản và thể lệ chương trình hoàn tiền theo tính
+            // năng thẻ tín dụng quốc tế LPBank JCB Ultimate" (hiệu lực từ 21/04/2026
+            // đến khi có thông báo thay thế) + "Danh mục mã ngành hoàn tiền (MCC) lĩnh
+            // vực nghỉ dưỡng – ẩm thực – spa" (lpbank.com.vn, tra 21/11/2026). Chủ thẻ
+            // chọn 1 trong 2 gói khi phát hành; gói 1 (Chăm sóc toàn diện) là mẫu
+            // `lpbank-ultimate-jcb`. Gói 2: hoàn 10% ẩm thực, nghỉ dưỡng, spa khi tổng
+            // chi tiêu kỳ sao kê từ 8.000.000đ; tối đa 800.000đ/kỳ; chi tiêu khác 0%.
+            [
+                'slug' => 'lpbank-ultimate-jcb-tinh-hoa',
+                'name' => 'LPBank Ultimate JCB – Trải nghiệm tinh hoa',
+                'sort_order' => 85,
+                'bank' => 'lpb',
+                'match' => 'ultimate',
+                'description' => 'LPBank JCB Ultimate gói 2 "Trải nghiệm tinh hoa" (thể lệ hiệu lực từ 21/04/2026): hoàn 10% ẩm thực (MCC 5812–5814), nghỉ dưỡng (khách sạn/resort, MCC 3501–3839 và 7011), spa (MCC 7298) khi tổng chi tiêu kỳ sao kê từ 8.000.000đ; tối đa 800.000đ/kỳ sao kê; chi tiêu khác không hoàn. Gói chọn khi phát hành thẻ (gói 1 Chăm sóc toàn diện là mẫu riêng). Spa xấp xỉ bằng danh mục Chăm sóc sắc đẹp.',
+                'tiers' => [
+                    [
+                        'name' => 'Dưới 8 triệu (chưa đủ điều kiện)',
+                        'min' => 0,
+                        'max' => 8000000,
+                        'cap' => null,
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Từ 8 triệu',
+                        'min' => 8000000,
+                        'max' => null,
+                        'cap' => '800000.00',
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [
+                            ['combo' => 'lpb-ultimate-tinh-hoa', 'percent' => '10.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // VIB CASH BACK
+            // -----------------------------------------------------------------
+            // Nguồn: "Chương trình Điểm thưởng/hoàn tiền thẻ tín dụng VIB" (hiệu lực từ
+            // 06/03/2025), mục 2.3.2 Chương trình 2 (vib.com.vn/vn/the-tin-dung/diem-thuong-
+            // hoan-tien, tra 21/11/2026). Chủ thẻ ĐĂNG KÝ 1 trong 3 nhóm: Ẩm thực (5811–5814),
+            // Giải trí, Marketing/Quảng cáo. Tỷ lệ theo tổng chi tiêu KỲ SAO KÊ LIỀN TRƯỚC: đến
+            // 50tr 5% (tối đa 800.000/kỳ), trên 50–100tr 8% (1.000.000), trên 100tr 10%
+            // (2.000.000); chi tiêu còn lại 0,1%. Điểm 1:1.
+            // Giới hạn mô hình: engine xét bậc theo chi tiêu kỳ HIỆN TẠI (không có cơ chế kỳ
+            // liền trước); bậc nửa mở nên đúng 50tr/100tr rơi vào bậc trên. Trần tính chung
+            // cả phần 0,1% (giống VIB Online Plus/One Card). Mẫu đặt nhóm Ẩm thực.
+            [
+                'slug' => 'vib-cash-back',
+                'name' => 'VIB Cash Back',
+                'sort_order' => 86,
+                'bank' => 'vib',
+                'match' => 'cash back',
+                'description' => 'VIB Cash Back (thể lệ hiệu lực từ 06/03/2025): đăng ký 1 trong 3 nhóm Ẩm thực, Giải trí, Marketing/Quảng cáo; hoàn 5% (tổng chi tiêu kỳ sao kê liền trước đến 50 triệu, tối đa 800.000đ/kỳ), 8% (trên 50–100 triệu, tối đa 1.000.000đ), 10% (trên 100 triệu, tối đa 2.000.000đ); chi tiêu còn lại 0,1%. Mẫu đặt nhóm Ẩm thực. Không cấu hình: bậc theo kỳ liền trước (mẫu xét theo chi tiêu kỳ hiện tại), trần riêng giao dịch đặc biệt 500.000 điểm.',
+                'tiers' => [
+                    [
+                        'name' => 'Đến 50 triệu',
+                        'min' => 0,
+                        'max' => 50000000,
+                        'cap' => '800000.00',
+                        'fallback' => ['percent' => '0.100', 'counts_cap' => true],
+                        'rules' => [
+                            ['category' => 'am-thuc-an-uong', 'percent' => '5.000', 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Trên 50 đến 100 triệu',
+                        'min' => 50000000,
+                        'max' => 100000000,
+                        'cap' => '1000000.00',
+                        'fallback' => ['percent' => '0.100', 'counts_cap' => true],
+                        'rules' => [
+                            ['category' => 'am-thuc-an-uong', 'percent' => '8.000', 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Trên 100 triệu',
+                        'min' => 100000000,
+                        'max' => null,
+                        'cap' => '2000000.00',
+                        'fallback' => ['percent' => '0.100', 'counts_cap' => true],
+                        'rules' => [
+                            ['category' => 'am-thuc-an-uong', 'percent' => '10.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // VIB FAMILY LINK
+            // -----------------------------------------------------------------
+            // Nguồn: cùng thể lệ VIB (06/03/2025), mục 2.7.2 Chương trình 2 (thẻ phát hành từ
+            // 27/04/2024). Đăng ký 1 trong 3 nhóm: Giáo dục, Y tế, Bảo hiểm. Tỷ lệ theo tổng chi
+            // tiêu kỳ sao kê liền trước của thẻ đăng ký + thẻ liên kết: đến 50tr 5%, trên 50–100tr
+            // 8%, trên 100tr 10%; còn lại 0,1%. Tối đa 1.000.000 điểm/kỳ, 500.000 điểm/nhóm/kỳ.
+            // Mẫu đặt nhóm Giáo dục (cap_cat 500k + trần bậc 1tr). Cùng giới hạn mô hình như
+            // VIB Cash Back (bậc theo kỳ hiện tại, không cộng chi tiêu thẻ liên kết).
+            [
+                'slug' => 'vib-family-link',
+                'name' => 'VIB Family Link',
+                'sort_order' => 87,
+                'bank' => 'vib',
+                'match' => 'family link',
+                'description' => 'VIB Family Link (thể lệ hiệu lực từ 06/03/2025, thẻ phát hành từ 27/04/2024): đăng ký 1 trong 3 nhóm Giáo dục, Y tế, Bảo hiểm; hoàn 5% (tổng chi tiêu kỳ sao kê liền trước đến 50 triệu), 8% (trên 50–100 triệu), 10% (trên 100 triệu); còn lại 0,1%; tối đa 500.000đ/nhóm và 1.000.000đ/kỳ sao kê. Mẫu đặt nhóm Giáo dục. Không cấu hình: bậc theo kỳ liền trước và cộng chi tiêu thẻ liên kết (mẫu xét chi tiêu kỳ hiện tại của thẻ), trần giao dịch đặc biệt 10.000 điểm.',
+                'tiers' => [
+                    [
+                        'name' => 'Đến 50 triệu',
+                        'min' => 0,
+                        'max' => 50000000,
+                        'cap' => '1000000.00',
+                        'fallback' => ['percent' => '0.100', 'counts_cap' => true],
+                        'rules' => [
+                            ['category' => 'giao-duc-hoc-phi', 'percent' => '5.000', 'cap_cat' => '500000.00', 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Trên 50 đến 100 triệu',
+                        'min' => 50000000,
+                        'max' => 100000000,
+                        'cap' => '1000000.00',
+                        'fallback' => ['percent' => '0.100', 'counts_cap' => true],
+                        'rules' => [
+                            ['category' => 'giao-duc-hoc-phi', 'percent' => '8.000', 'cap_cat' => '500000.00', 'counts_cap' => true],
+                        ],
+                    ],
+                    [
+                        'name' => 'Trên 100 triệu',
+                        'min' => 100000000,
+                        'max' => null,
+                        'cap' => '1000000.00',
+                        'fallback' => ['percent' => '0.100', 'counts_cap' => true],
+                        'rules' => [
+                            ['category' => 'giao-duc-hoc-phi', 'percent' => '10.000', 'cap_cat' => '500000.00', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // SEABANK VISA PLATINUM
+            // -----------------------------------------------------------------
+            // Nguồn: SeABank "Thể lệ cashback của thẻ tín dụng Visa Platinum" (PDF trên trang
+            // sản phẩm, không ghi ngày hiệu lực; tra 21/11/2026). 3% giao dịch thanh toán tại
+            // POS bằng ngoại tệ, tối đa 3.000.000 điểm/tháng (đổi tối đa 3 triệu điểm/kỳ);
+            // 0,3% các giao dịch khác, không giới hạn. Điểm 1:1, đổi theo bội số 50.000 điểm.
+            [
+                'slug' => 'seabank-visa-platinum',
+                'name' => 'SeABank Visa Platinum',
+                'sort_order' => 88,
+                'bank' => 'seab',
+                'match' => 'visa platinum',
+                'description' => 'SeABank Visa Platinum (thể lệ cashback trên trang sản phẩm, tra 21/11/2026): hoàn 3% giao dịch thanh toán tại POS bằng ngoại tệ, tối đa 3.000.000đ/kỳ; 0,3% mọi giao dịch thanh toán khác, không giới hạn. Loại trừ xăng dầu (5541), chính trị, giao thông công cộng, điện/gas/nước. Không cấu hình: đổi điểm theo bội số 50.000 điểm.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => null,
+                        'fallback' => ['percent' => '0.300', 'counts_cap' => false],
+                        'rules' => [
+                            ['category' => 'chi-tieu-nuoc-ngoai-offline', 'percent' => '3.000', 'cap_cat' => '3000000.00'],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // SEABANK VISA SIGNATURE
+            // -----------------------------------------------------------------
+            // Nguồn: SeABank "Ưu đãi hoàn tiền thẻ tín dụng Visa Signature" (PDF trên trang
+            // sản phẩm, không ghi ngày hiệu lực; tra 21/11/2026). Y tế 10% (5912, 8062), spa 5%
+            // (7297, 7298), nghỉ dưỡng 3% (7011, 3501–3838 trừ một số mã) — mỗi lĩnh vực tối đa
+            // 300.000đ/kỳ; ăn uống 0,5% (5812, 5813) không giới hạn. Điều kiện: giao dịch tối
+            // thiểu 2.000.000đ/kỳ sao kê. Đổi tối đa 2.000.000 điểm/kỳ. Chi tiêu khác: thể lệ
+            // không có mức ⇒ 0%. Trang tổng hợp thẻ ghi ăn uống 1%, PDF và trang sản phẩm ghi
+            // 0,5% ⇒ dùng 0,5%.
+            [
+                'slug' => 'seabank-visa-signature',
+                'name' => 'SeABank Visa Signature',
+                'sort_order' => 89,
+                'bank' => 'seab',
+                'match' => 'signature',
+                'description' => 'SeABank Visa Signature (thể lệ hoàn tiền trên trang sản phẩm, tra 21/11/2026): khi tổng giao dịch kỳ sao kê từ 2.000.000đ, hoàn 10% y tế (thuốc, bệnh viện), 5% spa/massage, 3% khách sạn/khu nghỉ dưỡng — mỗi lĩnh vực tối đa 300.000đ/kỳ; 0,5% ăn uống (nhà hàng, quán đồ uống), không giới hạn; tối đa 2.000.000đ/kỳ. Chi tiêu khác không hoàn. Đồ ăn nhanh (5814) không thuộc lĩnh vực ăn uống. Spa xấp xỉ bằng danh mục Chăm sóc sắc đẹp.',
+                'tiers' => [
+                    [
+                        'name' => 'Dưới 2 triệu (chưa đủ điều kiện)',
+                        'min' => 0,
+                        'max' => 2000000,
+                        'cap' => null,
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [],
+                    ],
+                    [
+                        'name' => 'Từ 2 triệu',
+                        'min' => 2000000,
+                        'max' => null,
+                        'cap' => '2000000.00',
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [
+                            ['category' => 'y-te-benh-vien', 'percent' => '10.000', 'cap_cat' => '300000.00', 'counts_cap' => true],
+                            ['category' => 'khach-san-luu-tru', 'percent' => '3.000', 'cap_cat' => '300000.00', 'counts_cap' => true],
+                            ['category' => 'am-thuc-an-uong', 'percent' => '0.500', 'counts_cap' => true],
+                            ['combo' => 'combo-cham-soc-sac-dep', 'percent' => '5.000', 'cap_cat' => '300000.00', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // SEABANK SEALADY CASHBACK
+            // -----------------------------------------------------------------
+            // Nguồn: trang sản phẩm SeABank "Thẻ tín dụng quốc tế SeALady Cashback (Visa/
+            // MasterCard)" (tra 21/11/2026; không có PDF thể lệ riêng). 0,2% giao dịch VND,
+            // 0,4% giao dịch ngoại tệ; nhân 5 điểm cho MCC 7298 (chăm sóc sức khoẻ và làm
+            // đẹp), 6300 (bảo hiểm) và các ngày 8/3, 20/10, sinh nhật. Đổi tối đa 1.000.000
+            // điểm/kỳ; tối đa 12 triệu/năm. 7298/6300 tính ×5 trên mức VND (1%).
+            [
+                'slug' => 'seabank-sealady-cashback',
+                'name' => 'SeABank SeALady Cashback',
+                'sort_order' => 90,
+                'bank' => 'seab',
+                'match' => 'lady',
+                'description' => 'SeABank SeALady Cashback (trang sản phẩm, tra 21/11/2026): hoàn 0,2% giao dịch VND, 0,4% giao dịch ngoại tệ; nhân 5 lần cho chăm sóc sắc đẹp (MCC 7298) và bảo hiểm (MCC 6300) = 1%; tối đa 1.000.000đ/kỳ sao kê, 12.000.000đ/năm. Không cấu hình: nhân 5 lần vào ngày 8/3, 20/10, sinh nhật chủ thẻ; đổi điểm theo bội số 50.000 điểm.',
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '1000000.00',
+                        'fallback' => ['percent' => '0.200', 'counts_cap' => true],
+                        'rules' => [
+                            ['category' => 'bao-hiem', 'percent' => '1.000', 'counts_cap' => true],
+                            ['category' => 'chi-tieu-nuoc-ngoai', 'percent' => '0.400', 'counts_cap' => true],
+                            ['category' => 'chi-tieu-nuoc-ngoai-offline', 'percent' => '0.400', 'counts_cap' => true],
+                            ['combo' => 'combo-cham-soc-sac-dep', 'percent' => '1.000', 'counts_cap' => true],
+                        ],
+                    ],
+                ],
+            ],
+            // -----------------------------------------------------------------
+            // OCB LIOBANK MASTERCARD/VISA (thẻ đa năng: ghi nợ + hạn mức tín dụng)
+            // -----------------------------------------------------------------
+            // Nguồn: Liobank by OCB — "Thể lệ CTKM Hoàn tiền linh hoạt khi chi tiêu qua thẻ
+            // Liobank Mastercard/Visa" (01/01/2026–31/12/2026, liobank.vn/vn/legal) + trang
+            // liobank.vn/cashback "Danh mục hoàn tiền cho Tháng 11" (tra 23/11/2026). Mỗi tháng
+            // dương lịch đăng ký 2 nhóm trong danh sách OCB đưa ra (tối đa 6 nhóm/tháng), tỷ lệ
+            // 0,5–10% do OCB cập nhật ngày 01 hằng tháng; chi tiêu khác 0%; tối đa 500.000đ/
+            // tháng. Tỷ lệ dưới đây là của THÁNG 11/2026: nhà hàng & cafe 1%, siêu thị & tạp
+            // hoá 1%, taxi 1%, rạp chiếu phim 3% (động vật 3%, hoa 5%, nạp data 5% chưa có danh
+            // mục hệ thống ⇒ không đưa vào lựa chọn). Mẫu bật sẵn Nhà hàng + Siêu thị.
+            [
+                'slug' => 'ocb-liobank',
+                'name' => 'OCB Liobank Mastercard/Visa',
+                'sort_order' => 91,
+                'bank' => 'ocb',
+                'match' => 'liobank',
+                'description' => 'Liobank by OCB — thẻ đa năng Mastercard/Visa (thể lệ hoàn tiền linh hoạt 01/01/2026–31/12/2026): mỗi tháng dương lịch đăng ký 2 nhóm chi tiêu trên app Liobank, tỷ lệ 0,5–10% do OCB công bố ngày 01 hằng tháng; chi tiêu khác không hoàn; tối đa 500.000đ/tháng; rút về thẻ khi tích lũy từ 100.000đ. Tỷ lệ cấu hình theo danh mục tháng 11/2026 (liobank.vn/cashback): nhà hàng & cafe 1%, siêu thị & tạp hoá 1%, taxi 1%, rạp chiếu phim 3%. Không cấu hình: tỷ lệ đổi hằng tháng (cần cập nhật mẫu), nhóm Động vật/Hoa/Nạp data (chưa có danh mục), hoàn chỉ tính từ lúc đăng ký trong tháng.',
+                'choice' => [
+                    'min' => 2,
+                    'max' => 2,
+                    'change_rule' => 'Đăng ký 2 nhóm trên app Liobank (mục Hoàn tiền) mỗi tháng dương lịch; hiệu lực từ lúc đăng ký đến hết tháng, không đổi được trong tháng.',
+                    'options' => [
+                        ['key' => 'an-uong', 'label' => 'Nhà hàng & cafe', 'detail' => 'MCC 5811–5814', 'targets' => ['cat:am-thuc-an-uong']],
+                        ['key' => 'sieu-thi', 'label' => 'Siêu thị & tạp hoá', 'detail' => 'MCC 5411, 5499, 5311…', 'targets' => ['cat:sieu-thi-tien-loi']],
+                        ['key' => 'taxi', 'label' => 'Taxi (truyền thống & công nghệ)', 'detail' => 'MCC 4121', 'targets' => ['cat:goi-xe-di-chuyen']],
+                        ['key' => 'rap-phim', 'label' => 'Rạp chiếu phim', 'detail' => 'MCC 7829, 7832, 7841', 'targets' => ['cat:rap-chieu-phim']],
+                    ],
+                ],
+                'tiers' => [
+                    [
+                        'name' => 'Toàn bộ chi tiêu hợp lệ',
+                        'min' => 0,
+                        'max' => null,
+                        'cap' => '500000.00',
+                        'fallback' => ['percent' => '0.000', 'counts_cap' => false],
+                        'rules' => [
+                            ['category' => 'am-thuc-an-uong', 'percent' => '1.000', 'counts_cap' => true],
+                            ['category' => 'sieu-thi-tien-loi', 'percent' => '1.000', 'counts_cap' => true],
+                            ['category' => 'goi-xe-di-chuyen', 'percent' => '1.000', 'counts_cap' => true, 'enabled' => false],
+                            ['category' => 'rap-chieu-phim', 'percent' => '3.000', 'counts_cap' => true, 'enabled' => false],
+                        ],
+                    ],
+                ],
+            ],
         ];
 
         $rulesService = app(CategoryRuleService::class);
@@ -2859,7 +3168,11 @@ class CreditCardSeeder extends Seeder
                     'sort_order' => $plan['sort_order'],
                     'applicable_bank_id' => (int) $banks[$plan['bank']]->id,
                     'applicable_product_match' => $plan['match'],
-                ]
+                ] + (isset($plan['choice']) ? [
+                    // Danh mục tự chọn (PolicyChoiceService): rule của lựa chọn chưa chọn để `enabled => false`.
+                    'choice_config' => $plan['choice'],
+                    'option_hint' => 'Chọn danh mục tự chọn ngay dưới ô "Chọn chính sách" ở form thẻ — đúng danh mục bạn đã đăng ký với ngân hàng.',
+                ] : [])
             );
 
             // Đã seed trước đó ⇒ giữ nguyên blueprint để không phá cấu hình đã chỉnh.
@@ -2923,7 +3236,7 @@ class CreditCardSeeder extends Seeder
                             'max_cashback_per_transaction' => $rule['cap_tx'] ?? null,
                             'max_cashback_per_category_per_period' => $rule['cap_cat'] ?? null,
                             'min_transaction_amount' => $rule['min_tx'] ?? null,
-                            'is_enabled' => true,
+                            'is_enabled' => $rule['enabled'] ?? true,
                             'sort_order' => $sortOrder++,
                         ]
                     );

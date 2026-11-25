@@ -75,6 +75,8 @@ class UsageStatsController extends Controller
             'to' => $to,
             'visitors' => $visitors,
             'clicks' => $perEvent->except(UsageEvents::VISIT)->sum('total'),
+            'installUsers' => (int) ($perEvent[UsageEvents::PWA_INSTALL_CLICK]->users ?? 0),
+            'installClicks' => (int) ($perEvent[UsageEvents::PWA_INSTALL_CLICK]->total ?? 0),
             'groups' => $groups,
             'event' => $event,
             'eventLabel' => $event ? UsageEvents::labels()[$event] : null,

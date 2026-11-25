@@ -133,6 +133,25 @@ class CardPortfolioOptimizerTest extends TestCase
             ->assertSee('Lựa chọn thẻ');
     }
 
+    /** Bảng nhập Tối ưu bỏ danh mục không phải chi tiêu (Phí, Hoàn tiền, Lương…); Gợi ý thẻ giữ nguyên. */
+    #[Test]
+    public function the_optimizer_input_hides_non_spending_categories(): void
+    {
+        $food = $this->makeSystemCategory(['name' => 'Ăn uống']);
+        $hidden = collect(['phi' => 'Phí', 'hoan-tien' => 'Hoàn tiền (ghi có)', 'huy-giao-dich' => 'Hủy giao dịch',
+            'chi-tieu-khong-hoan-tien' => 'Chi tiêu không hoàn tiền', 'chi-tieu-khong-tinh-doanh-so' => 'Chi tiêu không tính doanh số'])
+            ->map(fn (string $name, string $slug) => (int) (Category::query()->where('scope', Category::SCOPE_SYSTEM)->where('slug', $slug)->first()
+                ?? $this->makeSystemCategory(['name' => $name, 'slug' => $slug]))->id)
+            ->values();
+
+        $response = $this->actingAs($this->owner)->get(route('credit-cards.compare'))->assertOk();
+
+        $optimizeIds = collect($response->viewData('optimizeCategories'))->pluck('id');
+        $this->assertTrue($optimizeIds->contains((int) $food->id));
+        $this->assertSame([], $optimizeIds->intersect($hidden)->values()->all());
+        $this->assertCount($hidden->count(), collect($response->viewData('categories'))->pluck('id')->intersect($hidden));
+    }
+
     #[Test]
     public function the_first_tab_is_renamed_to_spending_need(): void
     {
@@ -1313,10 +1332,52 @@ class CardPortfolioOptimizerTest extends TestCase
     // =====================================================================
 
     /**
+     * Phạm vi "Tất cả thẻ hệ thống (thẻ mới)" (user chốt 24/11/2026): KHÔNG trộn thẻ
+     * đang sở hữu — mọi thẻ là thẻ mới từ mẫu hệ thống, và giới hạn số thẻ mỗi loại
+     * áp đúng: sở hữu 2 thẻ cùng sản phẩm, đặt tối đa 1 ⇒ chỉ 1 thẻ.
+     */
+    #[Test]
+    public function all_scope_ignores_owned_cards_and_respects_max_copies(): void
+    {
+        $food = $this->makeSystemCategory(['name' => 'Ăn uống']);
+
+        $template = $this->makeTemplate('mDigi 20% (trần kỳ 300k)',
+            [['name' => 'Bậc 1', 'min' => 0, 'max' => null, 'cap_period' => 300000]],
+            [['category_id' => $food->id, 'percent' => '20.000']]);
+
+        $tiers = [['name' => 'Bậc 1', 'min' => 0, 'max' => null, 'cap_period' => 300000]];
+        $rules = [['category_id' => $food->id, 'percent' => '20.000']];
+        $this->makeOwnedCardLinkedTo($template, 'mDigi của tôi 1', $tiers, $rules);
+        $this->makeOwnedCardLinkedTo($template, 'mDigi của tôi 2', $tiers, $rules);
+
+        foreach ([1 => '300000.00', 2 => '600000.00'] as $maxCopies => $expected) {
+            $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.optimize', [
+                'scope' => 'all',
+                'criterion' => 'max_cashback',
+                'max_copies_per_card' => $maxCopies,
+                'amounts' => [$food->id => 6000000],
+            ]));
+
+            $response->assertOk();
+            $this->assertSame($expected, $response->json('data.best_cashback'));
+
+            $plan = $response->json('data.plans.0');
+            $this->assertSame($maxCopies, (int) $plan['cards_count']);
+            $this->assertSame(0, (int) $plan['owned_cards']);
+            $this->assertSame($maxCopies, (int) $plan['new_cards']);
+
+            foreach ($plan['cards'] as $card) {
+                $this->assertFalse($card['is_owned']);
+                $this->assertStringNotContainsString('của tôi', $card['name']);
+            }
+        }
+    }
+
+    /**
      * Bug gốc: user sở hữu 2 thẻ cùng sản phẩm nhưng optimizer vẫn sinh 2
      * instance "thẻ mới" và tổng kết "thẻ đang sở hữu được dùng: 0". Sau fix,
      * thẻ đã sở hữu phải được nhận diện (is_owned = true) và KHÔNG sinh thêm bản
-     * sao "thẻ mới" cho phần đã sở hữu (mặc định scope = all).
+     * sao "thẻ mới" cho phần đã sở hữu (phạm vi So sánh).
      */
     #[Test]
     public function owned_copies_of_same_product_are_recognized_and_not_duplicated_as_new(): void
@@ -1333,7 +1394,7 @@ class CardPortfolioOptimizerTest extends TestCase
         $this->makeOwnedCardLinkedTo($template, 'mDigi của tôi 2', $tiers, $rules);
 
         $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.optimize', [
-            'scope' => 'all',
+            'scope' => 'compare',
             'criterion' => 'max_cashback',
             'max_copies_per_card' => 2,
             'amounts' => [$food->id => 6000000],
@@ -1400,11 +1461,11 @@ class CardPortfolioOptimizerTest extends TestCase
     }
 
     /**
-     * scope = all: sản phẩm user đã sở hữu phải dùng POLICY của thẻ thật
-     * (không phải policy template hệ thống), và không bị tính là thẻ mới.
+     * scope = all (từ 24/11/2026): chỉ xét thẻ mới ⇒ dùng POLICY mẫu hệ thống (20%),
+     * không dùng policy thẻ đang sở hữu (10%) và không tính là thẻ của bạn.
      */
     #[Test]
-    public function all_scope_uses_the_owned_policy_for_owned_products(): void
+    public function all_scope_uses_the_template_policy_even_for_owned_products(): void
     {
         $food = $this->makeSystemCategory(['name' => 'Mua sắm trực tuyến']);
 
@@ -1427,12 +1488,13 @@ class CardPortfolioOptimizerTest extends TestCase
         ]));
 
         $response->assertOk();
-        $this->assertSame('100000.00', $response->json('data.best_cashback'));
-        $this->assertSame(0, (int) $response->json('data.plans.0.new_cards'));
+        $this->assertSame('200000.00', $response->json('data.best_cashback'));
+        $this->assertSame(0, (int) $response->json('data.plans.0.owned_cards'));
+        $this->assertSame(1, (int) $response->json('data.plans.0.new_cards'));
 
         $card = $response->json('data.plans.0.cards.0');
-        $this->assertTrue($card['is_owned']);
-        $this->assertSame('Thẻ của tôi 10%', $card['name']);
+        $this->assertFalse($card['is_owned']);
+        $this->assertSame('Template 20%', $card['name']);
     }
 
     /**
@@ -1553,7 +1615,7 @@ class CardPortfolioOptimizerTest extends TestCase
         $this->makeOwnedCardLinkedTo($template, 'Thẻ của tôi 2', $tiers, $rules);
 
         $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.optimize', [
-            'scope' => 'all',
+            'scope' => 'compare',
             'criterion' => 'max_cashback',
             'max_copies_per_card' => 2,
             'amounts' => [$food->id => 5000000],
@@ -2013,6 +2075,65 @@ class CardPortfolioOptimizerTest extends TestCase
         $groceryPortions = $this->portionsForCategory($response->json('data.plans.0.cards'), $grocery->id);
         $this->assertSame(3000000.0, array_sum($groceryPortions));
         $this->assertSame('5000000.00', $response->json('data.total_input'));
+    }
+
+    /**
+     * Điều kiện của MẪU HỆ THỐNG áp cho cả THẺ MỚI (user chưa sở hữu): không được
+     * đề xuất MB Ultimate chỉ với Y tế (bị loại trừ khỏi điều kiện) — phải dồn đủ
+     * 2tr chi tiêu khác sang thẻ, hoặc không dùng thẻ.
+     *
+     *   Y tế 2tr, Siêu thị 3tr; thẻ siêu thị khác 5%.
+     *     - Sai (bỏ qua điều kiện): Y tế 200k + Siêu thị 150k = 350k
+     *     - Đúng: Siêu thị 2tr sang MB ⇒ 200k + Siêu thị 1tr × 5% = 50k ⇒ 250k
+     */
+    #[Test]
+    public function new_card_from_system_template_must_meet_its_spend_condition(): void
+    {
+        $medical = $this->makeSystemCategory(['name' => 'Y tế']);
+        $grocery = $this->makeSystemCategory(['name' => 'Siêu thị']);
+
+        $template = $this->makeTemplate('MB Ultimate mẫu',
+            [['name' => 'Bậc 1', 'min' => 0, 'max' => null]],
+            [['category_id' => $medical->id, 'percent' => '10.000']]);
+
+        $versionId = (int) PolicyVersion::query()->where('template_id', $template->id)->value('id');
+
+        $qualification = SpendQualification::create([
+            'policy_version_id' => $versionId,
+            'name' => 'Điều kiện kỳ',
+            'enabled' => true,
+        ]);
+
+        $condition = SpendQualificationCondition::create([
+            'qualification_id' => $qualification->id,
+            'condition_type' => SpendQualificationCondition::TYPE_OTHER,
+            'min_spend' => '2000000.00',
+            'is_enabled' => true,
+            'sort_order' => 0,
+        ]);
+
+        SpendQualificationConditionExcludedCategory::create([
+            'condition_id' => $condition->id,
+            'category_id' => $medical->id,
+        ]);
+
+        $this->makeTemplate('Thẻ siêu thị 5%',
+            [['name' => 'Bậc 1', 'min' => 0, 'max' => null]],
+            [['category_id' => $grocery->id, 'percent' => '5.000']]);
+
+        $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.optimize', [
+            'scope' => 'compare',
+            'criterion' => 'max_cashback',
+            'amounts' => [$medical->id => 2000000, $grocery->id => 3000000],
+        ]));
+
+        $response->assertOk();
+        $this->assertSame('250000.00', $response->json('data.best_cashback'));
+
+        $cards = $response->json('data.plans.0.cards');
+        $this->assertSame(2000000.0, $this->amountForCategory($cards, 'MB Ultimate mẫu', $medical->id));
+        $this->assertSame(2000000.0, $this->amountForCategory($cards, 'MB Ultimate mẫu', $grocery->id));
+        $this->assertSame(3000000.0, array_sum($this->portionsForCategory($cards, $grocery->id)));
     }
 
     /**

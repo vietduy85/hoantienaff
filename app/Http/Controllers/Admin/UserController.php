@@ -143,7 +143,123 @@ class UserController extends Controller
             }
         }
 
-        return view('admin.users.index', compact('users'));
+        // Thống kê theo kỳ chỉ là phần trên của trang 1, không cần tính lại khi lật trang.
+        $activity = $users->currentPage() === 1 ? $this->activityStats() : null;
+        $totals = $users->currentPage() === 1 ? $this->userTotals() : null;
+
+        return view('admin.users.index', compact('users', 'activity', 'totals'));
+    }
+
+    /** Số ngày không hoạt động để tính là "không quay lại". */
+    private const INACTIVE_DAYS = 7;
+
+    /** Có thao tác trong ngần này ngày gần nhất ⇒ "người dùng thường xuyên". */
+    public const ACTIVE_DAYS = 3;
+
+    /**
+     * Tổng toàn hệ thống (không theo bộ lọc):
+     *   - Đã tạo link: người có ít nhất 1 link hoàn tiền (link_requests).
+     *   - Đã mua đơn: người có ít nhất 1 giao dịch HOÀN TIỀN TỪ ĐƠN HÀNG đã cộng vào ví
+     *     (wallet_transactions cashback, credit, completed, reference affiliate_order_item).
+     *   - Không quay lại: trong số người đăng ký đã hơn INACTIVE_DAYS ngày, người KHÔNG có hoạt động nào
+     *     trong INACTIVE_DAYS ngày gần nhất (không mở web — usage_events, không tạo link — link_requests).
+     *     usage_events chỉ có từ 13/11/2026 và chỉ ghi khi đã đăng nhập.
+     *   - Thường xuyên: người có thao tác trên web trong ACTIVE_DAYS ngày gần nhất (mở trang khi đã đăng nhập
+     *     — usage_events, hoặc tạo link — link_requests).
+     *
+     * @return array{users: int, link_users: int, buyer_users: int, eligible: int, inactive: int, days: int, active: int, active_days: int}
+     */
+    private function userTotals(): array
+    {
+        $cutoff = now()->subDays(self::INACTIVE_DAYS)->toDateTimeString();
+        $activeFrom = now()->subDays(self::ACTIVE_DAYS)->toDateTimeString();
+        $activeIds = \App\Models\UsageEvent::query()->toBase()->where('occurred_at', '>=', $activeFrom)->distinct()->pluck('user_id')
+            ->merge(\App\Models\LinkRequest::query()->toBase()->where('created_at', '>=', $activeFrom)->distinct()->pluck('user_id'))
+            ->map(fn ($id) => (int) $id)
+            ->unique();
+
+        $eligible = User::query()->toBase()->where('created_at', '<', $cutoff);
+
+        return [
+            'users' => User::query()->count(),
+            'link_users' => (int) \App\Models\LinkRequest::query()->toBase()->distinct()->count('user_id'),
+            'buyer_users' => (int) WalletTransaction::query()->toBase()
+                ->where('reference_type', 'affiliate_order_item')
+                ->where('type', WalletTransaction::TYPE_CASHBACK)
+                ->where('direction', WalletTransaction::DIRECTION_CREDIT)
+                ->where('status', WalletTransaction::STATUS_COMPLETED)
+                ->distinct()
+                ->count('user_id'),
+            'eligible' => (clone $eligible)->count(),
+            'inactive' => (clone $eligible)
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('usage_events')
+                    ->whereColumn('usage_events.user_id', 'users.id')
+                    ->where('usage_events.occurred_at', '>=', $cutoff))
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('link_requests')
+                    ->whereColumn('link_requests.user_id', 'users.id')
+                    ->where('link_requests.created_at', '>=', $cutoff))
+                ->count(),
+            'days' => self::INACTIVE_DAYS,
+            'active' => $activeIds->count(),
+            'active_days' => self::ACTIVE_DAYS,
+        ];
+    }
+
+    /**
+     * Hoạt động hôm nay / tuần này / tháng này so với CÙNG KHOẢNG ĐÃ TRÔI QUA của kỳ trước
+     * (cùng cách tính với trang Người dùng thẻ tín dụng). Nửa mở [start, end).
+     *   - Người dùng mới: tài khoản đăng ký (users.created_at).
+     *   - Lượt tạo link: mọi link hoàn tiền được tạo (link_requests).
+     *   - Mua ngay Shopee / link Facebook: lượt bấm nút (usage_events, chỉ người đã đăng nhập, giữ 60 ngày).
+     *
+     * @return array<string, array{label: string, prev_label: string, metrics: array<string, array{label: string, now: int, prev: int}>}>
+     */
+    private function activityStats(): array
+    {
+        $now = now()->toImmutable();
+        $windows = [
+            'day' => ['Hôm nay', 'hôm qua', $now->startOfDay(), $now->subDay()->startOfDay(), $now->subDay()],
+            'week' => ['Tuần này', 'tuần trước', $now->startOfWeek(), $now->subWeek()->startOfWeek(), $now->subWeek()],
+            'month' => ['Tháng này', 'tháng trước', $now->startOfMonth(), $now->startOfMonth()->subMonth(), $now->subMonthNoOverflow()],
+        ];
+        $from = min(array_map(fn ($w) => $w[3], $windows))->toDateTimeString();
+
+        // Một query mỗi chỉ số: SUM(CASE...) cho 6 khoảng (now + prev của 3 kỳ).
+        $sums = function ($query, string $column) use ($windows, $now): array {
+            $select = [];
+            $bindings = [];
+            foreach ($windows as $key => [, , $start, $prevStart, $prevEnd]) {
+                $select[] = "COALESCE(SUM(CASE WHEN {$column} >= ? AND {$column} < ? THEN 1 ELSE 0 END), 0) as {$key}_now";
+                $select[] = "COALESCE(SUM(CASE WHEN {$column} >= ? AND {$column} < ? THEN 1 ELSE 0 END), 0) as {$key}_prev";
+                array_push($bindings, $start->toDateTimeString(), $now->toDateTimeString(), $prevStart->toDateTimeString(), $prevEnd->toDateTimeString());
+            }
+
+            return (array) $query->selectRaw(implode(', ', $select), $bindings)->first();
+        };
+
+        $events = fn (string $event) => \App\Models\UsageEvent::query()->toBase()
+            ->where('occurred_at', '>=', $from)->where('event', $event);
+
+        $data = [
+            'users' => ['Người dùng mới', $sums(User::query()->toBase()->where('created_at', '>=', $from), 'created_at')],
+            'links' => ['Lượt tạo link', $sums(\App\Models\LinkRequest::query()->toBase()->where('created_at', '>=', $from), 'created_at')],
+            'buy_shopee' => ['Bấm Mua ngay – Shopee', $sums($events('buy_now_shopee'), 'occurred_at')],
+            'buy_facebook' => ['Bấm Mua ngay – Link Facebook', $sums($events('buy_now_facebook'), 'occurred_at')],
+        ];
+
+        $result = [];
+        foreach ($windows as $key => [$label, $prevLabel]) {
+            $result[$key] = ['label' => $label, 'prev_label' => $prevLabel, 'metrics' => []];
+            foreach ($data as $metric => [$metricLabel, $row]) {
+                $result[$key]['metrics'][$metric] = [
+                    'label' => $metricLabel,
+                    'now' => (int) ($row[$key.'_now'] ?? 0),
+                    'prev' => (int) ($row[$key.'_prev'] ?? 0),
+                ];
+            }
+        }
+
+        return $result;
     }
 
     public function show(User $user): View

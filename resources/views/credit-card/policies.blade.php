@@ -117,8 +117,10 @@
                 <div class="space-y-3">
                     <div>
                         <label class="block text-sm font-medium text-gray-700" for="cc-policy-from">Ngày bắt đầu hiệu lực</label>
-                        <input id="cc-policy-from" type="date" x-model="effectiveFrom"
-                               class="mt-1 block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                        <div class="mt-1">
+                            <x-vi-date id="cc-policy-from" model="effectiveFrom"
+                                   class="block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
+                        </div>
                         <p class="mt-1 text-xs text-gray-500">Áp dụng cho giao dịch có ngày chưa trước ngày này.</p>
                     </div>
 
@@ -206,8 +208,10 @@
                         <h3 class="font-semibold text-gray-800 text-sm">Tạo phiên bản mới</h3>
                         <div>
                             <label class="block text-sm font-medium text-gray-700" for="cc-nv-from">Ngày bắt đầu hiệu lực</label>
-                            <input id="cc-nv-from" type="date" x-model="newVersion.effective_from"
-                                   class="mt-1 block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                            <div class="mt-1">
+                                <x-vi-date id="cc-nv-from" model="newVersion.effective_from"
+                                       class="block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500" />
+                            </div>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700" for="cc-nv-name">Tên (để trống để giữ tên cũ)</label>
@@ -309,7 +313,8 @@
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-gray-100">
-                                            <template x-for="rule in tier.rules" :key="rule.id">
+                                            {{-- Rule đang tắt (danh mục tự chọn chưa chọn) không hiện. --}}
+                                            <template x-for="rule in tier.rules.filter((r) => r.is_enabled !== false)" :key="rule.id">
                                                 <tr>
                                                     <td class="py-1.5 pr-3 text-gray-800" x-text="ruleTargetLabel(rule)"></td>
                                                     <td class="py-1.5 pr-3 text-gray-800" x-text="rule.cashback_percent"></td>
@@ -557,7 +562,7 @@
                                 <span class="font-normal text-gray-400" x-text="` — từ ${ccMoneyVnd(tier.min_total_spend)}`"></span>
                             </p>
                             <div class="grid gap-1.5 sm:grid-cols-2">
-                                <template x-for="(rule, ri) in tier.rules ?? []" :key="rule.id ?? `r-${ri}`">
+                                <template x-for="(rule, ri) in (tier.rules ?? []).filter((r) => r.is_enabled !== false)" :key="rule.id ?? `r-${ri}`">
                                     <div class="rounded-lg bg-white border border-gray-100 px-3 py-2 text-[13px] flex items-center justify-between gap-2">
                                         <span class="text-gray-700" x-text="ruleTargetLabel(rule)"></span>
                                         <span class="font-semibold text-emerald-600" x-text="`${rule.cashback_percent}%`"></span>

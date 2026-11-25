@@ -56,16 +56,29 @@
                 @csrf
                 @method('PUT')
                 <h3 class="text-sm font-bold text-gray-800">Khuyến mãi Facebook / Instagram</h3>
-                <p class="text-xs text-gray-500">Hoàn tiền gấp bao nhiêu lần tỉ lệ Shopee (VD 1,2). Dùng để tính số tiền hoàn ước tính ở giao diện 2. Để trống = chưa có khuyến mãi.</p>
+                <p class="text-xs text-gray-500">
+                    HH Sàn Shopee gấp bao nhiêu lần (VD 3), nhưng không vượt <b>trần %</b> giá sản phẩm (để trống = {{ str_replace('.', ',', \App\Services\Social\ReelRefundEstimator::DEFAULT_MAX_RATE) }}%)
+                    và không thấp hơn link thường. VD ngành 2,5% ×3 = 7,5%; thời trang 7% chỉ lên 7,5%.
+                    Dùng để tính số tiền hoàn ước tính ở giao diện 2. Để trống hệ số = chưa có khuyến mãi.
+                </p>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     @foreach ([['facebook', 'Facebook', 'text-sky-800'], ['instagram', 'Instagram', 'text-pink-800']] as [$p, $label, $cls])
-                        <label class="block">
-                            <span class="block text-sm font-semibold {{ $cls }} mb-1">{{ $label }} gấp … lần Shopee</span>
-                            <input type="text" name="multiplier_{{ $p }}" inputmode="decimal" maxlength="5" placeholder="VD 1,2"
-                                   value="{{ old('multiplier_'.$p, $multipliers[$p] !== '' ? str_replace('.', ',', $multipliers[$p]) : '') }}"
-                                   class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
-                            @error('multiplier_'.$p)<span class="text-xs text-red-600">{{ $message }}</span>@enderror
-                        </label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="block">
+                                <span class="block text-sm font-semibold {{ $cls }} mb-1">{{ $label }} gấp … lần</span>
+                                <input type="text" name="multiplier_{{ $p }}" inputmode="decimal" maxlength="5" placeholder="VD 3"
+                                       value="{{ old('multiplier_'.$p, $multipliers[$p] !== '' ? str_replace('.', ',', $multipliers[$p]) : '') }}"
+                                       class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                                @error('multiplier_'.$p)<span class="text-xs text-red-600">{{ $message }}</span>@enderror
+                            </label>
+                            <label class="block">
+                                <span class="block text-sm font-semibold {{ $cls }} mb-1">Trần HH Sàn (%)</span>
+                                <input type="text" name="max_rate_{{ $p }}" inputmode="decimal" maxlength="5" placeholder="{{ str_replace('.', ',', \App\Services\Social\ReelRefundEstimator::DEFAULT_MAX_RATE) }}"
+                                       value="{{ old('max_rate_'.$p, ($maxRates[$p] ?? '') !== '' ? str_replace('.', ',', $maxRates[$p]) : '') }}"
+                                       class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                                @error('max_rate_'.$p)<span class="text-xs text-red-600">{{ $message }}</span>@enderror
+                            </label>
+                        </div>
                     @endforeach
                 </div>
                 <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl">Lưu khuyến mãi</button>

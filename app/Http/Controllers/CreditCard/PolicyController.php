@@ -9,6 +9,7 @@ use App\Http\Requests\CreditCard\StorePolicyVersionRequest;
 use App\Http\Requests\CreditCard\StoreTemplateRequest;
 use App\Models\CreditCard\Policy;
 use App\Models\CreditCard\PolicyVersion;
+use App\Services\CreditCard\PolicyChoiceService;
 use App\Services\CreditCard\PolicyService;
 use App\Support\CreditCard\SystemPolicyPresenter;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -41,6 +42,7 @@ class PolicyController extends Controller
     public function __construct(
         private readonly PolicyService $policies,
         private readonly SystemPolicyPresenter $presenter,
+        private readonly PolicyChoiceService $choices,
     ) {}
 
     /**
@@ -154,7 +156,13 @@ class PolicyController extends Controller
 
         $this->authorize('view', $version);
 
-        return response()->json(['data' => $this->present($version, withDetails: true)]);
+        // Danh mục tự chọn của mẫu + lựa chọn đang bật trên version (form Sửa thẻ).
+        $choice = $this->choices->forVersion($version);
+        if ($choice !== null) {
+            $choice['next_period_start'] = $this->choices->nextPeriodStart($card)->toDateString();
+        }
+
+        return response()->json(['data' => $this->present($version, withDetails: true) + ['choice' => $choice]]);
     }
 
     /**

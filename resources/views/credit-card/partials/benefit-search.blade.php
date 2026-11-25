@@ -90,6 +90,7 @@
                                     <template x-for="(line, i) in factLines(card)" :key="i">
                                         <span class="d" :class="line[0]" x-text="line[1]"></span>
                                     </template>
+                                    @include('credit-card.partials.open-card-link', ['tid' => 'card.template_id', 'show' => '! card.owned'])
                                 </span>
                                 <span class="e" x-show="headline(card)">
                                     <span x-text="headline(card)"></span>
@@ -139,6 +140,8 @@
                         </details>
                     </template>
                 </div>
+
+                @include('credit-card.partials.open-card-sale-bar', ['names' => 'results().matched.filter((c) => ! c.owned).map((c) => c.name)'])
 
                 <details class="panel cs-more" style="padding:14px 16px" x-show="results().missing.length">
                     <summary x-text="'Chưa đủ dữ liệu để xét (' + results().missing.length + ' thẻ)'"></summary>

@@ -88,6 +88,16 @@ class CreditCardUserAdminController extends Controller
             'users' => $cc->table('credit_card_user_cards')->distinct()->count('user_id'),
             'cards' => $cc->table('credit_card_user_cards')->count(),
             'transactions' => $cc->table('credit_card_transactions')->whereNull('deleted_at')->count(),
+            // Người đã nhập ít nhất 1 giao dịch thẻ (không tính giao dịch đã xoá).
+            'tx_users' => $cc->table('credit_card_transactions as t')
+                ->join('credit_card_user_cards as c', 'c.id', '=', 't.user_card_id')
+                ->whereNull('t.deleted_at')
+                ->distinct()
+                ->count('c.user_id'),
+            // Người đã dùng AI (giọng nói / ảnh) để nhập giao dịch THẺ — không tính Sổ thu chi, lượt cũ không rõ tính năng.
+            'ai_users' => GeminiUsageLog::query()->where('feature', GeminiUsageRecorder::FEATURE_CARD)->distinct()->count('user_id'),
+            'active_users' => $this->activeCardUsers($cc),
+            'active_days' => \App\Http\Controllers\Admin\UserController::ACTIVE_DAYS,
         ];
 
         $all = $query->get();
@@ -186,13 +196,13 @@ class CreditCardUserAdminController extends Controller
         ];
         $from = min(array_map(fn ($w) => $w[3], $windows))->toDateTimeString();
 
-        // Một query mỗi chỉ số: SUM(CASE...) cho 6 khoảng (now + prev của 3 kỳ).
-        $sums = function ($query, string $column) use ($windows, $now): array {
+        // Một query mỗi chỉ số: SUM(CASE...) cho 6 khoảng (now + prev của 3 kỳ). $value = '1' ⇒ đếm; tên cột ⇒ cộng tiền.
+        $sums = function ($query, string $column, string $value = '1') use ($windows, $now): array {
             $select = [];
             $bindings = [];
             foreach ($windows as $key => [, , $start, $prevStart, $prevEnd]) {
-                $select[] = "COALESCE(SUM(CASE WHEN {$column} >= ? AND {$column} < ? THEN 1 ELSE 0 END), 0) as {$key}_now";
-                $select[] = "COALESCE(SUM(CASE WHEN {$column} >= ? AND {$column} < ? THEN 1 ELSE 0 END), 0) as {$key}_prev";
+                $select[] = "COALESCE(SUM(CASE WHEN {$column} >= ? AND {$column} < ? THEN COALESCE({$value}, 0) ELSE 0 END), 0) as {$key}_now";
+                $select[] = "COALESCE(SUM(CASE WHEN {$column} >= ? AND {$column} < ? THEN COALESCE({$value}, 0) ELSE 0 END), 0) as {$key}_prev";
                 array_push($bindings, $start->toDateTimeString(), $now->toDateTimeString(), $prevStart->toDateTimeString(), $prevEnd->toDateTimeString());
             }
 
@@ -207,21 +217,60 @@ class CreditCardUserAdminController extends Controller
             'transactions' => ['Giao dịch', $sums($cc->table('credit_card_transactions')->whereNull('deleted_at')->where('created_at', '>=', $from), 'created_at')],
             'ai' => ['Lượt dùng AI', $sums(GeminiUsageLog::query()->toBase()->where('created_at', '>=', $from), 'created_at')],
             'links' => ['Link đã tạo', $sums(LinkRequest::query()->toBase()->where('created_at', '>=', $from), 'created_at')],
+            // Tiền AI (mọi tính năng: thẻ + Sổ thu chi), làm tròn đồng khi hiển thị:
+            //   chi phí = tiền Gemini thực tốn (cost_vnd); thu từ ví = tiền đã trừ ví người dùng (charged_vnd, lượt miễn phí = 0).
+            'ai_cost' => ['Chi phí AI', $sums(GeminiUsageLog::query()->toBase()->where('created_at', '>=', $from), 'created_at', 'cost_vnd'), true],
+            'ai_charged' => ['Thu phí AI từ ví', $sums(GeminiUsageLog::query()->toBase()->where('created_at', '>=', $from), 'created_at', 'charged_vnd'), true],
         ];
 
         $result = [];
         foreach ($windows as $key => [$label, $prevLabel]) {
             $result[$key] = ['label' => $label, 'prev_label' => $prevLabel, 'metrics' => []];
-            foreach ($data as $metric => [$metricLabel, $row]) {
+            foreach ($data as $metric => $def) {
+                [$metricLabel, $row] = $def;
                 $result[$key]['metrics'][$metric] = [
                     'label' => $metricLabel,
-                    'now' => (int) ($row[$key.'_now'] ?? 0),
-                    'prev' => (int) ($row[$key.'_prev'] ?? 0),
+                    'now' => (int) round((float) ($row[$key.'_now'] ?? 0)),
+                    'prev' => (int) round((float) ($row[$key.'_prev'] ?? 0)),
+                    'money' => $def[2] ?? false,
                 ];
             }
         }
 
         return $result;
+    }
+
+    /**
+     * Người dùng module thẻ THƯỜNG XUYÊN: có thao tác với thẻ tín dụng trong ACTIVE_DAYS ngày gần nhất —
+     * mở trang thẻ / form nhập giao dịch (usage_events nhóm "Thẻ tín dụng"), nhập / xoá giao dịch thẻ,
+     * thêm thẻ, hoặc dùng AI nhập giao dịch thẻ. Hai DB khác nhau ⇒ gom id rồi đếm trong PHP.
+     *
+     * KHÔNG dùng updated_at: hệ thống tự tính lại hàng loạt thẻ/giao dịch (vd 22/11/2026 15:13 & 15:42 cập nhật
+     * 26 thẻ, 133 giao dịch cũ) làm đội số. Sửa giao dịch luôn qua trang thẻ ⇒ đã tính bằng lượt mở trang.
+     */
+    private function activeCardUsers(\Illuminate\Database\Connection $cc): int
+    {
+        $from = now()->subDays(\App\Http\Controllers\Admin\UserController::ACTIVE_DAYS)->toDateTimeString();
+
+        return collect()
+            ->merge(UsageEvent::query()->toBase()
+                ->where('occurred_at', '>=', $from)
+                ->whereIn('event', array_keys(\App\Support\UsageEvents::GROUPS['Thẻ tín dụng']))
+                ->distinct()->pluck('user_id'))
+            ->merge(GeminiUsageLog::query()->toBase()
+                ->where('created_at', '>=', $from)
+                ->where('feature', GeminiUsageRecorder::FEATURE_CARD)
+                ->distinct()->pluck('user_id'))
+            ->merge($cc->table('credit_card_transactions as t')
+                ->join('credit_card_user_cards as c', 'c.id', '=', 't.user_card_id')
+                ->where(fn ($q) => $q->where('t.created_at', '>=', $from)->orWhere('t.deleted_at', '>=', $from))
+                ->distinct()->pluck('c.user_id'))
+            ->merge($cc->table('credit_card_user_cards')
+                ->where('created_at', '>=', $from)
+                ->distinct()->pluck('user_id'))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->count();
     }
 
     /**

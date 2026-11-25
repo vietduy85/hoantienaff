@@ -107,7 +107,22 @@ class CardBenefitSearchService
                 'tier_cap' => $tier->max_cashback_per_period === null ? null : (float) $tier->max_cashback_per_period,
             ];
 
-            foreach ($this->tiers->rulesForTier($tier) as $rule) {
+            $rules = $this->tiers->rulesForTier($tier);
+
+            // Engine ưu tiên rule danh mục riêng hơn rule combo (CashbackCalculator::pickRule
+            // trước pickCombo). Danh mục có rule riêng trong bậc — kể cả 0% — thì KHÔNG nhận
+            // mức của combo, vd StepUp: Shopee 0.1% dù nằm trong combo Online 15%.
+            $ownRule = [];
+
+            foreach ($rules as $rule) {
+                if (($rule['scope_type'] ?? PolicyTierCategory::SCOPE_CATEGORY) !== PolicyTierCategory::SCOPE_OTHER
+                    && ($rule['combo_category_ids'] ?? []) === []
+                    && (int) ($rule['category_id'] ?? 0) > 0) {
+                    $ownRule[(int) $rule['category_id']] = true;
+                }
+            }
+
+            foreach ($rules as $rule) {
                 $percent = (float) $rule['cashback_percent'];
 
                 if ($percent <= 0.0) {
@@ -128,7 +143,9 @@ class CardBenefitSearchService
                 }
 
                 $members = $rule['combo_category_ids'] ?? [];
-                $categoryIds = $members !== [] ? array_map('intval', $members) : [(int) ($rule['category_id'] ?? 0)];
+                $categoryIds = $members !== []
+                    ? array_values(array_filter(array_map('intval', $members), fn (int $id): bool => ! isset($ownRule[$id])))
+                    : [(int) ($rule['category_id'] ?? 0)];
 
                 foreach ($categoryIds as $categoryId) {
                     if ($categoryId <= 0) {

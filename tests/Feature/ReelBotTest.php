@@ -448,6 +448,23 @@ class ReelBotTest extends TestCase
             ->assertSee('Facebook xác nhận 2,3s');
     }
 
+    public function test_bot_confirm_split_shows_when_comment_appeared(): void
+    {
+        $this->queue(1);
+        $this->auto(0);
+        $job = $this->bot('next')->json();
+        $this->bot('report', ['ids' => $job['ids'], 'result' => 'posted', 'timings' => [
+            'open' => 500, 'composer' => 40, 'type' => 2000, 'confirm' => 5500, 'appear' => 800, 'reused' => true,
+        ]])->assertOk();
+
+        $this->assertSame(800, app(ReelBotService::class)->todayLog()[0]['timings']['appear']);
+
+        $this->actingAs($this->admin())->get(route('admin.social-reels.queue'))->assertOk()
+            ->assertSee('Facebook xác nhận 5,5s')
+            ->assertSee('comment hiện sau 0,8s')
+            ->assertSee('chờ hết "Posting…" 4,7s', false);
+    }
+
     public function test_bot_gets_facebook_reels_to_pre_open_only_in_auto_mode(): void
     {
         SocialReel::create(['platform' => SocialReel::INSTAGRAM, 'media_id' => '9002', 'permalink' => 'https://www.instagram.com/reel/9002', 'is_active' => true, 'verified_at' => now()]);

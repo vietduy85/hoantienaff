@@ -3,6 +3,7 @@
 namespace App\Services\CreditCard;
 
 use App\Models\CreditCard\Policy;
+use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\UserCard;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
@@ -61,6 +62,7 @@ class CardPolicySaveService
     public function __construct(
         private readonly UserCardService $cards,
         private readonly PolicyService $policies,
+        private readonly PolicyChoiceService $choices,
     ) {}
 
     /**
@@ -108,6 +110,67 @@ class CardPolicySaveService
             return;
         }
 
+        $picks = isset($policy['choices']) && is_array($policy['choices']) ? $policy['choices'] : null;
+
+        if ($picks !== null && $this->applyChoicesFromNextPeriod($card, $policy, $picks, $creating)) {
+            return;
+        }
+
+        $this->persistSelection($card, $policy, $creating);
+
+        if ($picks !== null) {
+            $card->unsetRelation('currentPolicy');
+            $version = $card->refresh()->currentPolicy;
+            $template = $version?->template_id === null ? null : PolicyTemplate::query()->find($version->template_id);
+            if ($version !== null && $template !== null) {
+                $this->choices->apply($card, $version, $template, $picks);
+            }
+        }
+    }
+
+    /**
+     * "Áp dụng từ kỳ sau" khi SỬA thẻ đang dùng policy riêng: tạo version mới hiệu lực từ đầu kỳ
+     * sao kê kế tiếp (kỳ đang mở giữ danh mục cũ) rồi áp lựa chọn lên version đó. Cấu hình khác đã
+     * sửa trên form (nếu có) đi cùng version mới. Trả `false` khi không thuộc trường hợp này.
+     *
+     * @param  array<string, mixed>  $policy
+     * @param  array<int, mixed>  $picks
+     */
+    private function applyChoicesFromNextPeriod(UserCard $card, array $policy, array $picks, bool $creating): bool
+    {
+        if ($creating || ($policy['choice_from'] ?? PolicyChoiceService::FROM_CURRENT) !== PolicyChoiceService::FROM_NEXT
+            || ($policy['template_id'] ?? null) !== null || $card->current_policy_id === null) {
+            return false;
+        }
+
+        $current = $card->unsetRelation('currentPolicy')->currentPolicy;
+        $template = $current?->template_id === null ? null : PolicyTemplate::query()->find($current->template_id);
+        $config = $this->choices->config($template);
+        if ($config === null) {
+            return false;
+        }
+
+        $picks = $this->choices->validatePicks($config, $picks);
+        $currentPicks = $this->choices->picksOf($current, $config);
+        if (array_diff($picks, $currentPicks) === [] && array_diff($currentPicks, $picks) === []) {
+            return false; // Không đổi lựa chọn ⇒ lưu như thường.
+        }
+
+        $overrides = (isset($policy['tiers']) ? ['tiers' => $policy['tiers']] : [])
+            + (array_key_exists('min_total_spend', $policy) ? ['min_total_spend' => $policy['min_total_spend'] ?? 0] : [])
+            + (array_key_exists('spend_qualification', $policy) ? ['spend_qualification' => $policy['spend_qualification']] : []);
+
+        $version = $this->policies->createVersion($card, $this->choices->nextPeriodStart($card), $overrides);
+        $this->choices->apply($card, $version, $template, $picks);
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $policy
+     */
+    private function persistSelection(UserCard $card, array $policy, bool $creating): void
+    {
         $templateId = $policy['template_id'] ?? null;
         $tiers = $policy['tiers'] ?? null;
         $effectiveFrom = $this->effectiveFrom($policy['effective_from'] ?? null);

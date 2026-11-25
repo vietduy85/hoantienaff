@@ -33,6 +33,15 @@ class ShopeeLinkClient
 
     private const BREAKER_KEY = 'addlivetag_shopee_link_breaker';
 
+    /** Khi API báo 429 (quá 30 request/phút/key): lưu thời điểm (unix) API nhận lại, để nơi gọi biết chờ bao lâu. */
+    private const RATE_LIMIT_KEY = 'addlivetag_shopee_link_rate_limited_until';
+
+    /** Còn bao nhiêu giây nữa API mới nhận lại sau khi báo 429 (0 = không bị giới hạn). */
+    public function rateLimitedSeconds(): int
+    {
+        return max(0, (int) Cache::get(self::RATE_LIMIT_KEY, 0) - time());
+    }
+
     public static function source(): string
     {
         return Setting::get(self::SETTING_SOURCE, self::SOURCE_SELF) === self::SOURCE_API
@@ -200,6 +209,9 @@ class ShopeeLinkClient
             : self::BREAKER_SECONDS;
 
         Cache::put($perAccount ? self::BREAKER_KEY.':'.$affId : self::BREAKER_KEY, 1, $seconds);
+        if ($status === 429) {
+            Cache::put(self::RATE_LIMIT_KEY, time() + $seconds, $seconds);
+        }
         // Không ghi API key hay URL đầy đủ vào log.
         Log::warning('[AddLiveTag] shopee-link lỗi, tạm dùng link direct', ['reason' => $reason, 'detail' => $detail]);
     }

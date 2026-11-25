@@ -44,6 +44,7 @@ class DefaultCategoryKeywords
                 'netflix', 'spotify', 'youtube premium', 'google play', 'app store', 'icloud', 'steam',
                 'fpt play', 'vieon', 'chatgpt', 'canva',
             ],
+            'rap-chieu-phim' => ['cgv', 'bhd', 'galaxy cinema', 'lotte cinema', 'beta cinema', 'cinestar', 'rạp phim'],
             'thoi-trang' => ['zara', 'h&m', 'uniqlo', 'canifa', 'ivy moda', 'yame', 'bitis', 'quần áo', 'giày'],
             'shopee' => ['shopee'],
             'tiki' => ['tiki'],

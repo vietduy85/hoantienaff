@@ -12,6 +12,8 @@ class PriceComparisonApiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Quyền truy cập API được kiểm ở PriceComparisonApiAccessTest; ở đây chỉ test logic.
+        $this->withoutMiddleware([\Illuminate\Auth\Middleware\Authenticate::class, \Spatie\Permission\Middleware\RoleMiddleware::class]);
         Http::preventStrayRequests();
     }
 

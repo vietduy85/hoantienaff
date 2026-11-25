@@ -47,7 +47,7 @@ class DirectLinkStrategy implements AffiliateLinkStrategy
             $originalUrl = $resolved;
         }
 
-        $cleanUrl = explode('?', $originalUrl)[0];
+        $cleanUrl = \App\Services\Url\ShopeeAffiliateUrl::landing($originalUrl);
 
         // Link thường + link riêng kênh Reels (nếu kênh có Affiliate ID khác). Chiến lược direct không gọi API.
         $set = app(ShopeeLinkSetBuilder::class)->build($cleanUrl, $linkRequest->user, false);

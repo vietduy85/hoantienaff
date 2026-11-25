@@ -44,6 +44,8 @@
         <env name="DB_CREDITCARD_DATABASE" value=":memory:"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
+        <!-- Test cũ của ShopeeFood kiểm tra đường cookie (giữ làm dự phòng); test đường API key tự đặt config. -->
+        <env name="SHOPEEFOOD_SYNC_SOURCE" value="cookie"/>
         <env name="LOG_CHANNEL" value="null"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

@@ -109,6 +109,29 @@ class UiVersionService
         ];
     }
 
+    /**
+     * Trần tỉ lệ HH Sàn (%) sau khi nhân hệ số khuyến mãi, theo Affiliate ID như hệ số.
+     * Chưa nhập / không hợp lệ = ReelRefundEstimator::DEFAULT_MAX_RATE (7,5%).
+     *
+     * @return array{facebook: float, instagram: float}
+     */
+    public function reelMaxRates(?int $accountId = null): array
+    {
+        $accounts = app(\App\Services\Social\ReelAccounts::class);
+        $read = function (string $key) use ($accounts, $accountId): float {
+            $v = str_replace(',', '.', trim((string) $accounts->get($key, $accountId)));
+
+            return is_numeric($v) && (float) $v > 0 && (float) $v <= 100
+                ? (float) $v
+                : \App\Services\Social\ReelRefundEstimator::DEFAULT_MAX_RATE;
+        };
+
+        return [
+            SocialReel::FACEBOOK => $read(Setting::REEL_MAX_RATE_FACEBOOK),
+            SocialReel::INSTAGRAM => $read(Setting::REEL_MAX_RATE_INSTAGRAM),
+        ];
+    }
+
     public function flag(string $key): bool
     {
         return Setting::get($key, 'true') !== 'false';

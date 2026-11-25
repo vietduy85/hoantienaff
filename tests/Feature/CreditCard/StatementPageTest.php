@@ -836,13 +836,15 @@ class StatementPageTest extends TestCase
             'Placeholder dạng số trần dễ bị đọc nhầm thành giá trị đã nhập.',
         );
 
-        $rewardInput = $this->tagWithName($html, 'actual_reward');
-
-        $this->assertStringContainsString(
-            'placeholder="Nhập 0 nếu không có hoàn"',
-            $rewardInput,
-            'Ô hoàn/thưởng phải nói rõ số 0 là giá trị hợp lệ.',
-        );
+        // Gợi ý "Nhập 0 nếu…" gây rối khi mở ô nhập (yêu cầu 23/11/2026) ⇒ hai ô tiền để trống
+        // hoàn toàn; ô trống khi lưu vẫn được gửi là 0 (xem `formOf()`).
+        foreach (['actual_spend', 'actual_reward'] as $name) {
+            $this->assertStringNotContainsString(
+                'placeholder=',
+                $this->tagWithName($html, $name),
+                "Ô {$name} không được có gợi ý nhập.",
+            );
+        }
     }
 
     /**

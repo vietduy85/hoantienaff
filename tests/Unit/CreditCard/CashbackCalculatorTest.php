@@ -113,6 +113,32 @@ class CashbackCalculatorTest extends TestCase
     }
 
     #[Test]
+    public function combo_category_cap_is_shared_by_all_member_categories(): void
+    {
+        // VPBank S Rewards: 4% siêu thị / ăn uống / di chuyển, tối đa 200k CHUNG cho cả ba nhóm.
+        $combo = $this->rule(1, 0, 4.0, [
+            'category_id' => null, 'combo_id' => 7, 'combo_category_ids' => [20, 21, 22],
+            'max_cashback_per_category_per_period' => 200000.0,
+        ]);
+        $results = $this->keyByTransaction($this->calculator->calculate(
+            rules: [$combo, $this->rule(2, 30, 4.0, ['max_cashback_per_category_per_period' => 200000.0])],
+            transactions: [
+                $this->line(1, '2026-10-05', '3000000', 20), // 120k
+                $this->line(2, '2026-10-06', '3000000', 21), // còn 80k
+                $this->line(3, '2026-10-07', '3000000', 22), // hết trần chung
+                $this->line(4, '2026-10-08', '3000000', 30), // rule danh mục riêng: trần riêng
+            ],
+            minTotalSpend: 0,
+            maxCashbackPerPeriod: null,
+        ));
+
+        $this->assertSame(120000.0, $results[1]->cashbackAmountAsFloat());
+        $this->assertSame(80000.0, $results[2]->cashbackAmountAsFloat());
+        $this->assertSame(0.0, $results[3]->cashbackAmountAsFloat());
+        $this->assertSame(120000.0, $results[4]->cashbackAmountAsFloat());
+    }
+
+    #[Test]
     public function it_calculates_cashback_with_a_single_flat_rate(): void
     {
         $results = $this->calculator->calculate(

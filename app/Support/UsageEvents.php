@@ -23,6 +23,9 @@ final class UsageEvents
     /** Mở website (mỗi trình duyệt tối đa 1 lần/ngày) — dùng để đếm số người truy cập. */
     public const VISIT = 'visit';
 
+    /** Bấm ô "Cài ứng dụng" (PWA) trong menu tài khoản (Avatar) — có ô tổng riêng trên trang thống kê. */
+    public const PWA_INSTALL_CLICK = 'pwa_install_click';
+
     /** Nhóm → [khoá => nhãn]. Thứ tự ở đây là thứ tự hiển thị trên trang thống kê. */
     public const GROUPS = [
         'Tạo link' => [
@@ -50,6 +53,9 @@ final class UsageEvents
             'cc_tx_saved' => 'Lưu giao dịch nhập tay',
             'cc_ai_image' => 'Nhập giao dịch bằng ảnh',
             'cc_ai_voice' => 'Nhập giao dịch bằng giọng nói',
+        ],
+        'Tài khoản' => [
+            self::PWA_INSTALL_CLICK => 'Bấm "Cài ứng dụng" (menu Avatar)',
         ],
     ];
 

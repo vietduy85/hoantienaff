@@ -8,7 +8,7 @@ use App\Support\CreditCard\Decimal;
 
 /**
  * Quy PHÍ THƯỜNG NIÊN (VNĐ/năm) về PHÍ MỖI THÁNG cho "Gợi ý thẻ" và "Tối ưu bộ thẻ"
- * khi bật tuỳ chọn "Tính phí thường niên" (hiện chỉ Admin dùng để thử).
+ * khi bật tuỳ chọn "Tính phí thường niên" (mọi user, từ 21/11/2026).
  *
  * Quy ước (chốt 19/11/2026):
  *   - Mọi phí lưu trong hệ thống là phí NĂM. Thẻ thu phí theo tháng/quý được nhập
@@ -18,39 +18,54 @@ use App\Support\CreditCard\Decimal;
  *   - Chưa có số phí (NULL) ⇒ `known = false`, phí tháng 0 — KHÔNG coi là thẻ miễn phí.
  *
  * Nguồn, theo thứ tự: số user nhập trên thẻ (thẻ của tôi) → hồ sơ MCC chính thức
- * của mẫu → bài RCGV (qua {@see AnnualFeeSuggestionService}). CHỈ ĐỌC, chỉ để
+ * của mẫu (ô riêng hạng → ô chung) → bài RCGV (qua {@see CardProductSpecsService}). CHỈ ĐỌC, chỉ để
  * hiển thị/xếp hạng mô phỏng — không ghi DB, không đụng tính hoàn tiền hay ví.
  */
 class MonthlyAnnualFeeService
 {
     public const SOURCE_CARD = 'card';
 
-    public function __construct(private AnnualFeeSuggestionService $suggestions) {}
+    public function __construct(
+        private AnnualFeeSuggestionService $suggestions,
+        private CardProductSpecsService $specs,
+    ) {}
 
     /**
-     * Phí NĂM của mẫu chính sách hệ thống.
+     * Phí NĂM của mẫu chính sách hệ thống — cùng nguồn với trang tra cứu
+     * ({@see CardProductSpecsService}: ô riêng của hạng → ô chung hồ sơ → RCGV), nên hồ sơ
+     * DÙNG CHUNG nhiều hạng (VIB One, VIB Max) lấy đúng phí của từng hạng và phí 0đ được
+     * hiểu là miễn phí (khác NULL = chưa rõ). Mức chi tiêu miễn phí: hồ sơ, thiếu thì RCGV.
      *
      * @param  list<int>  $templateIds
      * @return array<int, array{annual_fee: string|null, waiver_spend: string|null, source: string|null}>
      */
     public function forTemplates(array $templateIds): array
     {
-        $templateIds = array_values(array_unique(array_filter($templateIds)));
+        $templateIds = array_values(array_unique(array_map('intval', array_filter($templateIds))));
 
         if ($templateIds === []) {
             return [];
         }
 
-        $suggested = $this->suggestions->forTemplates(PolicyTemplate::query()->whereKey($templateIds)->get());
+        // Chỉ mẫu HỆ THỐNG có phí theo mẫu (như trước); mẫu khác ⇒ chưa rõ.
+        $system = PolicyTemplate::query()->whereKey($templateIds)->system()->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $specs = $this->specs->forTemplates($system);
+        $missingWaiver = array_values(array_filter($system, fn (int $id): bool => ($specs[$id]['waiver_spend'] ?? null) === null));
+        $suggested = $missingWaiver === []
+            ? []
+            : $this->suggestions->forTemplates(PolicyTemplate::query()->whereKey($missingWaiver)->get());
 
         $out = [];
 
         foreach ($templateIds as $templateId) {
-            $s = $suggested[$templateId] ?? null;
+            $s = $specs[$templateId] ?? [];
+            $fee = $s['annual_fee'] ?? null;
+            $waiver = $s['waiver_spend'] ?? ($suggested[$templateId]['annual_fee_waiver_spend'] ?? null);
+
             $out[$templateId] = [
-                'annual_fee' => $s['annual_fee'] ?? null,
-                'waiver_spend' => $s['annual_fee_waiver_spend'] ?? null,
-                'source' => $s['annual_fee_source'] ?? null,
+                'annual_fee' => $fee === null ? null : Decimal::money(number_format((float) $fee, 2, '.', '')),
+                'waiver_spend' => $waiver === null ? null : Decimal::money(number_format((float) $waiver, 2, '.', '')),
+                'source' => $fee === null ? null : ($s['annual_fee_source'] ?? null),
             ];
         }
 

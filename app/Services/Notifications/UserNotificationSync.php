@@ -91,6 +91,7 @@ class UserNotificationSync
     {
         unset($this->known[$user->id]); // nạp lại khoá mới nhất cho lần quét này
         $this->syncWelcome($user);
+        $this->syncAppInstallNotice($user);
 
         if ($this->eventsVisibleFor($user)) {
             $since = $this->since($user);
@@ -184,6 +185,29 @@ class UserNotificationSync
                 'url' => $notice['url'],
             ], $notice['preview'] || $user->created_at === null ? now() : $user->created_at);
         }
+    }
+
+    /**
+     * Báo cho MỌI user: đã cài được app ra màn hình (mở bài hướng dẫn). Chỉ tạo trong
+     * KEEP_DAYS ngày kể từ APP_INSTALL_NOTICE_FROM ⇒ dòng tự xoá sau 30 ngày không bị tạo lại.
+     */
+    public const APP_INSTALL_NOTICE_FROM = '2026-11-23 00:00:00';
+
+    private function syncAppInstallNotice(User $user): void
+    {
+        $from = Carbon::parse(self::APP_INSTALL_NOTICE_FROM);
+        if (! config('pwa.enabled') || now()->lessThan($from) || now()->greaterThan($from->copy()->addDays(UserNotification::KEEP_DAYS))) {
+            return;
+        }
+
+        $this->put($user, 'app-install', [
+            'category' => UserNotification::CATEGORY_AFF,
+            'kind' => 'app_install',
+            'icon' => '📲',
+            'title' => 'Đã có thể cài HoanTien.xyz ra màn hình điện thoại',
+            'body' => 'Mở nhanh như ứng dụng và nhận thông báo đơn hàng, tiền hoàn ngay trên điện thoại. Bấm để xem hướng dẫn cho iPhone, Android và máy tính.',
+            'url' => route('guide.show', 'cai-dat-app'),
+        ], now());
     }
 
     /** A1 — Ghi nhận đơn mới (gộp theo đơn: một đơn nhiều sản phẩm = 1 thông báo). */

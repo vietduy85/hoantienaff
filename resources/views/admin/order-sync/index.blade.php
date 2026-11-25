@@ -47,11 +47,11 @@
                     <div class="mt-3 grid grid-cols-2 gap-3">
                         <label class="block">
                             <span class="block text-xs font-medium text-gray-600 mb-1">Từ ngày</span>
-                            <input type="date" name="from" value="{{ old('from') }}" class="w-full rounded-lg border-gray-300 text-sm focus:ring-emerald-500 focus:border-emerald-500">
+                            <x-vi-date name="from" :value="old('from')" aria-label="Từ ngày" class="w-full rounded-lg border-gray-300 text-sm focus:ring-emerald-500 focus:border-emerald-500" />
                         </label>
                         <label class="block">
                             <span class="block text-xs font-medium text-gray-600 mb-1">Đến ngày</span>
-                            <input type="date" name="to" value="{{ old('to') }}" class="w-full rounded-lg border-gray-300 text-sm focus:ring-emerald-500 focus:border-emerald-500">
+                            <x-vi-date name="to" :value="old('to')" aria-label="Đến ngày" class="w-full rounded-lg border-gray-300 text-sm focus:ring-emerald-500 focus:border-emerald-500" />
                         </label>
                     </div>
                     @error('from')<div class="text-xs text-red-600 mt-1">{{ $message }}</div>@enderror
@@ -119,9 +119,19 @@
                     $lazada['attempt'] ? ['Lần thử đồng bộ gần nhất', $attemptText($lazada['attempt'])] : null,
                 ]))" />
 
+            @php
+                // ShopeeFood lấy đơn bằng API key AddLiveTag dùng chung với Shopee (mặc định) — không cần cookie.
+                $sfApiKey = \App\Services\ShopeeFood\ShopeeFoodApiKeySource::enabled();
+                $sfKeyOk = \App\Services\ShopeeFood\ShopeeFoodApiKeySource::systemApiKey() !== '';
+                $sfOk = $sfApiKey ? $sfKeyOk : $shopeeFoodCookieConfigured;
+            @endphp
             <x-order-sync.platform-card key="shopeefood" name="ShopeeFood"
-                :state="$shopeeFoodCookieConfigured ? 'ok' : 'error'" :state-label="$shopeeFoodCookieConfigured ? 'Ổn' : 'Chưa có cookie'"
-                :rows="[
+                :state="$sfOk ? 'ok' : 'error'" :state-label="$sfOk ? 'Ổn' : ($sfApiKey ? 'Chưa có API key' : 'Chưa có cookie')"
+                :rows="$sfApiKey ? [
+                    ['Lần đồng bộ ShopeeFood gần nhất', $fmt($lastShopeeFoodSyncAt)],
+                    ['Cách lấy đơn', 'API key AddLiveTag (dùng chung với Shopee) — không cần cookie', 'shopeefood-source-mode'],
+                    ['Nguồn lấy đơn theo Affiliate ID', $srcText('shopee'), 'shopeefood-sync-sources'],
+                ] : [
                     ['Lần đồng bộ ShopeeFood gần nhất', $fmt($lastShopeeFoodSyncAt)],
                     ['Nguồn lấy đơn theo Affiliate ID', $srcText('shopeefood'), 'shopeefood-sync-sources'],
                     ['Cookie', $shopeeFoodCookieConfigured ? 'Đã cấu hình' : 'Chưa cấu hình'],
@@ -133,6 +143,7 @@
                 @if (session('shopeefood_cookie_error'))
                     <div class="bg-red-50 border border-red-200 text-red-700 rounded-lg p-2 text-xs">{{ session('shopeefood_cookie_error') }}</div>
                 @endif
+                @if (! $sfApiKey)
                 <div class="mt-auto flex flex-wrap items-center gap-2 pt-1 border-t border-gray-100">
                     <form action="{{ route('admin.tiktok-order-sync.shopeefood-cookie.test') }}" method="POST">
                         @csrf
@@ -144,6 +155,7 @@
                         <button type="submit" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap">Import cookie JSON</button>
                     </form>
                 </div>
+                @endif
             </x-order-sync.platform-card>
 
             @php $shopeeState = $isBad($shopeeAlert) ? 'error' : (! empty($shopeeMissingDate) ? 'warn' : 'ok'); @endphp
@@ -337,20 +349,32 @@
         </section>
 
         {{-- 4. Đơn gần đây --}}
-        <section class="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-            <div class="px-5 py-4 border-b border-gray-100 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 class="font-semibold text-gray-900">Đơn gần đây</h2>
-                <span class="text-xs text-gray-500">50 dòng mới nhất · nền vàng = đơn Shopee thời trang (có thể cào xu)</span>
+        <section id="recent-orders" class="bg-white rounded-2xl border border-gray-200 overflow-hidden" data-testid="recent-orders">
+            <div class="px-5 py-4 border-b border-gray-100 space-y-3">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 class="font-semibold text-gray-900">Đơn gần đây</h2>
+                    <span class="text-xs text-gray-500">50 dòng/trang · nền vàng = đơn Shopee thời trang (có thể cào xu)</span>
+                </div>
+                {{-- Lọc sàn: giữ nguyên các tham số khác của trang, về trang 1. --}}
+                <div class="flex gap-2 overflow-x-auto" data-testid="recent-platform-filter">
+                    @foreach (array_merge([null], $recentPlatforms) as $pf)
+                        @php $pfActive = $recentPlatform === $pf; @endphp
+                        <a href="{{ request()->fullUrlWithQuery(['recent_platform' => $pf, 'recent_page' => null]) }}#recent-orders"
+                           @if ($pfActive) aria-current="page" @endif
+                           class="shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold {{ $pfActive ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-gray-300 text-gray-700 hover:bg-gray-50' }}">{{ $pf ?? 'Tất cả' }}</a>
+                    @endforeach
+                </div>
             </div>
 
             @if ($recentOrders->isEmpty())
-                <p class="px-5 py-4 text-sm text-gray-500">Chưa có đơn TikTok / Lazada / ShopeeFood / Shopee nào được đồng bộ.</p>
+                <p class="px-5 py-4 text-sm text-gray-500">{{ $recentPlatform ? 'Chưa có đơn '.$recentPlatform.' nào được đồng bộ.' : 'Chưa có đơn TikTok / Lazada / ShopeeFood / Shopee nào được đồng bộ.' }}</p>
             @else
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm min-w-[1200px]">
                         <thead class="bg-gray-50 text-left text-xs text-gray-500">
                             <tr>
                                 <th class="px-5 py-2.5 font-semibold">Ngày đặt</th>
+                                <th class="px-3 py-2.5 font-semibold" title="Lúc đơn được đồng bộ về hệ thống lần đầu">Đồng bộ lúc</th>
                                 <th class="px-3 py-2.5 font-semibold">Người dùng</th>
                                 <th class="px-3 py-2.5 font-semibold">Sàn</th>
                                 <th class="px-3 py-2.5 font-semibold">Affiliate ID</th>
@@ -410,6 +434,7 @@
                                 @endphp
                                 <tr class="{{ $isFashion ? 'bg-amber-50/60' : '' }}">
                                     <td class="px-5 py-2 align-top text-xs font-mono whitespace-nowrap">{{ $order->ordered_at ? \Illuminate\Support\Carbon::parse($order->ordered_at)->format('d/m/Y H:i') : '—' }}</td>
+                                    <td class="px-3 py-2 align-top text-xs font-mono whitespace-nowrap text-gray-500" data-testid="order-synced-at">{{ $order->created_at ? $order->created_at->format('d/m/Y H:i') : '—' }}</td>
                                     <td class="px-3 py-2 align-top text-xs break-words">{{ $order->username }}</td>
                                     <td class="px-3 py-2 align-top text-xs whitespace-nowrap">
                                         {{ $order->platform }}
@@ -448,6 +473,23 @@
                             @endforeach
                         </tbody>
                     </table>
+                </div>
+            @endif
+            @if ($recentOrders->total() > 0)
+                <div class="px-5 py-3 border-t border-gray-100 flex items-center justify-between gap-3 text-sm" data-testid="recent-orders-pager">
+                    <span class="text-xs text-gray-500 whitespace-nowrap">Dòng {{ number_format($recentOrders->firstItem() ?? 0, 0, ',', '.') }}–{{ number_format($recentOrders->lastItem() ?? 0, 0, ',', '.') }} / {{ number_format($recentOrders->total(), 0, ',', '.') }}</span>
+                    <div class="flex gap-2">
+                        @if ($recentOrders->onFirstPage())
+                            <span class="inline-flex min-h-[40px] items-center rounded-lg border border-gray-200 px-3 text-gray-300">‹ Trước</span>
+                        @else
+                            <a href="{{ $recentOrders->previousPageUrl() }}" class="inline-flex min-h-[40px] items-center rounded-lg border border-gray-300 px-3 font-semibold text-gray-700 hover:bg-gray-50">‹ Trước</a>
+                        @endif
+                        @if ($recentOrders->hasMorePages())
+                            <a href="{{ $recentOrders->nextPageUrl() }}" data-testid="recent-orders-next" class="inline-flex min-h-[40px] items-center rounded-lg border border-emerald-700 bg-emerald-700 px-3 font-semibold text-white hover:bg-emerald-800">50 đơn tiếp ›</a>
+                        @else
+                            <span class="inline-flex min-h-[40px] items-center rounded-lg border border-gray-200 px-3 text-gray-300">50 đơn tiếp ›</span>
+                        @endif
+                    </div>
                 </div>
             @endif
         </section>

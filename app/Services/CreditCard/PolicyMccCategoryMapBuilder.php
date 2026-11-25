@@ -31,7 +31,7 @@ class PolicyMccCategoryMapBuilder
     private const ALIASES = [
         'an uong' => ['am-thuc-an-uong'], 'am thuc' => ['am-thuc-an-uong'], 'nha hang' => ['am-thuc-an-uong'],
         'food' => ['am-thuc-an-uong'],
-        'sieu thi' => ['sieu-thi-tien-loi'], 'bach hoa' => ['sieu-thi-tien-loi'], 'thuc pham' => ['sieu-thi-tien-loi'],
+        'sieu thi' => ['sieu-thi-tien-loi'], 'bach hoa' => ['bach-hoa-tong-hop'], 'thuc pham' => ['sieu-thi-tien-loi'],
         'tien loi' => ['cua-hang-tien-loi'],
         'di chuyen' => ['goi-xe-di-chuyen'], 'grab' => ['goi-xe-di-chuyen'], 'taxi' => ['goi-xe-di-chuyen'],
         'limousine' => ['goi-xe-di-chuyen'],
@@ -49,7 +49,11 @@ class PolicyMccCategoryMapBuilder
         'shopee' => ['shopee'], 'tiki' => ['tiki'], 'lazada' => ['lazada'], 'tiktok' => ['tiktok'],
         'giai tri' => ['ung-dung-so-dich-vu-giai-tri'], 'san pham so' => ['ung-dung-so-dich-vu-giai-tri'],
         'dinh ky' => ['ung-dung-so-dich-vu-giai-tri'], 'subscription' => ['ung-dung-so-dich-vu-giai-tri'],
-        'xem phim' => ['ung-dung-so-dich-vu-giai-tri'],
+        // MB JCB Classic/Gold (22/11/2026): "Dịch vụ trả phí hàng kỳ: Google Store, Apple Billing, công cụ AI".
+        'tra phi hang ky' => ['ung-dung-so-dich-vu-giai-tri'], 'apple billing' => ['ung-dung-so-dich-vu-giai-tri'],
+        // Vé xem phim: "Rạp chiếu phim" nếu chính sách có rule riêng (MSB Online), không thì
+        // rơi về danh mục Giải trí như trước (ALIAS_FALLBACK).
+        'xem phim' => ['rap-chieu-phim'], 'rap chieu phim' => ['rap-chieu-phim'], 'rap phim' => ['rap-chieu-phim'],
         'xang' => ['xang-dau'],
     ];
 
@@ -59,6 +63,7 @@ class PolicyMccCategoryMapBuilder
      */
     private const ALIAS_FALLBACK = [
         'san-thuong-mai-dien-tu' => ['shopee', 'lazada', 'tiktok', 'tiki', 'mua-sam-truc-tuyen'],
+        'rap-chieu-phim' => ['ung-dung-so-dich-vu-giai-tri'],
     ];
 
     private const NO_SPEND_PATTERN = '/(chi tiêu tối thiểu|doanh số)/iu';
@@ -150,6 +155,8 @@ class PolicyMccCategoryMapBuilder
             [$status, $byCode] = $this->resolveRow($row->row_type, (string) $row->category_name, $text, $rowCodes, $targets);
 
             foreach ($byCode as $mcc => $matchedIds) {
+                // Khoá mảng "5411" thành int ⇒ ép lại chuỗi, để hasPrimary() so được (22/11/2026).
+                $mcc = (string) $mcc;
                 // Danh mục khớp (cái đầu là chính) + các danh mục cùng combo với chúng.
                 $ids = $matchedIds;
                 foreach ($matchedIds as $matched) {
@@ -190,11 +197,15 @@ class PolicyMccCategoryMapBuilder
             DB::connection('creditcard')->transaction(function () use ($template, $maps): void {
                 PolicyMccCategoryMap::query()->where('policy_template_id', $template->id)
                     ->where('source', PolicyMccCategoryMap::SOURCE_PROFILE)->delete();
-                $admin = PolicyMccCategoryMap::query()->where('policy_template_id', $template->id)
-                    ->get(['mcc', 'category_id'])->map(fn ($m) => $m->mcc.'|'.$m->category_id)->flip();
+                $adminRows = PolicyMccCategoryMap::query()->where('policy_template_id', $template->id)
+                    ->get(['mcc', 'category_id', 'is_primary']);
+                $admin = $adminRows->map(fn ($m) => $m->mcc.'|'.$m->category_id)->flip();
+                // MCC admin đã chọn danh mục CHÍNH riêng cho thẻ này ⇒ admin thắng: bỏ mọi ánh xạ
+                // sinh từ hồ sơ của mã đó, tránh hai dòng chính (22/11/2026).
+                $adminPrimary = $adminRows->where('is_primary', true)->pluck('mcc')->map(fn ($m): string => (string) $m)->flip();
 
                 foreach ($maps as $key => $map) {
-                    if (! isset($admin[$key])) {
+                    if (! isset($admin[$key]) && ! isset($adminPrimary[$map['mcc']])) {
                         PolicyMccCategoryMap::create($map);
                     }
                 }
