@@ -34,7 +34,7 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->hasRole(['Admin', 'Operator']) ? ['Thông báo trang chủ', 'admin.announcements.index', 'admin.announcements.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Kho Reels (comment link)', 'admin.social-reels.index', 'admin.social-reels.index'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Hàng chờ Reels / Cấu hình Bot', 'admin.social-reels.queue', 'admin.social-reels.queue'] : null,
-            $navUser->hasRole('Admin') ? ['Yêu cầu xóa dữ liệu', 'admin.data-deletion.index', 'admin.data-deletion.*'] : null,
+            $navUser->hasRole('Admin') ? ['Xoá dữ liệu Facebook/Instagram (theo yêu cầu Meta)', 'admin.data-deletion.index', 'admin.data-deletion.*'] : null,
         ])),
         'Tiền & người dùng' => array_values(array_filter([
             $navUser->can('withdrawals.view') ? ['Chuyển tiền rút (VietQR)', 'admin.payouts.index', 'admin.payouts.*'] : null,
@@ -42,6 +42,7 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->can('withdrawals.view') ? ['Quản lý tài chính', 'admin.finance.index', 'admin.finance.*'] : null,
             $navUser->can('users.view') ? ['Quản lý người dùng', 'admin.users.index', 'admin.users.*'] : null,
             $navUser->can('users.view') ? ['Thống kê giới thiệu', 'admin.referrals.statistics', 'admin.referrals.*'] : null,
+            $navUser->hasRole('Admin') ? ['Gửi tin nhắn', 'admin.messages.index', 'admin.messages.*'] : null,
         ])),
         'Thẻ tín dụng' => $navUser->can('credit-cards.view') ? array_values(array_filter([
             $navUser->hasRole('Admin') ? ['Người dùng thẻ tín dụng', 'admin.credit-card.users.index', 'admin.credit-card.users.*'] : null,

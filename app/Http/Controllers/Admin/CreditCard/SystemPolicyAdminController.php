@@ -164,6 +164,7 @@ class SystemPolicyAdminController extends Controller
         $presented['effective_to'] = $blueprint?->effective_to?->toDateString();
         $presented['min_total_spend'] = $blueprint === null ? null : (float) $blueprint->min_total_spend;
         $presented['tiers'] = $blueprint === null ? [] : $this->presenter->blueprint($blueprint)['tiers'];
+        $presented['spend_qualification'] = $blueprint === null ? null : $this->presenter->spendQualification((int) $blueprint->id);
 
         return view('admin.credit-card-policies.edit', [
             'template' => $presented,
@@ -203,6 +204,7 @@ class SystemPolicyAdminController extends Controller
         $presented['effective_to'] = $blueprint?->effective_to?->toDateString();
         $presented['min_total_spend'] = $blueprint === null ? null : (float) $blueprint->min_total_spend;
         $presented['tiers'] = $blueprint === null ? [] : $this->presenter->blueprint($blueprint)['tiers'];
+        $presented['spend_qualification'] = $blueprint === null ? null : $this->presenter->spendQualification((int) $blueprint->id);
 
         return view('admin.credit-card-policies.edit', [
             'template' => $presented,
@@ -274,6 +276,10 @@ class SystemPolicyAdminController extends Controller
             'status' => $presented['is_active'] ? 'published' : 'draft',
             'min_total_spend' => $presented['min_total_spend'] ?? 0,
             'tiers' => $presented['tiers'] ?? [],
+            // Điều kiện hoàn tiền đặc biệt của version đang xem/sửa (26/11/2026). Thiếu
+            // khoá này thì trang hiện "Không sử dụng", và vì editor quản trị LUÔN gửi
+            // `spend_qualification` khi lưu ⇒ lưu là XOÁ điều kiện đang có.
+            'spend_qualification' => $presented['spend_qualification'] ?? null,
         ];
     }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Services\AccountDeletionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -47,23 +48,38 @@ class ProfileController extends Controller
     }
 
     /**
-     * Delete the user's account.
+     * Gửi yêu cầu xoá tài khoản (Admin duyệt sau). Xác nhận bằng cách gõ email/username:
+     * tài khoản Google không có mật khẩu người dùng biết.
      */
-    public function destroy(Request $request): RedirectResponse
+    public function destroy(Request $request, AccountDeletionService $deletion): RedirectResponse
     {
-        $request->validateWithBag('userDeletion', [
-            'password' => ['required', 'current_password'],
-        ]);
-
         $user = $request->user();
 
-        Auth::logout();
+        $request->validateWithBag('userDeletion', [
+            'confirm' => ['required', 'string', function ($attribute, $value, $fail) use ($user) {
+                if (! AccountDeletionService::matchesConfirmation($user, $value)) {
+                    $fail('Nội dung xác nhận chưa khớp.');
+                }
+            }],
+        ], [
+            'confirm.required' => 'Vui lòng nhập nội dung xác nhận.',
+        ]);
 
-        $user->delete();
+        $deletion->request($user);
+
+        Auth::logout();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return Redirect::to('/');
+        // GET /login chỉ chuyển về "/" (flash sẽ mất qua 2 lần chuyển) ⇒ về thẳng "/" (trang đăng nhập).
+        return Redirect::to('/')->with('status', 'Đã gửi yêu cầu xoá tài khoản. Chúng tôi sẽ xử lý trong vài ngày. Muốn huỷ yêu cầu, hãy đăng nhập lại và vào trang Hồ sơ.');
+    }
+
+    public function cancelDeletion(Request $request, AccountDeletionService $deletion): RedirectResponse
+    {
+        $deletion->cancel($request->user());
+
+        return Redirect::route('profile.edit')->with('status', 'deletion-cancelled');
     }
 }

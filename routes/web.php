@@ -158,7 +158,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])
+        ->middleware('throttle:10,1')->name('profile.destroy');
+    Route::post('/profile/huy-yeu-cau-xoa', [ProfileController::class, 'cancelDeletion'])->name('profile.deletion.cancel');
 
     Route::get('/complete-profile', [CompleteProfileController::class, 'create'])->name('complete-profile.create');
     Route::post('/complete-profile', [CompleteProfileController::class, 'store'])->name('complete-profile.store');
@@ -619,6 +621,25 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     Route::post('/users/{user}/wallet-adjust', [UserController::class, 'adjustWallet'])
         ->middleware('permission:users.manage')
         ->name('users.wallet-adjust');
+
+    // Yêu cầu xoá tài khoản: Admin duyệt (ẩn danh + khoá, giữ sổ ví) hoặc từ chối.
+    Route::post('/users/{user}/dong-tai-khoan', [App\Http\Controllers\Admin\AccountDeletionController::class, 'close'])
+        ->middleware(['role:Admin', 'throttle:10,1'])->name('users.close-account');
+    Route::post('/users/{user}/tu-choi-xoa', [App\Http\Controllers\Admin\AccountDeletionController::class, 'reject'])
+        ->middleware('role:Admin')->name('users.reject-deletion');
+
+    // Gửi tin tới chuông thông báo của người dùng: tất cả / một nhóm / từng người.
+    Route::middleware('role:Admin')->prefix('gui-tin-nhan')->name('messages.')->group(function () {
+        Route::get('/', [App\Http\Controllers\Admin\AdminMessageController::class, 'index'])->name('index');
+        Route::get('/tim-nguoi-dung', [App\Http\Controllers\Admin\AdminMessageController::class, 'searchUsers'])
+            ->middleware('throttle:60,1')->name('search-users');
+        Route::post('/', [App\Http\Controllers\Admin\AdminMessageController::class, 'store'])
+            ->middleware('throttle:10,1')->name('store');
+        Route::post('/gui-thu', [App\Http\Controllers\Admin\AdminMessageController::class, 'test'])
+            ->middleware('throttle:10,1')->name('test');
+        Route::post('/{message}/thu-hoi', [App\Http\Controllers\Admin\AdminMessageController::class, 'revoke'])
+            ->whereNumber('message')->name('revoke');
+    });
 
     Route::get('/promotion-news', [App\Http\Controllers\Admin\PromotionNewsController::class, 'index'])
         ->middleware('role:Admin|Operator')

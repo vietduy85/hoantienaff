@@ -59,10 +59,24 @@ use InvalidArgumentException;
  */
 class CardPolicySaveService
 {
+    /**
+     * Đổi chính sách trên thẻ ĐÃ CÓ chính sách ⇒ người dùng chọn áp từ đâu (`policy.apply_from`,
+     * user chốt 26/11/2026). Vắng khoá khi sửa cấu hình riêng = giữ hành vi cũ (ghi đè tại chỗ);
+     * vắng khoá khi chọn mẫu = áp từ kỳ hiện tại.
+     */
+    public const APPLY_CURRENT = 'current';
+
+    public const APPLY_NEXT = 'next';
+
+    public const APPLY_ALL = 'all';
+
+    public const APPLY_MODES = [self::APPLY_CURRENT, self::APPLY_NEXT, self::APPLY_ALL];
+
     public function __construct(
         private readonly UserCardService $cards,
         private readonly PolicyService $policies,
         private readonly PolicyChoiceService $choices,
+        private readonly StatementPeriodService $periods,
     ) {}
 
     /**
@@ -160,7 +174,8 @@ class CardPolicySaveService
             + (array_key_exists('min_total_spend', $policy) ? ['min_total_spend' => $policy['min_total_spend'] ?? 0] : [])
             + (array_key_exists('spend_qualification', $policy) ? ['spend_qualification' => $policy['spend_qualification']] : []);
 
-        $version = $this->policies->createVersion($card, $this->choices->nextPeriodStart($card), $overrides);
+        $start = $this->policies->makeRoomForPolicy($card, $this->choices->nextPeriodStart($card));
+        $version = $this->policies->createVersion($card, $start, $overrides);
         $this->choices->apply($card, $version, $template, $picks);
 
         return true;
@@ -194,13 +209,18 @@ class CardPolicySaveService
 
         $qualificationOverrides = $spendQualification;
 
+        // Thẻ ĐÃ có chính sách ⇒ đây là ĐỔI chính sách: áp từ kỳ hiện tại / kỳ sau / tất cả.
+        // Thẻ mới hoặc thẻ chưa từng có chính sách ⇒ bản đầu tiên, tự áp ngược mọi kỳ cũ.
+        $hasPolicy = ! $creating && $card->current_policy_id !== null;
+        $mode = $hasPolicy ? ($policy['apply_from'] ?? null) : null;
+
         if ($templateId !== null) {
             // Lưu thẻ lần nữa "re-chọn đúng mẫu đang chạy" mà không đổi cấu hình
             // gì thì KHÔNG được sinh history row mới (append-only đã tạo chuỗi
             // newest-root mỗi lần clone). Điều kiện chặt: cùng template, không
             // mang tiers/min-spend/spend-qualification nào, cùng ngày hiệu lực.
             // Mọi trường hợp còn lại vẫn clone như trước.
-            if (! $creating && $tiers === null && $minTotalSpend === [] && $spendQualification === []) {
+            if (! $creating && $mode === null && $tiers === null && $minTotalSpend === [] && $spendQualification === []) {
                 $current = $card->unsetRelation('currentPolicy')->currentPolicy;
 
                 if ($current !== null
@@ -211,6 +231,10 @@ class CardPolicySaveService
                     // Re-chọn đúng template đang chạy ⇒ không đổi gì.
                     return;
                 }
+            }
+
+            if ($hasPolicy) {
+                $effectiveFrom = $this->policies->makeRoomForPolicy($card, $this->applyStart($card, $mode ?? self::APPLY_CURRENT));
             }
 
             // `cloneUserTemplate` tự phân nhánh system/own-user và từ chối
@@ -260,15 +284,45 @@ class CardPolicySaveService
             return;
         }
 
+        $overrides = [
+            'name' => $policy['name'] ?? null,
+            'tiers' => $tiers,
+        ] + $minTotalSpend + $qualificationOverrides;
+
+        // Sửa con số, áp từ kỳ hiện tại / kỳ sau ⇒ version MỚI từ mốc đó; các kỳ trước giữ
+        // cấu hình cũ.
+        if ($mode === self::APPLY_CURRENT || $mode === self::APPLY_NEXT) {
+            $start = $this->policies->makeRoomForPolicy($card, $this->applyStart($card, $mode));
+            if ($overrides['name'] === null) {
+                unset($overrides['name']); // không gửi tên ⇒ giữ tên bản đang chạy
+            }
+
+            $this->policies->createVersion($card, $start, $overrides);
+
+            return;
+        }
+
         // Sửa policy RIÊNG của thẻ ⇒ ghi đè version đang chạy, KHÔNG tạo version mới.
         // Mỗi lần bấm "Lưu thẻ" chỉ là chỉnh lại cấu hình của chính mình, nên lịch
         // sử version của thẻ không bị nhân lên các bản trùng nội dung. Bản ghi nguồn
         // (System Policy / User Policy) là dữ liệu khác nên không bị đụng, và lịch
         // sử version của System Policy vốn append-only vẫn nguyên vẹn.
-        $this->policies->updateCurrentVersionInPlace($card, [
-            'name' => $policy['name'] ?? null,
-            'tiers' => $tiers,
-        ] + $minTotalSpend + $qualificationOverrides);
+        $version = $this->policies->updateCurrentVersionInPlace($card, $overrides);
+
+        // "Tất cả các kỳ" ⇒ bản vừa sửa phủ toàn bộ dòng thời gian, các bản khác bị thay thế.
+        if ($mode === self::APPLY_ALL) {
+            $this->policies->extendToAllPeriods($card, $version);
+        }
+    }
+
+    /** Ngày bắt đầu áp chính sách mới theo lựa chọn; `null` = tất cả các kỳ. */
+    private function applyStart(UserCard $card, string $mode): ?CarbonImmutable
+    {
+        return match ($mode) {
+            self::APPLY_ALL => null,
+            self::APPLY_NEXT => $this->choices->nextPeriodStart($card),
+            default => CarbonImmutable::parse($this->periods->currentPeriod($card)->period_start)->startOfDay(),
+        };
     }
 
     /**

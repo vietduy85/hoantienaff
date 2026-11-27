@@ -741,6 +741,27 @@ class CashbackQuotaTest extends TestCase
         $this->assertSame('4000000.00', $rule['spend_remaining_estimate']);
     }
 
+    #[Test]
+    public function a_category_spend_threshold_is_assumed_met_in_the_quota_projection(): void
+    {
+        // MB JCB Platinum: Shopee 10% khi chi Shopee từ 2tr. "Dự kiến" giả định mọi điều kiện
+        // đã đạt (user chốt 26/11/2026) — phần còn thiếu của mốc hiện ở "Điều kiện của thẻ".
+        $shopee = $this->makeSystemCategory();
+        $card = $this->singleTierCard($shopee, '10.000', bands: [
+            ['spend_from' => '2000000.00', 'spend_to' => null, 'percent' => '10.000'],
+        ]);
+
+        // Chưa chi: trần 1.000.000 ⇒ 1.000.000 / 10% = 10.000.000.
+        $rule = $this->ruleFor($this->quotaOf($card), 'category_id', (int) $shopee->id);
+        $this->assertSame('10000000.00', $rule['spend_remaining_estimate']);
+
+        // Đã chi 1,5tr (chưa tới mốc): dự kiến vẫn 150.000, còn 850.000 ⇒ chi thêm 8,5tr.
+        $this->spend($card, $shopee, '1500000');
+        $rule = $this->ruleFor($this->quotaOf($card), 'category_id', (int) $shopee->id);
+        $this->assertSame('150000.00', $rule['cashback_used_display']);
+        $this->assertSame('8500000.00', $rule['spend_remaining_estimate']);
+    }
+
     // =====================================================================
     // 8. Chỉ đọc — không recalculate
     // =====================================================================

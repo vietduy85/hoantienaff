@@ -1467,8 +1467,9 @@ class CreditCardSeeder extends Seeder
                             'counts_cap' => false,
                         ],
                         'rules' => [
-                            ['category' => 'shopee', 'percent' => '10.000', 'from' => '2000000.00', 'counts_cap' => true],
-                            ['category' => 'tiktok', 'percent' => '10.000', 'from' => '2000000.00', 'counts_cap' => true],
+                            // Trần từng sàn = trần bậc 500k (26/11/2026: hiển thị đúng, không để "không trần").
+                            ['category' => 'shopee', 'percent' => '10.000', 'from' => '2000000.00', 'cap_cat' => '500000.00', 'counts_cap' => true],
+                            ['category' => 'tiktok', 'percent' => '10.000', 'from' => '2000000.00', 'cap_cat' => '500000.00', 'counts_cap' => true],
                         ],
                     ],
                 ],
@@ -2762,35 +2763,35 @@ class CreditCardSeeder extends Seeder
             // EXIMBANK VISA PLATINUM CASH BACK
             // -----------------------------------------------------------------
             // Nguồn: Eximbank "Điều kiện và điều khoản chương trình hoàn tiền cho
-            // chủ thẻ Visa Platinum Cash Back" (hiệu lực từ 01/07/2025 — bản mới
-            // nhất tìm được, tra 20/11/2026). Bệnh viện (8062) 8%, giáo dục (8211,
-            // 8220, 8299) 8%, nhà hàng (5812–5814) 5%, bảo hiểm (6300) 3%, taxi/gọi
-            // xe (4121) 5%, chi tiêu khác 0,3%; tối đa 1.000.000đ/tháng (tháng
-            // dương lịch). Giới hạn mô hình: "mức tối thiểu để hoàn tiền 100.000đ/
-            // tháng" không cấu hình.
+            // chủ thẻ Visa Platinum Cash Back" (hiệu lực từ 01/09/2026, thay bản
+            // 01/07/2025). Taxi/gọi xe (4121) 10%, bệnh viện (8062) 5%, giáo dục
+            // (8211, 8220, 8299) 3%, nhà hàng (5812–5814) 3%, bảo hiểm (6300) 2%,
+            // chi tiêu khác 0%; tối đa 500.000đ/tháng (tháng dương lịch). Giới hạn
+            // mô hình: "mức tối thiểu để hoàn tiền 100.000đ/tháng" không cấu hình.
             [
                 'slug' => 'eximbank-visa-platinum-cashback',
                 'name' => 'Eximbank Visa Platinum Cash Back',
                 'sort_order' => 83,
                 'bank' => 'eib',
                 'match' => 'cash',
-                'description' => 'Eximbank Visa Platinum Cash Back (thể lệ hiệu lực 01/07/2025): bệnh viện 8%, giáo dục 8%, nhà hàng 5%, taxi/gọi xe công nghệ 5%, bảo hiểm 3%, chi tiêu khác 0,3%; tối đa 1.000.000đ/tháng dương lịch. Mức tối thiểu để được hoàn 100.000đ/tháng không cấu hình.',
+                // Cập nhật 26/11/2026 theo thể lệ hiệu lực 01/09/2026 (migration 2026_11_26_000002).
+                'description' => 'Eximbank Visa Platinum Cash Back (thể lệ hiệu lực 01/09/2026): taxi/gọi xe công nghệ (MCC 4121) 10%, bệnh viện (8062) 5%, giáo dục (8211, 8220, 8299) 3%, nhà hàng (5812–5814) 3%, bảo hiểm (6300) 2%, chi tiêu khác 0%; tối đa 500.000đ/tháng dương lịch. Mức tối thiểu để được hoàn 100.000đ/tháng không cấu hình.',
                 'tiers' => [
                     [
                         'name' => 'Toàn bộ chi tiêu hợp lệ',
                         'min' => 0,
                         'max' => null,
-                        'cap' => '1000000.00',
+                        'cap' => '500000.00',
                         'fallback' => [
-                            'percent' => '0.300',
+                            'percent' => '0.000',
                             'counts_cap' => true,
                         ],
                         'rules' => [
-                            ['category' => 'y-te-benh-vien', 'percent' => '8.000', 'counts_cap' => true],
-                            ['category' => 'giao-duc-hoc-phi', 'percent' => '8.000', 'counts_cap' => true],
-                            ['category' => 'am-thuc-an-uong', 'percent' => '5.000', 'counts_cap' => true],
-                            ['category' => 'goi-xe-di-chuyen', 'percent' => '5.000', 'counts_cap' => true],
-                            ['category' => 'bao-hiem', 'percent' => '3.000', 'counts_cap' => true],
+                            ['category' => 'y-te-benh-vien', 'percent' => '5.000', 'counts_cap' => true],
+                            ['category' => 'giao-duc-hoc-phi', 'percent' => '3.000', 'counts_cap' => true],
+                            ['category' => 'am-thuc-an-uong', 'percent' => '3.000', 'counts_cap' => true],
+                            ['category' => 'goi-xe-di-chuyen', 'percent' => '10.000', 'counts_cap' => true],
+                            ['category' => 'bao-hiem', 'percent' => '2.000', 'counts_cap' => true],
                         ],
                     ],
                 ],

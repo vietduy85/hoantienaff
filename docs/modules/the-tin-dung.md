@@ -1,0 +1,54 @@
+# Module Thẻ tín dụng
+
+Người dùng quản lý thẻ, nhập giao dịch (tay, file hoặc AI), xem hoàn tiền dự kiến theo kỳ sao kê, tối ưu bộ thẻ, tra cứu và so sánh thẻ. Admin quản lý mẫu chính sách, hồ sơ MCC và danh mục.
+
+## Database riêng
+- Connection `creditcard`, database `hoantien_creditcard`. Mọi model kế thừa `app/Models/CreditCard/CreditCardModel.php`.
+- Migration ở `database/migrations/creditcard/`. Chạy bằng `credit-card:migrate`, nhưng **phải hỏi người dùng và backup trước** (`credit-card:backup --verify`).
+- Không JOIN được với DB chính. Dữ liệu `users` phải lấy bằng truy vấn riêng rồi ghép trong PHP.
+
+## File chính
+| Phần | Vị trí |
+|---|---|
+| Route | `routes/web.php`: nhóm `prefix('thetindung')->name('credit-cards.')` (~dòng 190), API con `credit-cards.api.*`; admin `/admin/credit-card/*` (~dòng 738–1000) |
+| Controller người dùng | `app/Http/Controllers/CreditCard/` (`CreditCardController`, `TransactionController`, `TransactionAiController`, `UserCardController`, `PolicyController`, `StatementController`, `CreditCardReportController`, `CashBook*`…) |
+| Controller admin | `app/Http/Controllers/Admin/CreditCard/` (`SystemPolicyAdminController`, `CardProfileAdminController`, `PolicyMccAdminController`, `CreditCardUserAdminController`, `RcgvSyncController`…) |
+| Service | `app/Services/CreditCard/` (84 file), thư mục con `Ai/`, `Import/`, `Optimizer/`, `Rcgv/` |
+| View | `resources/views/credit-card/` (trang, `partials/`), `resources/views/components/credit-card/` (component, ví dụ `overview/transaction-form.blade.php`), `resources/views/admin/` (`credit-card-*`, `mcc-*`, `card-profiles`, `system-*`, `rcgv-sync`) |
+| Command | `app/Console/Commands/CreditCard*.php` (`seed-templates`, `migrate`, `backup`, `mcc-map-build`, `rcgv-scan`, `fill-annual-fee`…) |
+
+## Luồng chính
+- **Nhập giao dịch:** `TransactionController` → `CreditCardTransactionService` → `MccCategoryResolver`, `MccEligibilityService`, `StatementPeriodService` → `CashbackRecordService` → `TierResolverService`, `PolicyEngineService`, `SpendQualificationService`, `CreditCard\CashbackCalculator`.
+- **AI nhập ảnh/giọng nói:** `TransactionAiController` → `Ai/GeminiTransactionExtractor`. Phí AI tính qua `Ai/GeminiUsageRecorder` và `GeminiWeeklySettlement` rồi trừ vào **ví thật** (`WalletService`).
+- **Chính sách:** `PolicyTemplate` → `Policy` → `PolicyVersion` → `PolicyTier` → `PolicyTierCategory`, kèm `CategoryCombo`.
+- **Tối ưu bộ thẻ:** `CreditCardController` → `Optimizer/PortfolioOptimizerService` → `CardScenarioEvaluator`, `MonthlyAnnualFeeService`, `SpendingConditionAllocator`.
+- **Báo cáo:** `CreditCardReportService`, xuất file qua `CreditCardReportExporter`.
+
+## Bẫy đã gặp
+- **Hai lớp `CashbackCalculator`:** lớp của thẻ là `App\Services\CreditCard\CashbackCalculator`, **khác** lớp của affiliate.
+- **Sửa lõi chính sách** (`TierResolverService` có 8 nơi phụ thuộc, `CashbackRecordService`, `CreditCard\CashbackCalculator`) ảnh hưởng nhiều luồng: nhập giao dịch, tính lại hàng loạt, tối ưu, gợi ý thẻ, báo cáo. Đây là logic tiền nên **phải hỏi trước**.
+- **Module Thông báo** (`CardNotificationScanner`) dùng trực tiếp `StatementPeriodService`, `UserCard`, `Decimal`, `CreditCardCumulativeSpendService`. Sửa các lớp này thì chạy thêm `CardNotificationTest`.
+- `cap_cat` của rule COMBO áp theo **từng danh mục**. Trần chung thì dùng `cap` ở bậc cộng với `counts_cap`.
+- **Dữ liệu phí:**
+  - chỉ lấy từ nguồn chính thức;
+  - "miễn phí" không ghi 0;
+  - chưa rõ thì để NULL.
+- Mọi phí được lưu dưới dạng **phí năm**.
+- Việc **rà soát** chính sách hoặc hồ sơ thì chỉ báo cáo, không tự sửa dữ liệu hay luật.
+- Số tiền dùng `Decimal`, không dùng float.
+- Hoạt động theo `updated_at` không đáng tin, vì hệ thống tính lại có thể chạm hàng loạt bản ghi (22/11).
+
+## Test
+- `tests/Feature/CreditCard/` (115 file), chạy đúng file liên quan. Ví dụ:
+  - `CreditCardTransactionServiceTest`;
+  - `CashbackPipelineTest`;
+  - `CardPortfolioOptimizerTest`;
+  - `Overview*Test`;
+  - `CreditCardReport*Test`.
+- `tests/Unit/CreditCard/CashbackCalculatorTest.php`.
+- `tests/Feature/Admin/CreditCard*`, `Mcc*`, `RcgvSyncTest`.
+
+## Tài liệu sâu hơn
+- Thêm thẻ mới: `docs/CREDIT_CARD_ADD_CARD_PLAYBOOK.md`.
+- Chính sách và hồ sơ MCC: `docs/CREDIT_CARD_POLICY_DEVELOPMENT_GUIDE.md`, `docs/CREDIT_CARD_MCC_WORKFLOW.md`.
+- Tổng quan module: `docs/CREDIT_CARD_README.md`.

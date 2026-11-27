@@ -588,7 +588,9 @@ class VibMaxCardVisaPolicyTest extends TestCase
                 'bank_id' => $card->bank_id,
                 'policy' => [
                     'template_id' => (int) $this->seededTemplate(self::SLUGS['plus'])->id,
-                    'effective_from' => '2026-09-05',
+                    // Từ 26/11/2026 ngày hiệu lực do server tính theo "áp dụng từ"; "tất cả
+                    // các kỳ" vẫn KHÔNG được đụng kỳ đã chốt (đúng điều test này canh).
+                    'apply_from' => 'all',
                 ],
             ])
             ->assertOk();

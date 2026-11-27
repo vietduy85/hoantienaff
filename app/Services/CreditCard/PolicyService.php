@@ -233,6 +233,104 @@ class PolicyService
     }
 
     /**
+     * Dọn dòng thời gian chính sách của thẻ TRƯỚC khi ghi một chính sách mới (user chốt
+     * 26/11/2026: đổi chính sách thì chọn áp từ kỳ hiện tại / kỳ sau / tất cả các kỳ).
+     *
+     *   - `$start` = ngày bắt đầu áp bản mới (đầu kỳ hiện tại hoặc kỳ sau): version đang
+     *     phủ `$start` bị đóng `effective_to = $start - 1`; version bắt đầu từ `$start`
+     *     trở đi bị thay thế toàn bộ (khoảng hiệu lực rỗng). Riêng version SỚM NHẤT luôn
+     *     giữ phần trước `$start` (nó áp ngược cho mọi kỳ cũ — xem
+     *     `TierResolverService::earliestVersionCovering`).
+     *   - `$start = null` = TẤT CẢ các kỳ ("chọn nhầm chính sách"): mọi version khác bị
+     *     thay thế toàn bộ; trả về ngày bắt đầu của version sớm nhất để bản mới thế chỗ.
+     *
+     * Chỉ đổi metadata vòng đời (`effective_from/to`, `status`), KHÔNG đụng bậc/quy tắc.
+     * Version đã khoá (kỳ đã chốt) không bị đụng. Caller tự tính lại kỳ đang mở.
+     *
+     * @return CarbonImmutable ngày hiệu lực dùng cho bản mới
+     */
+    public function makeRoomForPolicy(UserCard $userCard, ?CarbonImmutable $start, ?int $keepVersionId = null): CarbonImmutable
+    {
+        $versions = PolicyVersion::query()
+            ->where('user_card_id', $userCard->id)
+            ->whereIn('status', [Policy::STATUS_ACTIVE, Policy::STATUS_SUPERSEDED])
+            ->when($keepVersionId !== null, fn ($query) => $query->whereKeyNot($keepVersionId))
+            ->lockForUpdate()
+            ->get()
+            ->filter(fn (PolicyVersion $v): bool => $v->effective_from !== null
+                && ($v->effective_to === null || ! $v->effective_to->lt($v->effective_from)))
+            ->values();
+
+        $earliest = $versions->sortBy([
+            fn (PolicyVersion $a, PolicyVersion $b): int => $a->effective_from <=> $b->effective_from,
+            fn (PolicyVersion $a, PolicyVersion $b): int => $b->id <=> $a->id,
+        ])->first();
+
+        $replace = function (PolicyVersion $v): void {
+            $from = CarbonImmutable::instance($v->effective_from);
+            $v->forceFill(['effective_to' => $from->subDay()->toDateString(), 'status' => Policy::STATUS_SUPERSEDED])->save();
+        };
+
+        if ($start === null) {
+            $from = $earliest === null
+                ? CarbonImmutable::today()
+                : CarbonImmutable::instance($earliest->effective_from)->startOfDay();
+
+            $versions->reject(fn (PolicyVersion $v): bool => (bool) $v->is_locked)->each($replace);
+
+            return $from;
+        }
+
+        $start = $start->startOfDay();
+        $dayBefore = $start->subDay()->toDateString();
+
+        foreach ($versions as $v) {
+            if ($v->is_locked) {
+                continue;
+            }
+
+            $from = CarbonImmutable::instance($v->effective_from)->startOfDay();
+
+            if ($from->lt($start)) {
+                if ($v->effective_to === null || ! CarbonImmutable::instance($v->effective_to)->lt($start)) {
+                    $v->forceFill(['effective_to' => $dayBefore, 'status' => Policy::STATUS_SUPERSEDED])->save();
+                }
+            } elseif ($earliest !== null && (int) $v->id === (int) $earliest->id) {
+                // Bản đầu tiên ghi mốc trễ (vd. tạo thẻ chọn đầu kỳ sau): vẫn giữ vai trò áp
+                // ngược cho các kỳ trước `$start` ⇒ thu về đúng ngày `$start - 1`.
+                $v->forceFill(['effective_from' => $dayBefore, 'effective_to' => $dayBefore, 'status' => Policy::STATUS_SUPERSEDED])->save();
+            } else {
+                $replace($v);
+            }
+        }
+
+        return $start;
+    }
+
+    /**
+     * "Áp cho tất cả các kỳ": `$version` phủ toàn bộ dòng thời gian của thẻ (bắt đầu từ mốc
+     * sớm nhất, không ngày kết thúc), mọi version khác bị thay thế; tính lại kỳ đang mở.
+     */
+    public function extendToAllPeriods(UserCard $userCard, PolicyVersion $version): PolicyVersion
+    {
+        return DB::connection('creditcard')->transaction(function () use ($userCard, $version): PolicyVersion {
+            $earliest = $this->makeRoomForPolicy($userCard, null, (int) $version->id);
+            $own = CarbonImmutable::instance($version->effective_from)->startOfDay();
+
+            $version->forceFill([
+                'effective_from' => ($earliest->lt($own) ? $earliest : $own)->toDateString(),
+                'effective_to' => null,
+                'status' => Policy::STATUS_ACTIVE,
+            ])->save();
+
+            $userCard->unsetRelation('currentPolicy');
+            $this->records->recalculateOpenPeriods($userCard);
+
+            return $version->refresh();
+        });
+    }
+
+    /**
      * Sửa policy RIÊNG của thẻ ⇒ ghi ĐÈ version đang chạy, KHÔNG tạo version mới.
      *
      * ---------------------------------------------------------------------------

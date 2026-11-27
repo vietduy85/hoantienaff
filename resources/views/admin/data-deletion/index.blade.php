@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <h2 class="font-bold text-2xl text-gray-800 leading-tight tracking-tight">
-            {{ __('Yêu cầu xóa dữ liệu') }}
+            Xoá dữ liệu Facebook/Instagram (theo yêu cầu Meta)
         </h2>
     </x-slot>
 

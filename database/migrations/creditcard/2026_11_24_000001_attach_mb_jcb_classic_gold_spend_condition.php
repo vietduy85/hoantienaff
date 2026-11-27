@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Quy về danh mục hệ thống (user duyệt 24/11/2026): "chi tiêu khác ≥ 500.000đ", KHÔNG tính
  * Di chuyển (lĩnh vực được hoàn + vận tải), Ứng dụng số (lĩnh vực được hoàn), Xăng dầu, Hóa đơn
- * điện nước internet (4900), Cửa hàng tiện lợi (5499), Chi tiêu không hoàn tiền, Chi tiêu không
- * tính doanh số. Bậc 500k giữ nguyên (điều kiện mới chặt hơn nên bậc không còn tác dụng riêng).
+ * điện nước internet (4900), Cửa hàng tiện lợi (5499), Chi tiêu không hoàn tiền ("Chi tiêu không
+ * tính doanh số" đã tự bị bỏ khỏi tổng). Bậc 500k giữ nguyên (điều kiện mới chặt hơn nên bậc không còn tác dụng riêng).
  *
  * Chỉ THÊM (bỏ qua nếu blueprint đã có điều kiện). Không đụng chính sách trên thẻ người dùng.
  * down(): xoá đúng bản ghi điều kiện do migration này tạo (nhận theo tên).
@@ -37,7 +37,8 @@ return new class extends Migration
         'hoa-don-dien-nuoc-internet',
         'cua-hang-tien-loi',
         'chi-tieu-khong-hoan-tien',
-        'chi-tieu-khong-tinh-doanh-so',
+        // Không đưa "chi-tieu-khong-tinh-doanh-so": gate đã tự bỏ danh mục này khỏi tổng, loại
+        // trừ thêm sẽ trừ hai lần (sửa 26/11/2026, xem migration 2026_11_26_000002).
     ];
 
     public function up(): void

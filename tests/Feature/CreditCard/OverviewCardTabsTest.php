@@ -98,4 +98,72 @@ class OverviewCardTabsTest extends TestCase
         // Dòng "Chi tiêu tối thiểu" chưa đạt được tô cảnh báo.
         $this->assertMatchesRegularExpression('/class="prow unmet"[^>]*data-testid="card-qualification-row"/', $html);
     }
+
+    #[Test]
+    public function expected_cashback_assumes_category_thresholds_are_met(): void
+    {
+        // Thẻ "MB Test": Shopee 1tr (mốc 2tr chưa đạt), TikTok 2tr. Dự kiến giả định đạt hết
+        // điều kiện ⇒ Shopee 100k + TikTok 200k = 300k; Shopee hiện 100K / 500K.
+        $shopee = $this->makeSystemCategory(['name' => 'Shopee']);
+        $tiktok = $this->makeSystemCategory(['name' => 'Tiktok']);
+        $card = $this->makeUserCard($this->user->id, ['name' => 'MB Test']);
+        $this->makePolicyForCard($card, [['name' => 'Bậc 1', 'min' => 0, 'max' => null, 'cap_period' => '500000']], [
+            ['category_id' => $shopee->id, 'percent' => '10.000', 'spend_from' => 2000000, 'cap_cat' => 500000, 'quota' => true],
+            ['category_id' => $tiktok->id, 'percent' => '10.000', 'spend_from' => 2000000, 'cap_cat' => 500000, 'quota' => true],
+        ]);
+        [$start, $end] = app(StatementPeriodService::class)->currentBoundaries($card, CarbonImmutable::now());
+        $date = CarbonImmutable::now();
+        $date = $date->lessThan($start) ? $start : ($date->greaterThan($end) ? $end : $date);
+        foreach ([[$shopee, '1000000'], [$tiktok, '2000000']] as [$category, $amount]) {
+            app(CreditCardTransactionService::class)->create($card, ['transaction_date' => $date->toDateString(), 'amount' => $amount, 'category_id' => $category->id]);
+        }
+
+        $row = collect(app(CreditCardOverviewPageService::class)->forUser($this->user->id)['data']['cards'])->firstWhere('id', $card->id);
+        $quotas = collect($row['quotas'])->keyBy('label');
+
+        $this->assertSame('300000.00', $row['cashback']['expected']);
+        $this->assertSame('100000.00', $quotas['Shopee']['used']);
+        $this->assertSame('200000.00', $quotas['Tiktok']['used']);
+        // Trần chung còn 200k ⇒ mỗi sàn cần chi thêm 200k / 10% = 2tr (như các thẻ khác).
+        $this->assertSame('2000000.00', $quotas['Shopee']['estimate']);
+        $this->assertSame('2000000.00', $quotas['Tiktok']['estimate']);
+        // Mốc Shopee vẫn báo thiếu ở "Điều kiện của thẻ".
+        $this->assertFalse(collect($row['policy_rows'])->firstWhere('label', 'Mốc chi Shopee (hoàn 10%)')['met']);
+    }
+
+    #[Test]
+    public function category_spend_thresholds_are_listed_but_do_not_flag_the_card(): void
+    {
+        // MB JCB Platinum: Shopee 10% khi chi Shopee từ 2tr, TikTok 10% khi chi TikTok từ 2tr.
+        $shopee = $this->makeSystemCategory(['name' => 'Shopee']);
+        $tiktok = $this->makeSystemCategory(['name' => 'Tiktok']);
+        $card = $this->makeUserCard($this->user->id, ['name' => 'MB JCB Platinum', 'desired_spend' => '2000000']);
+        $this->makePolicyForCard($card, [['name' => 'Bậc 1', 'min' => 0, 'max' => null, 'cap_period' => '500000']], [
+            ['category_id' => $shopee->id, 'percent' => '10.000', 'spend_from' => 2000000],
+            ['category_id' => $tiktok->id, 'percent' => '10.000', 'spend_from' => 2000000],
+        ]);
+        [$start, $end] = app(StatementPeriodService::class)->currentBoundaries($card, CarbonImmutable::now());
+        $date = CarbonImmutable::now();
+        $date = $date->lessThan($start) ? $start : ($date->greaterThan($end) ? $end : $date);
+        app(CreditCardTransactionService::class)->create($card, ['transaction_date' => $date->toDateString(), 'amount' => '2500000', 'category_id' => $shopee->id]);
+
+        $row = collect(app(CreditCardOverviewPageService::class)->forUser($this->user->id)['data']['cards'])->firstWhere('id', $card->id);
+        $thresholds = collect($row['policy_rows'])->where('kind', 'threshold')->values();
+
+        $this->assertCount(2, $thresholds);
+        $this->assertSame('Mốc chi Shopee (hoàn 10%)', $thresholds[0]['label']);
+        $this->assertSame('2500000.00', $thresholds[0]['spent']);
+        $this->assertTrue($thresholds[0]['met']);
+        $this->assertSame('Mốc chi Tiktok (hoàn 10%)', $thresholds[1]['label']);
+        $this->assertFalse($thresholds[1]['met']);
+        $this->assertSame('2000000.00', $thresholds[1]['short']);
+        // Chưa đạt mốc TikTok không biến thẻ thành "Cần chi thêm" (chỉ TikTok không được hoàn).
+        $this->assertFalse($row['tabs']['need']);
+        $this->assertTrue($row['tabs']['achieved']);
+
+        $html = $this->actingAs($this->user)->get(route('credit-cards.index'))->assertOk()->getContent();
+        $this->assertSame(2, substr_count($html, 'data-testid="card-threshold-row"'));
+        $this->assertStringContainsString('Chỉ áp cho Tiktok', $html);
+        $this->assertDoesNotMatchRegularExpression('/class="prow unmet"[^>]*data-testid="card-threshold-row"/', $html);
+    }
 }

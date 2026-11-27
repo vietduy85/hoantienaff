@@ -251,6 +251,11 @@
                                     <span aria-hidden="true">⚠</span> {{ $row['mcc_warning'] }}
                                 </p>
                             @endif
+                            @if (($row['ineligible_notice'] ?? null) !== null)
+                                <p class="tx-note" data-testid="transaction-ineligible-notice" style="color:#b45309">
+                                    <span aria-hidden="true">⚠</span> {{ $row['ineligible_notice'] }}
+                                </p>
+                            @endif
                         </div>
                         {{-- Cột tiền: số tiền giao dịch, dưới là tiền hoàn ("+…" xanh; "≈ …" cam khi mới là
                              ước tính vì chưa đạt chi tối thiểu). Nhãn chữ đầy đủ nằm trong `.sr-only` cho

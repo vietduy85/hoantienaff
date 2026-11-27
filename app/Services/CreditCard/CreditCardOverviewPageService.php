@@ -3,6 +3,7 @@
 namespace App\Services\CreditCard;
 
 use App\Models\CreditCard\UserCard;
+use App\Support\CreditCard\CardColor;
 use App\Support\CreditCard\CreditCardMoneyFormatter;
 use App\Support\CreditCard\Decimal;
 use Carbon\CarbonImmutable;
@@ -296,7 +297,9 @@ class CreditCardOverviewPageService
             'special' => $special,
             // "Điều kiện của thẻ" — lấy từ Chính sách hoàn tiền: chi tiêu tối thiểu của
             // policy (so với tổng đã chi kỳ này) + điều kiện đặc biệt (`spend_qualification`).
-            'policy_rows' => $policyRows,
+            // + dòng "mốc chi theo danh mục" (kind = threshold): CHỈ hiển thị — không vào
+            // `$policyUnmet`/tab/gợi ý, vì chưa đạt mốc chỉ làm danh mục đó không được hoàn.
+            'policy_rows' => array_merge($policyRows, $this->thresholdRows($metrics['category_thresholds'] ?? [])),
             'tip' => $isOverdue ? null : $this->actionTip($time, $tierMax, $expected, $quotas, $policyRows, $userId),
             'statement' => $statement === null ? null : $this->statementPayload($statement),
         ];
@@ -325,17 +328,38 @@ class CreditCardOverviewPageService
             ];
         }
 
-        return array_map(function (array $row): array {
-            $met = Decimal::compare($row['spent'], $row['target']) >= 0;
-            $short = Decimal::clampZero(Decimal::subtract($row['target'], $row['spent']));
+        return array_map(fn (array $row): array => $this->withProgress($row + ['kind' => 'condition']), $rows);
+    }
 
-            // Nhãn dựng sẵn ở server để Alpine đổi được sau khi lưu giao dịch.
-            return $row + [
-                'met' => $met,
-                'short' => $short,
-                'pill_label' => $met ? 'Đã đạt' : 'Thiếu '.CreditCardMoneyFormatter::compact($short),
-            ];
-        }, $rows);
+    /**
+     * Dòng "mốc chi tiêu theo danh mục" (vd. Shopee 10% khi chi Shopee từ 2tr) — chỉ hiển thị.
+     *
+     * @param  list<array{label: string, percent: string, min_spend: string, actual_spend: string}>  $thresholds
+     * @return list<array<string, mixed>>
+     */
+    private function thresholdRows(array $thresholds): array
+    {
+        return array_map(fn (array $t): array => $this->withProgress([
+            'kind' => 'threshold',
+            'label' => 'Mốc chi '.$t['label'].' (hoàn '.$t['percent'].'%)',
+            'spent' => Decimal::money($t['actual_spend']),
+            'target' => Decimal::money($t['min_spend']),
+            'sub' => 'Chỉ áp cho '.$t['label'].' · Đã chi ',
+        ]), $thresholds);
+    }
+
+    /** @param  array<string, mixed>  $row */
+    private function withProgress(array $row): array
+    {
+        $met = Decimal::compare($row['spent'], $row['target']) >= 0;
+        $short = Decimal::clampZero(Decimal::subtract($row['target'], $row['spent']));
+
+        // Nhãn dựng sẵn ở server để Alpine đổi được sau khi lưu giao dịch.
+        return $row + [
+            'met' => $met,
+            'short' => $short,
+            'pill_label' => $met ? 'Đã đạt' : 'Thiếu '.CreditCardMoneyFormatter::compact($short),
+        ];
     }
 
     /**
@@ -596,7 +620,7 @@ class CreditCardOverviewPageService
 
     private function colorFor(UserCard $card): string
     {
-        return \App\Support\CreditCard\CardColor::for($card);
+        return CardColor::for($card);
     }
 
     /**

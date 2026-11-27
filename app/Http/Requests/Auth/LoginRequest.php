@@ -51,7 +51,8 @@ class LoginRequest extends FormRequest
         // Cách này xử lý đúng tài khoản KHÔNG có email: nếu dùng
         // Auth::attempt(['email' => null, ...]) thì Eloquent sẽ khớp
         // `where email is null` và lấy NHẦM người dùng đầu tiên không email.
-        if (! $user || ! Hash::check($this->string('password'), $user->password)) {
+        // Tài khoản đã đóng theo yêu cầu xoá: báo như sai thông tin (kể cả khi đặt lại mật khẩu qua email).
+        if (! $user || $user->isClosed() || ! Hash::check($this->string('password'), $user->password)) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([

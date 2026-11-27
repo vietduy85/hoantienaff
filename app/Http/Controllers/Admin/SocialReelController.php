@@ -43,6 +43,9 @@ class SocialReelController extends Controller
             'botPage' => app(ReelBotService::class)->pageName(),
             'pickMode' => app(ReelCommentService::class)->pickMode(),
             'pickMax' => app(ReelCommentService::class)->pickMax(),
+            // Quota đang áp dụng (cộng phần nâng tạm khi kho hết quota) và lúc nâng.
+            'quotaMax' => app(ReelCommentService::class)->quotaMax(),
+            'rescueSince' => app(\App\Services\Social\ReelQuotaRescue::class)->since(),
             'quotaUsed' => app(ReelCommentService::class)->quotaUsed(),
             'enabled' => $config->enabled(),
             'multipliers' => [

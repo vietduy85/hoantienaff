@@ -42,6 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             CaptureReferral::class,
             NoStoreHtml::class,
+            \App\Http\Middleware\EnsureAccountOpen::class,
         ]);
 
         $middleware->alias([

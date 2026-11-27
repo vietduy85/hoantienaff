@@ -91,6 +91,15 @@ class PolicyController extends Controller
 
         $items = [];
 
+        // Bản có khoảng hiệu lực SỚM NHẤT áp ngược cho mọi kỳ trước nó (xem
+        // `TierResolverService::earliestVersionCovering`) ⇒ UI ghi "Hiệu lực từ đầu".
+        $firstId = $rows
+            ->filter(fn (PolicyVersion $v): bool => in_array($v->status, [Policy::STATUS_ACTIVE, Policy::STATUS_SUPERSEDED], true)
+                && $v->effective_from !== null
+                && ($v->effective_to === null || ! $v->effective_to->lt($v->effective_from)))
+            ->sortBy([fn ($a, $b) => $a->effective_from <=> $b->effective_from, fn ($a, $b) => $b->id <=> $a->id])
+            ->first()?->id;
+
         // Danh sách sắp MỚI → CŨ. `previous_name` = chính sách chạy TRƯỚC đó
         // (dòng kế tiếp — cũ hơn), giúp UI "Đổi từ X" không phải đọc ngược DB.
         foreach ($rows->values() as $i => $row) {
@@ -106,6 +115,7 @@ class PolicyController extends Controller
                 'recorded_at' => $row->created_at?->toIso8601String(),
                 'recorded_by_user_id' => $row->recorded_by_user_id,
                 'is_current' => $card->currentPolicy?->id === $row->id,
+                'is_first' => $firstId !== null && (int) $firstId === (int) $row->id,
                 'previous_name' => $rows->get($i + 1)?->name,
             ];
         }

@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\CreditCard\CategoryComboService;
 use App\Services\CreditCard\CategoryRuleService;
 use App\Services\CreditCard\PolicyService;
+use App\Services\CreditCard\SpendQualificationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\RateLimiter;
@@ -456,6 +457,33 @@ class SystemPolicyManagementTest extends TestCase
             ->assertOk()
             ->assertSee('Lịch sử phiên bản chính sách')
             ->assertSee($template->name);
+    }
+
+    #[Test]
+    public function admin_show_edit_and_clone_pages_load_the_blueprint_spend_qualification(): void
+    {
+        // Trước 26/11/2026 `editorInitial()` bỏ khoá này ⇒ trang hiện "Không sử dụng" và
+        // editor quản trị (luôn gửi `spend_qualification`) lưu là XOÁ điều kiện của mẫu.
+        $template = $this->makeSystemPolicy(3.0);
+        $blueprint = $template->defaultBlueprint() ?? $template->currentBlueprint();
+        $other = $this->makeSystemCategory()->id;
+        app(SpendQualificationService::class)->persistForPolicyVersion((int) $blueprint->id, [
+            'enabled' => true, 'name' => 'Điều kiện thử: lĩnh vực khác từ 2.000.000đ/kỳ',
+            'conditions' => [['type' => 'other', 'min_spend' => 2000000, 'excluded_category_ids' => [$other]]],
+        ], null);
+
+        $pages = [
+            'show' => route('admin.credit-card-policies.show', $template),
+            'edit' => route('admin.credit-card-policies.edit', $template),
+            'clone' => route('admin.credit-card.system-policies.clone', $template),
+        ];
+        foreach ($pages as $page => $url) {
+            $response = $this->actingAs($this->manager)->get($url)->assertOk();
+            $initial = $response->viewData('initial');
+            $this->assertSame('Điều kiện thử: lĩnh vực khác từ 2.000.000đ/kỳ', $initial['spend_qualification']['name'] ?? null, "Trang $page phải nạp điều kiện.");
+            $this->assertEquals(2000000, $initial['spend_qualification']['conditions'][0]['min_spend']);
+            $this->assertSame([$other], $initial['spend_qualification']['conditions'][0]['excluded_category_ids']);
+        }
     }
 
     // =====================================================================

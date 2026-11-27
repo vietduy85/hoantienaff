@@ -29,6 +29,11 @@ class GoogleController extends Controller
 
         $user = User::where('email', $googleUser->getEmail())->first();
 
+        if ($user && $user->isClosed()) {
+            return redirect('/')
+                ->with('error', 'Tài khoản dùng email này đã bị xoá theo yêu cầu. Vui lòng liên hệ hỗ trợ nếu cần mở lại.');
+        }
+
         if ($user) {
             $user->update([
                 'google_id' => $googleUser->getId(),

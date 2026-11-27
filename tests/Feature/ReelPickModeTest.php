@@ -91,8 +91,9 @@ class ReelPickModeTest extends TestCase
         [$a, $b, $c] = [$this->reel(), $this->reel(), $this->reel()];
         $this->pick('sequential', 2);
 
-        $this->assertSame([$a->id, $a->id, $b->id, $b->id, $c->id, $c->id, null], $this->enqueue(7), 'hết quota thì không quay vòng');
+        $this->assertSame([$a->id, $a->id, $b->id, $b->id, $c->id, $c->id], $this->enqueue(6), 'dồn từng Reels đến đủ quota');
         $this->assertSame([$a->id => 2, $b->id => 2, $c->id => 2], app(ReelCommentService::class)->quotaUsed());
+        $this->assertSame(2, app(ReelCommentService::class)->quotaMax(), 'chưa hết sạch thì chưa nâng quota');
     }
 
     public function test_random_never_exceeds_quota(): void
@@ -100,14 +101,13 @@ class ReelPickModeTest extends TestCase
         [$a, $b, $c] = [$this->reel(), $this->reel(), $this->reel()];
         $this->pick('random', 3);
 
-        $picked = $this->enqueue(10);
+        $picked = $this->enqueue(9);
 
         $this->assertSame(
             [$a->id => 3, $b->id => 3, $c->id => 3],
             collect($picked)->filter()->countBy()->sortKeys()->all(),
             'mỗi Reels đúng quota, dù thứ tự ngẫu nhiên',
         );
-        $this->assertNull($picked[9], 'link thứ 10: mọi Reels đã hết quota');
     }
 
     public function test_balanced_mode_also_respects_quota(): void
@@ -115,8 +115,8 @@ class ReelPickModeTest extends TestCase
         [$a, $b] = [$this->reel(), $this->reel()];
         $this->pick('balanced', 1);
 
-        $this->assertEqualsCanonicalizing([$a->id, $b->id], array_slice($this->enqueue(2), 0, 2));
-        $this->assertSame([null], $this->enqueue(1));
+        $this->assertEqualsCanonicalizing([$a->id, $b->id], $this->enqueue(2));
+        $this->assertSame([$a->id => 1, $b->id => 1], app(ReelCommentService::class)->quotaUsed());
     }
 
     public function test_keyword_reel_wins_and_general_reels_are_used_otherwise(): void
@@ -145,7 +145,7 @@ class ReelPickModeTest extends TestCase
 
         // A=2, B=1. Giảm quota xuống 1: cả hai hết quota; tăng lên 3: dùng lại A trước.
         $this->pick('sequential', 1);
-        $this->assertSame([null], $this->enqueue(1));
+        $this->assertSame(1, app(ReelCommentService::class)->quotaMax());
         $this->pick('sequential', 3);
         $this->assertSame([$a->id], $this->enqueue(1));
     }

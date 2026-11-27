@@ -9,6 +9,7 @@ use App\Models\CreditCard\PolicyTierCategory;
 use App\Models\CreditCard\PolicyTierCategoryTransactionCap;
 use App\Models\CreditCard\PolicyVersion;
 use App\Models\CreditCard\UserCard;
+use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Collection;
 
@@ -402,7 +403,7 @@ class TierResolverService
             }
         }
 
-        return PolicyVersion::query()
+        $effective = PolicyVersion::query()
             ->where('user_card_id', $userCard->id)
             ->whereIn('status', [Policy::STATUS_ACTIVE, Policy::STATUS_SUPERSEDED])
             ->whereDate('effective_from', '<=', $date)
@@ -413,6 +414,40 @@ class TierResolverService
             ->orderByDesc('effective_from')
             ->orderByDesc('version_no')
             ->first();
+
+        return $effective ?? $this->earliestVersionCovering($userCard, $date);
+    }
+
+    /**
+     * Chính sách ĐẦU TIÊN của thẻ áp ngược cho mọi ngày TRƯỚC nó (user chốt 26/11/2026):
+     * chính sách không phụ thuộc ngày tạo thẻ / kỳ sao kê đã chọn — tạo thẻ hôm nay rồi
+     * nhập giao dịch của các kỳ trước vẫn được tính theo chính sách đầu tiên.
+     *
+     * "Đầu tiên" = `effective_from` nhỏ nhất trong các version CÒN khoảng hiệu lực
+     * (`effective_to` null hoặc ≥ `effective_from`; version bị thay thế toàn bộ có
+     * khoảng rỗng nên bị bỏ); trùng ngày ⇒ bản ghi sau cùng. Chỉ áp khi `$date` đứng
+     * TRƯỚC bản đó — không lấp khoảng trống giữa các version.
+     */
+    private function earliestVersionCovering(UserCard $userCard, DateTimeInterface $date): ?PolicyVersion
+    {
+        $earliest = PolicyVersion::query()
+            ->where('user_card_id', $userCard->id)
+            ->whereIn('status', [Policy::STATUS_ACTIVE, Policy::STATUS_SUPERSEDED])
+            ->where(function ($query): void {
+                $query->whereNull('effective_to')
+                    ->orWhereColumn('effective_to', '>=', 'effective_from');
+            })
+            ->orderBy('effective_from')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($earliest === null || $earliest->effective_from === null) {
+            return null;
+        }
+
+        return CarbonImmutable::instance($date)->startOfDay()->lt(CarbonImmutable::instance($earliest->effective_from)->startOfDay())
+            ? $earliest
+            : null;
     }
 
     /**

@@ -761,6 +761,13 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                             <p class="text-xs text-gray-600" x-show="policyEditor.spend_qualification === null">
                                 🚦 Điều kiện hoàn tiền đặc biệt: <span class="font-semibold text-gray-800">Không sử dụng</span>
                             </p>
+                            {{-- Mốc chi theo danh mục (spend_from của quy tắc) — chỉ áp cho danh mục đó. --}}
+                            <template x-for="th in policyEditor.categoryThresholds()" :key="'th' + th.key">
+                                <p class="text-xs text-gray-600 break-words" data-testid="policy-summary-threshold">
+                                    📍 <span class="font-semibold text-gray-800" x-text="policyEditor.thresholdRuleLabel(th.rule) + ' ' + rulePercent(th.rule)"></span>
+                                    <span x-text="policyEditor.thresholdText(th.rule) ? 'áp dụng khi ' + policyEditor.thresholdText(th.rule) : '(chưa nhập mốc)'"></span>
+                                </p>
+                            </template>
 
                             <template x-for="(tier, i) in policyEditor.tiers" :key="'t' + i">
                                 <div class="rounded-lg bg-white border border-gray-200 p-3 space-y-2">
@@ -969,29 +976,8 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
 
                                     <p class="text-xs text-gray-500" x-show="policy.choice.change_rule" x-text="policy.choice.change_rule"></p>
 
-                                    {{-- Đổi lựa chọn trên thẻ đang dùng ⇒ hỏi áp dụng từ kỳ nào. --}}
-                                    <fieldset x-show="form.id && !policy.template_id && choiceChanged()" x-cloak class="space-y-2">
-                                        <legend class="text-xs font-semibold text-gray-700 mb-2">Áp dụng danh mục mới từ</legend>
-                                        <div class="grid gap-2 min-[900px]:grid-cols-2">
-                                            <label class="min-h-12 flex items-center gap-3 rounded-xl border px-3 py-2 cursor-pointer"
-                                                   :class="policy.choice_from === 'current' ? 'border-emerald-300 bg-emerald-50' : 'border-gray-300'">
-                                                <input type="radio" value="current" x-model="policy.choice_from" class="text-emerald-600 focus:ring-emerald-500">
-                                                <span class="flex flex-col">
-                                                    <span class="text-sm font-semibold text-gray-800">Kỳ sao kê đang mở</span>
-                                                    <span class="text-xs text-gray-500">Tính lại cả kỳ hiện tại</span>
-                                                </span>
-                                            </label>
-                                            <label class="min-h-12 flex items-center gap-3 rounded-xl border px-3 py-2 cursor-pointer"
-                                                   :class="policy.choice_from === 'next' ? 'border-emerald-300 bg-emerald-50' : 'border-gray-300'">
-                                                <input type="radio" value="next" x-model="policy.choice_from" class="text-emerald-600 focus:ring-emerald-500">
-                                                <span class="flex flex-col">
-                                                    <span class="text-sm font-semibold text-gray-800">Kỳ sao kê tiếp theo</span>
-                                                    <span class="text-xs text-gray-500 whitespace-nowrap"
-                                                          x-text="policy.choice.next_period_start ? 'Từ ' + ccChoiceDate(policy.choice.next_period_start) + ' · kỳ này giữ danh mục cũ' : 'Kỳ này giữ danh mục cũ'"></span>
-                                                </span>
-                                            </label>
-                                        </div>
-                                    </fieldset>
+                                    {{-- Đổi lựa chọn trên thẻ đang dùng ⇒ hỏi áp dụng từ kỳ nào ở khối
+                                         "Áp dụng chính sách mới từ" chung bên dưới (26/11/2026). --}}
 
                                     <p class="text-xs text-red-600" x-show="choiceError()" x-text="choiceError()" data-testid="policy-choice-error"></p>
                                 </div>
@@ -1040,6 +1026,31 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         {{-- Huỷ chỉ trả lại cấu hình trước khi sửa (client-side, KHÔNG gọi mạng).
                              Việc LƯU là của nút "Lưu thẻ" dính đáy form — thẻ và
                              chính sách đi trong cùng MỘT transaction. --}}
+                        {{-- Đổi chính sách (chọn mẫu khác / chọn lại mẫu / sửa con số / đổi danh mục tự chọn)
+                             trên thẻ ĐÃ CÓ chính sách ⇒ hỏi áp dụng từ kỳ nào (user chốt 26/11/2026). --}}
+                        <fieldset x-show="policyNeedsApplyFrom()" x-cloak class="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2"
+                                  data-testid="policy-apply-from">
+                            <legend class="sr-only">Áp dụng chính sách mới từ</legend>
+                            <p class="text-sm font-semibold text-gray-800">Áp dụng chính sách mới từ</p>
+                            <div class="grid gap-2">
+                                <template x-for="opt in [
+                                    { v: 'current', t: 'Kỳ hiện tại', d: applyFromDates().start ? 'Kỳ ' + applyFromDates().start + ' – ' + applyFromDates().end + ' tính lại theo chính sách mới; các kỳ trước giữ chính sách cũ' : 'Kỳ đang mở tính lại theo chính sách mới; các kỳ trước giữ chính sách cũ' },
+                                    { v: 'next', t: 'Kỳ sau', d: applyFromDates().next ? 'Từ ' + applyFromDates().next + '; kỳ này và các kỳ trước giữ chính sách cũ' : 'Kỳ này và các kỳ trước giữ chính sách cũ' },
+                                    { v: 'all', t: 'Tất cả các kỳ (tôi chọn nhầm chính sách)', d: 'Mọi kỳ, kể cả các kỳ trước, tính lại theo chính sách mới' },
+                                ]" :key="opt.v">
+                                    <label class="min-h-12 flex items-center gap-3 rounded-xl border bg-white px-3 py-2 cursor-pointer"
+                                           :class="policy.apply_from === opt.v ? 'border-emerald-300 bg-emerald-50' : 'border-gray-300'">
+                                        <input type="radio" name="policy-apply-from" :value="opt.v" x-model="policy.apply_from"
+                                               :data-testid="'policy-apply-from-' + opt.v" class="text-emerald-600 focus:ring-emerald-500">
+                                        <span class="flex flex-col min-w-0">
+                                            <span class="text-sm font-semibold text-gray-800" x-text="opt.t"></span>
+                                            <span class="text-xs text-gray-500" x-text="opt.d"></span>
+                                        </span>
+                                    </label>
+                                </template>
+                            </div>
+                        </fieldset>
+
                         <div x-show="!policyReadonly && form.id" data-testid="policy-actions">
                             <button type="button" @click="cancelPolicyEdit()"
                                     class="w-full h-12 rounded-xl border border-gray-300 text-base font-semibold text-gray-600">
@@ -1082,8 +1093,12 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                                 <span x-show="row.previous_name" x-text="' · Đổi từ: ' + row.previous_name"></span>
                                             </p>
                                             <p class="text-xs text-gray-500">
-                                                Hiệu lực <span x-text="row.effective_from ?? '—'"></span>
-                                                <span x-show="row.effective_to" x-text="' → ' + row.effective_to"></span>
+                                                <template x-if="row.effective_to && row.effective_from && row.effective_to < row.effective_from">
+                                                    <span>Đã được thay thế bằng chính sách sau (không áp dụng cho kỳ nào)</span>
+                                                </template>
+                                                <template x-if="!(row.effective_to && row.effective_from && row.effective_to < row.effective_from)">
+                                                    <span>Hiệu lực <span x-text="row.is_first ? 'từ đầu' : (row.effective_from ?? '—')"></span><span x-show="row.effective_to" x-text="' → ' + row.effective_to"></span></span>
+                                                </template>
                                                 <span> · Version <span x-text="row.version_no"></span></span>
                                             </p>
                                         </div>
@@ -1261,6 +1276,12 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                     choice_picks: [],
                     choice_original: [],
                     choice_from: 'current',
+                    // Đổi chính sách trên thẻ ĐÃ CÓ chính sách: áp từ kỳ hiện tại / kỳ sau /
+                    // tất cả các kỳ (`policy.apply_from`). `has_existing` + `baseline` (chữ ký
+                    // cấu hình lúc nạp) để biết người dùng có thật sự đổi gì không.
+                    apply_from: 'current',
+                    has_existing: false,
+                    baseline: null,
                 };
             }
 
@@ -1964,6 +1985,7 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         this.policy.choice_picks = [...(snapshot.choice_picks ?? [])];
                         this.policy.choice_original = [...(snapshot.choice_original ?? [])];
                         this.policy.choice_from = 'current';
+                        this.policy.apply_from = 'current';
 
                         if (snapshot.meta) {
                             this.mountPolicyEditor({
@@ -2171,6 +2193,13 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
 
                         if (choice) Object.assign(payload, choice);
 
+                        // Đổi chính sách trên thẻ đã có chính sách ⇒ gửi "áp dụng từ"; danh mục tự
+                        // chọn đi theo cùng lựa chọn (kỳ sau ⇒ kỳ sau, còn lại ⇒ kỳ hiện tại).
+                        if (this.policyNeedsApplyFrom()) {
+                            payload.apply_from = this.policy.apply_from;
+                            if (payload.choices) payload.choice_from = this.policy.apply_from === 'next' ? 'next' : 'current';
+                        }
+
                         return payload;
                     },
 
@@ -2348,6 +2377,47 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                         this.policy.source_template_id = detail.data.template_id ?? null;
                         this.setChoice(detail.data.choice ?? null);
                         this.mountPolicyEditor(detail.data);
+                        this.policy.has_existing = true;
+                        this.policy.apply_from = 'current';
+                        this.policy.baseline = this.policySignature();
+                        // Editor có thể chuẩn hoá state ở tick sau (đồng bộ danh mục tự chọn…) ⇒ chụp lại.
+                        this.$nextTick(() => { this.policy.baseline = this.policySignature(); });
+                    },
+
+                    /** Chữ ký cấu hình đang sửa (bậc/quy tắc/Min/điều kiện) — so với lúc nạp để biết có đổi. */
+                    policySignature() {
+                        if (!this.policyEditor) return null;
+                        const { effective_from, name, ...config } = this.policyEditor.versionConfig();
+
+                        return JSON.stringify({
+                            config,
+                            qualification: this.policyEditor.qualification_touched ? this.policyEditor.spendQualificationPayload() : null,
+                        });
+                    },
+
+                    /**
+                     * Thẻ đã có chính sách + đang sửa + (chọn mẫu khác/chọn lại mẫu, hoặc đổi cấu hình)
+                     * ⇒ phải hỏi áp dụng từ kỳ nào.
+                     */
+                    policyNeedsApplyFrom() {
+                        if (!this.form.id || !this.policy.has_existing || this.policyReadonly) return false;
+                        if (this.policy.template_id) return true;
+
+                        return this.choiceChanged() || this.policySignature() !== this.policy.baseline;
+                    },
+
+                    /** Nhãn ngày cho các lựa chọn áp dụng (theo kỳ sao kê đang lưu của thẻ). */
+                    applyFromDates() {
+                        const start = this.form.statement_period_start || '';
+                        const end = this.form.statement_period_end || '';
+                        let next = '';
+                        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(end);
+                        if (m) {
+                            const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1));
+                            next = d.toISOString().slice(0, 10);
+                        }
+
+                        return { start: ccChoiceDate(start), end: ccChoiceDate(end), next: ccChoiceDate(next) };
                     },
 
                     /**
@@ -2425,6 +2495,9 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                     /** Trần chi tiết của một quy tắc; gộp các trần còn lại. */
                     ruleCapLine(rule) {
                         const parts = [];
+
+                        const threshold = this.policyEditor?.thresholdText(rule);
+                        if (threshold) parts.push(`khi ${threshold}`);
 
                         const minTx = optionalNumber(rule.min_transaction_amount);
                         if (minTx !== null && minTx > 0) parts.push(`chỉ GD từ ${ccMoneySuffixJoin(ccMoney(minTx))}`);

@@ -419,6 +419,9 @@ class CashbackQuotaService
         // quota rule một tỷ lệ riêng, nên phải so từng rule.
         $rate = Decimal::money($rule->cashback_percent);
 
+        // "Dự kiến" GIẢ ĐỊNH mọi điều kiện đã đạt — kể cả mốc chi danh mục `spend_from`
+        // (vd. Shopee 1tr với mốc 2tr vẫn tính 100k); phần còn thiếu hiện ở "Điều kiện của
+        // thẻ" (user chốt 26/11/2026).
         $expectedFromSpend = Decimal::isPositive($rate)
             ? Decimal::cashbackForSpend($scopeSpend, $rate)
             : '0.00';
@@ -1062,7 +1065,7 @@ class CashbackQuotaService
     /**
      * Khóa dedupe cho bảng dự kiến: một scope = một danh mục hoặc một combo.
      *
-     * @return array<string, string>  scope key ⇒ cashback dự kiến chưa snapshot
+     * @return array<string, string> scope key ⇒ cashback dự kiến chưa snapshot
      */
     private function projectionByScope(Collection $quotaRules, array $membersByCombo, array $totals): array
     {

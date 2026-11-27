@@ -10,6 +10,7 @@ use App\Models\CreditCard\UserCard;
 use App\Support\CreditCard\Decimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * CreditCardOverviewService — số liệu cho trang Tổng quan.
@@ -232,6 +233,9 @@ class CreditCardOverviewService
         // này, gom MỘT đợt để không N+1.
         $qualificationByPolicy = $this->qualificationsByPolicy($cards);
 
+        // "Mốc chi tiêu theo danh mục" (`spend_from` của quy tắc) — chỉ để hiển thị.
+        $thresholdsByPolicy = $this->categoryThresholdsByPolicy($cards);
+
         $result = [];
 
         foreach ($cards as $card) {
@@ -320,6 +324,10 @@ class CreditCardOverviewService
                 'has_period' => $period !== null,
                 'quota' => $quotas[$cardId] ?? null,
                 'spend_qualification' => $spendQualification,
+                'category_thresholds' => $policyId === null ? [] : $this->categoryThresholdProgress(
+                    $thresholdsByPolicy[$policyId] ?? [],
+                    $linesByCard[$cardId] ?? [],
+                ),
 
                 // --- Chỉ để dựng thanh tiến độ + vạch mốc tối thiểu ở Tổng quan ---
                 'eligible_spend' => $eligibleSpend,
@@ -443,6 +451,85 @@ class CreditCardOverviewService
             ->get()
             ->keyBy(fn (SpendQualification $qualification): int => (int) $qualification->policy_version_id)
             ->all();
+    }
+
+    /**
+     * Quy tắc có "mốc chi tiêu theo danh mục" (`spend_from` > 0) của policy version đang gắn
+     * với các thẻ — vd. MB JCB Platinum: Shopee 10% khi chi Shopee từ 2tr. Gom một đợt.
+     * Mốc KHÔNG phải điều kiện AND của cả kỳ: engine chỉ dùng nó để chọn mức hoàn của chính
+     * danh mục/combo đó ({@see CashbackCalculator}), nên ở đây cũng chỉ để hiển thị.
+     *
+     * @param  Collection<int, UserCard>  $cards
+     * @return array<int, list<array{label: string, percent: string, min_spend: string, category_ids: list<int>}>>
+     */
+    private function categoryThresholdsByPolicy(Collection $cards): array
+    {
+        $policyIds = $cards->pluck('current_policy_id')->filter()->map(fn ($id): int => (int) $id)->unique()->values()->all();
+        if ($policyIds === []) {
+            return [];
+        }
+
+        $db = DB::connection('creditcard');
+        $rules = $db->table('credit_card_policy_tier_categories as r')
+            ->join('credit_card_policy_tiers as t', 't.id', '=', 'r.tier_id')
+            ->whereIn('t.policy_id', $policyIds)
+            ->where('r.scope_type', 'category')->where('r.is_enabled', true)->where('r.spend_from', '>', 0)
+            ->orderBy('t.sort_order')->orderBy('r.sort_order')->orderBy('r.id')
+            ->get(['t.policy_id', 'r.category_id', 'r.combo_id', 'r.cashback_percent', 'r.spend_from']);
+        if ($rules->isEmpty()) {
+            return [];
+        }
+
+        $categoryNames = $db->table('credit_card_categories')->whereIn('id', $rules->pluck('category_id')->filter()->unique())->pluck('name', 'id');
+        $comboIds = $rules->pluck('combo_id')->filter()->unique();
+        $comboNames = $db->table('credit_card_category_combos')->whereIn('id', $comboIds)->pluck('name', 'id');
+        $comboMembers = $db->table('credit_card_category_combo_items')->whereIn('combo_id', $comboIds)->get(['combo_id', 'category_id'])
+            ->groupBy('combo_id')->map(fn ($items) => $items->pluck('category_id')->map(fn ($id): int => (int) $id)->all());
+
+        $out = [];
+        foreach ($rules as $rule) {
+            $isCombo = $rule->combo_id !== null;
+            $percent = rtrim(rtrim(number_format((float) $rule->cashback_percent, 3, ',', ''), '0'), ',');
+            $min = Decimal::money($rule->spend_from);
+            $key = ($isCombo ? 'c'.$rule->combo_id : 'k'.$rule->category_id).'|'.$min.'|'.$percent;
+            if (isset($out[(int) $rule->policy_id][$key])) {
+                continue; // cùng mốc lặp lại ở nhiều bậc
+            }
+            $out[(int) $rule->policy_id][$key] = [
+                'label' => $isCombo ? (string) ($comboNames[$rule->combo_id] ?? 'Combo') : (string) ($categoryNames[$rule->category_id] ?? 'Danh mục'),
+                'percent' => $percent,
+                'min_spend' => $min,
+                'category_ids' => $isCombo ? ($comboMembers[$rule->combo_id] ?? []) : [(int) $rule->category_id],
+            ];
+        }
+
+        return array_map('array_values', $out);
+    }
+
+    /**
+     * Đã chi của từng mốc trong kỳ hiện tại (tổng giao dịch thuộc danh mục/combo của mốc).
+     *
+     * @param  list<array{label: string, percent: string, min_spend: string, category_ids: list<int>}>  $thresholds
+     * @param  list<TransactionLine>  $lines
+     * @return list<array{label: string, percent: string, min_spend: string, actual_spend: string}>
+     */
+    private function categoryThresholdProgress(array $thresholds, array $lines): array
+    {
+        return array_map(function (array $threshold) use ($lines): array {
+            $actual = '0.00';
+            foreach ($lines as $line) {
+                if ($line->categoryId !== null && in_array($line->categoryId, $threshold['category_ids'], true)) {
+                    $actual = Decimal::add($actual, Decimal::money($line->amount));
+                }
+            }
+
+            return [
+                'label' => $threshold['label'],
+                'percent' => $threshold['percent'],
+                'min_spend' => $threshold['min_spend'],
+                'actual_spend' => $actual,
+            ];
+        }, $thresholds);
     }
 
     /**
@@ -633,7 +720,7 @@ class CreditCardOverviewService
         // việc có đủ điều kiện nhận cashback hay không là quyết định của engine lúc
         // chốt kỳ, và nó đã hiện riêng ở vạch Min-Spend trên thanh tiến độ.
         return $this->calculator->calculate(
-            rules: $usePreload ? $preload['rules'][(int) $tier->id] : $this->tiers->rulesForTier($tier),
+            rules: $this->assumeCategoryThresholdsMet($usePreload ? $preload['rules'][(int) $tier->id] : $this->tiers->rulesForTier($tier)),
             transactions: $lines,
             minTotalSpend: 0.0,
             maxCashbackPerPeriod: $tier->max_cashback_per_period === null
@@ -641,6 +728,39 @@ class CreditCardOverviewService
                 : (float) $tier->max_cashback_per_period,
             transactionCaps: $usePreload ? $preload['caps'][(int) $tier->id] : $this->tiers->transactionCapsForTier($tier),
         );
+    }
+
+    /**
+     * "Dự kiến" GIẢ ĐỊNH mọi điều kiện đã đạt (user chốt 26/11/2026) — kể cả "mốc chi theo
+     * danh mục": dải THẤP NHẤT của mỗi danh mục/combo nếu bắt đầu từ mốc > 0 (vd. MB JCB
+     * Platinum: Shopee 10% từ 2tr) được coi như áp từ 0, nên Shopee 1tr dự kiến 100k. Phần
+     * còn thiếu hiện riêng ở "Điều kiện của thẻ". Dải liền nhau từ 0 (BIDV 360: 2% dưới
+     * 10tr, 10% từ 10tr) là MỨC TỶ LỆ chứ không phải điều kiện ⇒ giữ nguyên. Chỉ ảnh hưởng
+     * số hiển thị; engine chốt kỳ vẫn áp mốc thật.
+     *
+     * @param  array<int, array<string, mixed>>  $rules
+     * @return array<int, array<string, mixed>>
+     */
+    private function assumeCategoryThresholdsMet(array $rules): array
+    {
+        $lowest = [];
+        foreach ($rules as $index => $rule) {
+            $scope = ! empty($rule['combo_id']) ? 'c'.$rule['combo_id'] : (empty($rule['category_id']) ? null : 'k'.$rule['category_id']);
+            if ($scope === null) {
+                continue; // fallback "danh mục còn lại"
+            }
+            if (! isset($lowest[$scope]) || (float) $rule['spend_from'] < (float) $rules[$lowest[$scope]]['spend_from']) {
+                $lowest[$scope] = $index;
+            }
+        }
+
+        foreach ($lowest as $index) {
+            if ((float) $rules[$index]['spend_from'] > 0) {
+                $rules[$index]['spend_from'] = 0.0;
+            }
+        }
+
+        return $rules;
     }
 
     /**

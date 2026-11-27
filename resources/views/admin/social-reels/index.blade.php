@@ -380,6 +380,13 @@
             </ul>
             <p class="text-gray-700">Hiện đang dùng: <b data-testid="pick-current">{{ $pickLabels[$pickMode] }}</b>, quota tối đa <b>{{ $pickMax }}</b> comment mỗi Reels.</p>
             <p class="text-xs text-gray-500">Reels đủ quota chuyển sang kho <b>Tạm ngưng do đủ quota</b> và không được chọn nữa. Tính comment đang chờ, đang đăng và đã đăng (không tính comment thử, comment lỗi).</p>
+            <p class="text-xs text-gray-500">Nếu mọi Reels đều đủ quota mà chưa có Reels mới, hệ thống tự nâng quota thêm {{ \App\Services\Social\ReelQuotaRescue::STEP }} comment, chọn ngẫu nhiên các Reels này để khách vẫn dùng được và báo Admin qua chuông. Khi thêm Reels mới, các Reels phục hồi tự về lại kho tạm ngưng.</p>
+            @if ($quotaMax > $pickMax)
+                <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900" data-testid="quota-rescue">
+                    <p class="font-semibold">⚠ Kho Reels đã hết quota{{ $rescueSince ? ' lúc '.$rescueSince->format('d/m H:i') : '' }}</p>
+                    <p class="text-xs mt-1">Đang tạm áp dụng <b>{{ $quotaMax }}</b> comment/Reels (quota đặt: {{ $pickMax }}, nâng thêm {{ $quotaMax - $pickMax }}), chọn ngẫu nhiên. Thêm Reels mới để đưa các Reels phục hồi về lại kho tạm ngưng.</p>
+                </div>
+            @endif
 
             @if ($canEditApi)
                 <form method="POST" action="{{ route('admin.social-reels.pick') }}" class="flex flex-wrap items-end gap-3">
@@ -407,7 +414,7 @@
 
         {{-- Danh sách: kho đang dùng và kho tạm ngưng do đủ quota (phân loại theo quota hiện tại) --}}
         @php
-            [$quotaFullReels, $inUseReels] = $reels->partition(fn ($r) => ($quotaUsed[$r->id] ?? 0) >= $pickMax);
+            [$quotaFullReels, $inUseReels] = $reels->partition(fn ($r) => ($quotaUsed[$r->id] ?? 0) >= $quotaMax);
             $reelGroups = [
                 ['testid' => 'reel-list-title', 'title' => '🎬 Kho Reels đang dùng', 'items' => $inUseReels, 'empty' => $reels->isEmpty() ? 'Chưa có Reels nào trong kho.' : 'Không còn Reels nào còn quota: tăng quota hoặc thêm Reels mới.'],
                 ['testid' => 'reel-quota-full-title', 'title' => '⛔ Kho Reels tạm ngưng do đủ quota', 'items' => $quotaFullReels, 'empty' => null],
@@ -434,8 +441,10 @@
                     @unless ($reel->is_active)
                         <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">Tạm dừng</span>
                     @endunless
-                    @if ($reelUsed >= $pickMax)
+                    @if ($reelUsed >= $quotaMax)
                         <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700" data-testid="reel-quota-full">Hết quota</span>
+                    @elseif ($reelUsed >= $pickMax)
+                        <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800" data-testid="reel-quota-rescued">Phục hồi tạm</span>
                     @endif
                     <b class="text-gray-800">{{ $reel->title ?: 'Reels #'.$reel->id }}</b>
                 </div>
@@ -443,7 +452,7 @@
                 <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
                     <span>Từ khoá: <b class="text-gray-700">{{ $reel->keywords ?: 'Reels chung' }}</b></span>
                     <span>💬 <b class="text-gray-700">{{ number_format($reel->usage_count, 0, ',', '.') }}</b> comment</span>
-                    <span data-testid="reel-quota">Quota: <b class="{{ $reelUsed >= $pickMax ? 'text-red-700' : 'text-gray-700' }}">{{ $reelUsed }}/{{ $pickMax }}</b></span>
+                    <span data-testid="reel-quota">Quota: <b class="{{ $reelUsed >= $quotaMax ? 'text-red-700' : 'text-gray-700' }}">{{ $reelUsed }}/{{ $quotaMax }}</b></span>
                     @if ($reel->last_comment_at)
                         <span>Lần cuối: {{ $reel->last_comment_at->format('d/m H:i') }}</span>
                     @endif

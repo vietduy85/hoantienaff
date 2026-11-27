@@ -158,6 +158,18 @@ class Transaction extends CreditCardModel
         return null;
     }
 
+    /**
+     * Lý do 0đ cần người dùng tự xử lý (hiện kèm dòng giao dịch). Lý do khác (dưới mức tối
+     * thiểu, chưa đạt điều kiện…) đã có tiến độ/MCC giải thích nên trả `null`.
+     */
+    public function ineligibleNotice(): ?string
+    {
+        return match ($this->ineligible_reason) {
+            self::REASON_NO_POLICY => 'Thẻ chưa có chính sách hoàn tiền — chọn chính sách ở Quản lý thẻ để tính tiền hoàn.',
+            default => null,
+        };
+    }
+
     public function userCard(): BelongsTo
     {
         return $this->belongsTo(UserCard::class, 'user_card_id');

@@ -65,6 +65,10 @@ class UserController extends Controller
             });
         }
 
+        if ($request->input('deletion') === 'requested') {
+            $query->whereNotNull('users.deletion_requested_at')->whereNull('users.closed_at');
+        }
+
         $sort = $request->input('sort');
         $sortByOrderValue = isset($sort) && in_array($sort, ['order_value_desc', 'order_value_asc']);
         $orderValueDirection = $sortByOrderValue ? (str_ends_with($sort, '_asc') ? 'asc' : 'desc') : null;
@@ -147,7 +151,9 @@ class UserController extends Controller
         $activity = $users->currentPage() === 1 ? $this->activityStats() : null;
         $totals = $users->currentPage() === 1 ? $this->userTotals() : null;
 
-        return view('admin.users.index', compact('users', 'activity', 'totals'));
+        $pendingDeletions = User::query()->whereNotNull('deletion_requested_at')->whereNull('closed_at')->count();
+
+        return view('admin.users.index', compact('users', 'activity', 'totals', 'pendingDeletions'));
     }
 
     /** Số ngày không hoạt động để tính là "không quay lại". */

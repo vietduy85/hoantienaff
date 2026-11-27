@@ -1,0 +1,83 @@
+# Graphify scan scope for HoanTien AFF (gitignore syntax; "!" re-includes).
+# Allowlist approach: ignore everything at the repo root, then re-include only real source.
+# Goal: architecture only. NEVER include secrets, dumps, logs, real data or generated files.
+
+/*
+!/app/
+!/routes/
+!/config/
+!/bootstrap/
+!/database/
+!/resources/
+!/affiliate-worker/
+!/tools/
+!/docs/
+!/public/
+
+# --- Generated / dependencies / caches ---
+bootstrap/cache/
+**/node_modules/
+vendor/
+public/*
+!public/sw.js
+resources/**/*.min.js
+# End-user guide articles (content, not architecture)
+resources/content/guides/
+
+# --- Data, dumps, documents with real data ---
+database/data/
+*.sql
+*.sqlite
+*.db
+*.db-journal
+*.zip
+*.pdf
+*.log
+*.err
+*.old
+*.txt
+
+# --- Sidecar tools: keep source only (browser profiles hold login cookies) ---
+tools/reel-bot/profile/
+tools/reel-bot/profiles/
+tools/reel-bot/shots/
+tools/reel-bot/.env*
+tools/reel-bot/*.ps1
+tools/reel-bot/*.vbs
+tools/reel-bot/*.bat
+affiliate-worker/storage/
+affiliate-worker/tests/
+affiliate-worker/curl
+affiliate-worker/*.bat
+affiliate-worker/**/*.png
+affiliate-worker/**/*.html
+
+# --- Docs: keep architecture/business docs; drop incident logs, audits and files with real tokens/credentials ---
+docs/BUG_AUDIT_*
+docs/FAST_MODE_*
+docs/OPCACHE_*
+docs/PERFORMANCE_*
+docs/PRODUCTDATA_AUDIT_*
+docs/FULL_LINK_GENERATION_FORENSIC_*
+docs/FACEBOOK_COMMENT_VISIBILITY_AUDIT.md
+docs/api-endpoints.md
+docs/deployment.md
+docs/development-setup.md
+docs/troubleshooting.md
+docs/known-issues.md
+docs/CREDIT_CARD_*_REPORT.md
+docs/CREDIT_CARD_*_AUDIT*.md
+docs/CREDIT_CARD_QUOTA_TICK_REVIEW.md
+docs/CREDIT_CARD_MSB_ONLINE_800K_CAP_INVESTIGATION.md
+docs/CREDIT_CARD_PHASE_1A_IMPLEMENTATION.md
+docs/CREDIT_CARD_POLICY_COVERAGE_STATUS.md
+docs/ui/
+# Generated from the graph itself (would be circular)
+docs/ARCHITECTURE_MAP.md
+docs/modules/
+
+# --- Always: secrets ---
+.env
+.env.*
+*.pem
+*.key

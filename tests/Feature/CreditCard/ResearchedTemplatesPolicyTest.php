@@ -6,7 +6,9 @@ use App\Models\CreditCard\Bank;
 use App\Models\CreditCard\Category;
 use App\Models\CreditCard\CategoryCombo;
 use App\Models\CreditCard\PolicyTemplate;
+use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\PolicyTierCategory;
+use App\Models\CreditCard\SpendQualification;
 use App\Models\CreditCard\StatementPeriod;
 use App\Models\CreditCard\Transaction;
 use App\Models\CreditCard\UserCard;
@@ -93,8 +95,8 @@ class ResearchedTemplatesPolicyTest extends TestCase
                     'cap' => '500000.00',
                     'fallback' => ['percent' => '0.000', 'counts_cap' => false, 'min_tx' => null],
                     'rules' => [
-                        ['cat' => 'shopee', 'percent' => '10.000', 'from' => '2000000.00', 'counts_cap' => true],
-                        ['cat' => 'tiktok', 'percent' => '10.000', 'from' => '2000000.00', 'counts_cap' => true],
+                        ['cat' => 'shopee', 'percent' => '10.000', 'from' => '2000000.00', 'counts_cap' => true, 'cap_cat' => 500000],
+                        ['cat' => 'tiktok', 'percent' => '10.000', 'from' => '2000000.00', 'counts_cap' => true, 'cap_cat' => 500000],
                     ],
                 ],
             ],
@@ -841,14 +843,14 @@ class ResearchedTemplatesPolicyTest extends TestCase
                     'name' => 'Toàn bộ chi tiêu hợp lệ',
                     'min' => 0,
                     'max' => null,
-                    'cap' => '1000000.00',
-                    'fallback' => ['percent' => '0.300', 'counts_cap' => true, 'min_tx' => null],
+                    'cap' => '500000.00',
+                    'fallback' => ['percent' => '0.000', 'counts_cap' => true, 'min_tx' => null],
                     'rules' => [
-                        ['cat' => 'y-te-benh-vien', 'percent' => '8.000', 'counts_cap' => true],
-                        ['cat' => 'giao-duc-hoc-phi', 'percent' => '8.000', 'counts_cap' => true],
-                        ['cat' => 'am-thuc-an-uong', 'percent' => '5.000', 'counts_cap' => true],
-                        ['cat' => 'goi-xe-di-chuyen', 'percent' => '5.000', 'counts_cap' => true],
-                        ['cat' => 'bao-hiem', 'percent' => '3.000', 'counts_cap' => true],
+                        ['cat' => 'y-te-benh-vien', 'percent' => '5.000', 'counts_cap' => true],
+                        ['cat' => 'giao-duc-hoc-phi', 'percent' => '3.000', 'counts_cap' => true],
+                        ['cat' => 'am-thuc-an-uong', 'percent' => '3.000', 'counts_cap' => true],
+                        ['cat' => 'goi-xe-di-chuyen', 'percent' => '10.000', 'counts_cap' => true],
+                        ['cat' => 'bao-hiem', 'percent' => '2.000', 'counts_cap' => true],
                     ],
                 ],
             ],
@@ -1402,6 +1404,60 @@ class ResearchedTemplatesPolicyTest extends TestCase
         // Chạy lại: blueprint không còn là cấu hình cũ ⇒ không tạo version 3.
         $migration->up();
         $this->assertSame($v2->id, $template->fresh()->currentBlueprint()->id);
+    }
+
+    #[Test]
+    public function mb_jcb_platinum_2026_10_terms_gate_other_spend_2m_and_reach_unmodified_cards_only(): void
+    {
+        $plain = $this->makeCardWithTemplate('mb-jcb-platinum');
+        $custom = $this->makeCardWithTemplate('mb-jcb-platinum');
+        $customPolicy = (int) $custom->fresh()->current_policy_id;
+        PolicyTierCategory::query()->whereIn('tier_id', PolicyTier::query()->where('policy_id', $customPolicy)->pluck('id'))
+            ->where('category_id', $this->categoryBySlug('tiktok')->id)->update(['cashback_percent' => '8.000']);
+
+        $migration = require base_path('database/migrations/creditcard/2026_11_26_000001_apply_mb_jcb_platinum_2026_10_terms.php');
+        $migration->up();
+
+        $blueprint = $this->seededTemplate('mb-jcb-platinum')->currentBlueprint();
+        $this->assertTrue(SpendQualification::query()->where('policy_version_id', $blueprint->id)->exists());
+        $this->assertTrue(SpendQualification::query()->where('policy_version_id', $plain->fresh()->current_policy_id)->exists());
+        $this->assertFalse(SpendQualification::query()->where('policy_version_id', $customPolicy)->exists(), 'Thẻ đã chỉnh riêng không bị đụng.');
+
+        $period = $this->periods->resolvePeriodForDate($plain, CarbonImmutable::parse('2026-11-10'));
+        $this->addTxn($plain, $period, '2026-11-03', '2000000', $this->categoryBySlug('shopee'));
+        $this->addTxn($plain, $period, '2026-11-04', '2000000', $this->categoryBySlug('tiktok'));
+        $this->addTxn($plain, $period, '2026-11-05', '1500000', $this->categoryBySlug('am-thuc-an-uong'));
+        $this->addTxn($plain, $period, '2026-11-05', '900000', $this->categoryBySlug('chi-tieu-khong-hoan-tien'));
+        $this->records->calculatePeriod($plain, $period);
+        $this->assertSame('0.00', $period->refresh()->total_cashback, 'Lĩnh vực khác 1,5tr (không tính Shopee/TikTok/không hoàn) ⇒ chưa đạt 2tr.');
+
+        // Gọi xe & di chuyển vẫn tính vào lĩnh vực khác (phương án user chọn).
+        $this->addTxn($plain, $period, '2026-11-06', '500000', $this->categoryBySlug('goi-xe-di-chuyen'));
+        $this->records->calculatePeriod($plain, $period);
+        $this->assertSame('400000.00', $period->refresh()->total_cashback);
+
+        // Chạy lại: không nhân đôi điều kiện.
+        $migration->up();
+        $this->assertSame(1, SpendQualification::query()->where('policy_version_id', $blueprint->id)->count());
+    }
+
+    #[Test]
+    public function mb_jcb_platinum_shopee_2m_alone_earns_10_percent_without_tiktok(): void
+    {
+        $card = $this->makeCardWithTemplate('mb-jcb-platinum');
+        (require base_path('database/migrations/creditcard/2026_11_26_000001_apply_mb_jcb_platinum_2026_10_terms.php'))->up();
+        $card->refresh();
+        $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-11-10'));
+        $this->addTxn($card, $period, '2026-11-03', '2500000', $this->categoryBySlug('shopee'));
+        $this->addTxn($card, $period, '2026-11-04', '1000000', $this->categoryBySlug('tiktok'));
+        $this->addTxn($card, $period, '2026-11-05', '2000000', $this->categoryBySlug('am-thuc-an-uong'));
+
+        $this->records->calculatePeriod($card, $period);
+
+        // Mốc 2tr đo trên doanh số TỪNG sàn: Shopee 2,5tr ⇒ 10%; TikTok 1tr chưa đủ ⇒ 0.
+        $this->assertSame('250000.00', $this->snapshotAmount($card, $period, 'shopee'));
+        $this->assertSame('0.00', $this->snapshotAmount($card, $period, 'tiktok'));
+        $this->assertSame('250000.00', $period->refresh()->total_cashback);
     }
 
     #[Test]
@@ -2069,10 +2125,11 @@ class ResearchedTemplatesPolicyTest extends TestCase
     }
 
     #[Test]
-    public function eximbank_cashback_applies_category_rates_03_fallback_and_1m_cap(): void
+    public function eximbank_cashback_applies_2026_09_rates_zero_fallback_and_500k_cap(): void
     {
         $card = $this->makeCardWithTemplate('eximbank-visa-platinum-cashback');
         $period = $this->periods->resolvePeriodForDate($card, CarbonImmutable::parse('2026-10-10'));
+        $this->addTxn($card, $period, '2026-10-04', '1000000', $this->categoryBySlug('goi-xe-di-chuyen'));
         $this->addTxn($card, $period, '2026-10-05', '1000000', $this->categoryBySlug('y-te-benh-vien'));
         $this->addTxn($card, $period, '2026-10-06', '1000000', $this->categoryBySlug('am-thuc-an-uong'));
         $this->addTxn($card, $period, '2026-10-07', '1000000', $this->categoryBySlug('bao-hiem'));
@@ -2080,19 +2137,19 @@ class ResearchedTemplatesPolicyTest extends TestCase
 
         $this->records->calculatePeriod($card, $period);
 
-        // 8% + 5% + 3% + 0,3% của 1 triệu mỗi giao dịch.
-        $this->assertSame('80000.00', $this->snapshotAmount($card, $period, 'y-te-benh-vien'));
-        $this->assertSame('50000.00', $this->snapshotAmount($card, $period, 'am-thuc-an-uong'));
-        $this->assertSame('30000.00', $this->snapshotAmount($card, $period, 'bao-hiem'));
-        $this->assertSame('0.300', $this->snapshotPercent($card, $period, 'xang-dau'));
-        $this->assertSame('3000.00', $this->snapshotAmount($card, $period, 'xang-dau'));
-        $this->assertSame('163000.00', $period->refresh()->total_cashback);
+        // Thể lệ 01/09/2026: taxi 10%, bệnh viện 5%, nhà hàng 3%, bảo hiểm 2%, khác 0%.
+        $this->assertSame('100000.00', $this->snapshotAmount($card, $period, 'goi-xe-di-chuyen'));
+        $this->assertSame('50000.00', $this->snapshotAmount($card, $period, 'y-te-benh-vien'));
+        $this->assertSame('30000.00', $this->snapshotAmount($card, $period, 'am-thuc-an-uong'));
+        $this->assertSame('20000.00', $this->snapshotAmount($card, $period, 'bao-hiem'));
+        $this->assertSame('0.00', $this->snapshotAmount($card, $period, 'xang-dau'));
+        $this->assertSame('200000.00', $period->refresh()->total_cashback);
 
         $this->addTxn($card, $period, '2026-10-09', '20000000', $this->categoryBySlug('giao-duc-hoc-phi'));
         $this->records->calculatePeriod($card, $period);
 
-        // Thô 163.000 + 1.600.000 ⇒ trần 1.000.000đ.
-        $this->assertSame('1000000.00', $period->refresh()->total_cashback);
+        // Thô 200.000 + 600.000 ⇒ trần 500.000đ/tháng.
+        $this->assertSame('500000.00', $period->refresh()->total_cashback);
     }
 
     #[Test]

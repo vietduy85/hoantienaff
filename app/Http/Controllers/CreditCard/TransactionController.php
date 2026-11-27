@@ -195,6 +195,7 @@ class TransactionController extends Controller
             'cashback_percent' => $t->cashback_percent_snapshot === null ? null : (float) $t->cashback_percent_snapshot,
             'is_eligible' => $t->is_eligible,
             'ineligible_reason' => $t->ineligible_reason,
+            'ineligible_notice' => $t->ineligibleNotice(),
             // ⚠ MCC làm mất/giảm cashback (lịch sử giao dịch hiện kèm lý do).
             'mcc_warning' => $t->mccWarning(),
         ];

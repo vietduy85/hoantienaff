@@ -260,32 +260,32 @@ return [
         'source_doc' => 'mb_ultimate_jcb',
         'source_page' => '1',
         'rows' => [
+            // Thể lệ áp dụng từ 09/10/2026 (cập nhật 26/11/2026): tối đa 400.000đ MỖI lĩnh vực.
             'Y tế' => [
                 [
                     'pct' => 10,
-                    'cap' => 800000,
+                    'cap' => 400000,
                     'cap_period' => 'kỳ sao kê',
                     'cap_unit' => 'VND',
-                    'cond' => 'Chi tiêu tại các lĩnh vực Bảo hiểm, Y tế, Giáo dục',
+                    'cond' => 'Khi doanh số lĩnh vực khác từ 2.000.000đ/kỳ; tổng 3 lĩnh vực Bảo hiểm, Y tế, Giáo dục tối đa 800.000đ/kỳ sao kê',
                 ],
             ],
             'Giáo dục' => [
                 [
                     'pct' => 10,
-                    'cap' => 800000,
+                    'cap' => 400000,
                     'cap_period' => 'kỳ sao kê',
                     'cap_unit' => 'VND',
-                    'cond' => 'Chi tiêu tại các lĩnh vực Bảo hiểm, Y tế, Giáo dục',
+                    'cond' => 'Khi doanh số lĩnh vực khác từ 2.000.000đ/kỳ; tổng 3 lĩnh vực Bảo hiểm, Y tế, Giáo dục tối đa 800.000đ/kỳ sao kê',
                 ],
             ],
             'Bảo hiểm' => [
                 [
                     'pct' => 10,
-                    'cap' => 800000,
+                    'cap' => 400000,
                     'cap_period' => 'kỳ sao kê',
                     'cap_unit' => 'VND',
-                    'cond' => 'Chi tiêu tại các lĩnh vực Bảo hiểm, Y tế, Giáo dục',
-                    'exc' => 'Riêng lĩnh vực Bảo hiểm tối đa 400.000đ/kỳ sao kê (trong tổng hạn mức 800.000đ)',
+                    'cond' => 'Khi doanh số lĩnh vực khác từ 2.000.000đ/kỳ; tổng 3 lĩnh vực Bảo hiểm, Y tế, Giáo dục tối đa 800.000đ/kỳ sao kê',
                 ],
             ],
         ],
@@ -2002,12 +2002,13 @@ return [
     'eximbank-visa-platinum-cashback' => [
         'source_page' => '1',
         'rows' => [
-            'Bệnh viện' => [['pct' => 8, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
-            'Giáo dục' => [['pct' => 8, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
-            'Nhà hàng, quán ăn, quán bar' => [['pct' => 5, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
-            'Taxi, gọi xe công nghệ (Grab, Be, Mai Linh, Vinasun…)' => [['pct' => 5, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
-            'Bảo hiểm' => [['pct' => 3, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
-            'Chi tiêu khác' => [['pct' => 0.3, 'cap' => 1000000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 1.000.000đ/tháng dương lịch; mức tối thiểu để được hoàn 100.000đ/tháng.']],
+            // Thể lệ hiệu lực 01/09/2026 (cập nhật 26/11/2026).
+            'Bệnh viện' => [['pct' => 5, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 500.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Giáo dục' => [['pct' => 3, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 500.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Nhà hàng, quán ăn, quán bar' => [['pct' => 3, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 500.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Taxi, gọi xe công nghệ (Grab, Be, Mai Linh, Vinasun…)' => [['pct' => 10, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 500.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Bảo hiểm' => [['pct' => 2, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Tổng hoàn tối đa 500.000đ/tháng dương lịch cho mọi loại chi tiêu.']],
+            'Chi tiêu khác' => [['pct' => 0, 'cap' => 500000, 'cap_period' => 'tháng', 'cap_unit' => 'VND', 'cond' => 'Không hoàn; mức tối thiểu để được hoàn 100.000đ/tháng.']],
         ],
     ],
 

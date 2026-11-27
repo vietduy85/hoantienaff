@@ -7,6 +7,7 @@ use App\Models\CreditCard\CategoryCombo;
 use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\PolicyTierCategory;
 use App\Models\CreditCard\SpendQualificationCondition;
+use App\Services\CreditCard\CardPolicySaveService;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -29,6 +30,7 @@ use Illuminate\Validation\Validator;
  *   policy.effective_from  date      ngày hiệu lực (mặc định hôm nay)
  *   policy.name            string    tên policy của thẻ
  *   policy.tiers           array     cấu hình đã sửa; thiếu = giữ nguyên bản clone
+ *   policy.apply_from      string    current|next|all — đổi chính sách áp từ kỳ nào
  *
  * Quyền chọn mẫu (system / của chính mình) KHÔNG kiểm ở đây: đó là luật nghiệp vụ
  * của `PolicyService::cloneUserTemplate()` và nhân bản nó ra FormRequest sẽ tạo
@@ -65,6 +67,8 @@ trait ValidatesCardPolicySelection
             "{$prefix}policy.choices" => ['sometimes', 'nullable', 'array', 'max:10'],
             "{$prefix}policy.choices.*" => ['string', 'max:60'],
             "{$prefix}policy.choice_from" => ['sometimes', 'nullable', Rule::in(['current', 'next'])],
+            // Đổi chính sách trên thẻ đã có chính sách: áp từ kỳ hiện tại / kỳ sau / tất cả các kỳ.
+            "{$prefix}policy.apply_from" => ['sometimes', 'nullable', Rule::in(CardPolicySaveService::APPLY_MODES)],
 
             // Điều kiện hoàn tiền đặc biệt (SpendQualification) — khối này CHỈ
             // được gửi khi form đang chỉnh một bộ điều kiện ĐÃ CÓ (meta đã hydrate).
@@ -217,6 +221,10 @@ trait ValidatesCardPolicySelection
 
         if (isset($policy['tiers']) && is_array($policy['tiers'])) {
             $selection['tiers'] = array_values($policy['tiers']);
+        }
+
+        if (isset($policy['apply_from']) && in_array($policy['apply_from'], CardPolicySaveService::APPLY_MODES, true)) {
+            $selection['apply_from'] = $policy['apply_from'];
         }
 
         if (isset($policy['choices']) && is_array($policy['choices'])) {

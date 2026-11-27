@@ -119,6 +119,51 @@
             </div>
         </div>
 
+        {{-- Yêu cầu xoá tài khoản --}}
+        @if ($user->closed_at)
+            <div class="rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700" data-testid="account-closed">
+                <span class="inline-block rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-700">Đã xoá</span>
+                Tài khoản đã đóng lúc <span class="whitespace-nowrap">{{ $user->closed_at->format('H:i d/m/Y') }}</span>: thông tin cá nhân đã xoá, không đăng nhập được. Sổ ví, đơn, lệnh rút vẫn giữ.
+            </div>
+        @elseif ($user->deletion_requested_at)
+            <div class="rounded-2xl border border-red-200 bg-red-50 p-4 sm:p-5 text-sm text-red-800 space-y-3" data-testid="deletion-request">
+                <div>
+                    <span class="font-semibold">Người dùng yêu cầu xoá tài khoản</span>
+                    lúc <span class="whitespace-nowrap">{{ $user->deletion_requested_at->format('H:i d/m/Y') }}</span>.
+                </div>
+                @php
+                    $deletionWarnings = array_filter([
+                        (float) $user->wallet_balance > 0 ? 'Ví còn '.number_format((float) $user->wallet_balance, 0, ',', '.').' đ' : null,
+                        $stats['pending_withdrawal'] > 0 ? 'Lệnh rút đang chờ '.number_format($stats['pending_withdrawal'], 0, ',', '.').' đ' : null,
+                        $stats['pending_cashback'] > 0 ? 'Tiền chờ về '.number_format($stats['pending_cashback'], 0, ',', '.').' đ' : null,
+                    ]);
+                @endphp
+                @if ($deletionWarnings)
+                    <ul class="list-disc pl-5 font-medium">
+                        @foreach ($deletionWarnings as $w)
+                            <li>{{ $w }}</li>
+                        @endforeach
+                    </ul>
+                @else
+                    <div>Không còn số dư, lệnh rút hay tiền chờ về.</div>
+                @endif
+                <div class="text-red-700">Duyệt sẽ xoá tên, SĐT, Zalo, ngân hàng, ảnh, Google ID, thiết bị nhận thông báo, kết nối bot và khoá đăng nhập. Email, sổ ví, đơn, lệnh rút được giữ. Không hoàn tác được.</div>
+                @role('Admin')
+                    <div class="flex flex-wrap gap-2">
+                        <form method="POST" action="{{ route('admin.users.close-account', $user) }}"
+                              onsubmit="return confirm('Đóng tài khoản này? Thông tin cá nhân sẽ bị xoá và không hoàn tác được.')">
+                            @csrf
+                            <button type="submit" class="inline-flex min-h-[44px] items-center rounded-lg bg-red-600 px-4 font-semibold text-white hover:bg-red-700">Duyệt: ẩn danh + khoá</button>
+                        </form>
+                        <form method="POST" action="{{ route('admin.users.reject-deletion', $user) }}">
+                            @csrf
+                            <button type="submit" class="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 font-semibold text-gray-700 hover:bg-gray-50">Từ chối</button>
+                        </form>
+                    </div>
+                @endrole
+            </div>
+        @endif
+
         {{-- Wallet & Stats --}}
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">

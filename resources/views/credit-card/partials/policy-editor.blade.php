@@ -463,8 +463,9 @@
         <header class="px-4 sm:px-5 py-3.5 border-b border-gray-100">
             <h3 class="font-semibold text-gray-800 text-sm">Điều kiện hoàn tiền đặc biệt</h3>
             <p class="text-xs text-gray-500 mt-0.5">
-                Mọi điều kiện gộp bằng <b>AND</b>. Để được hoàn tiền, chi tiêu <b>thực tế</b> của kỳ sao kê
+                Điều kiện chung gộp bằng <b>AND</b>. Để được hoàn tiền, chi tiêu <b>thực tế</b> của kỳ sao kê
                 phải đạt đủ các điều kiện này (không phải tiền hoàn, không phải hạn mức).
+                <span x-show="{{ $p }}categoryThresholds().length > 0">Mốc chi tiêu theo danh mục (bên dưới) chỉ áp cho từng danh mục.</span>
             </p>
         </header>
 
@@ -491,7 +492,8 @@
 
         <template x-if="{{ $p }}spend_qualification == null">
             <div class="px-4 sm:px-5 py-6 text-center">
-                <p class="text-sm text-gray-500">Không sử dụng điều kiện hoàn tiền đặc biệt.</p>
+                <p class="text-sm text-gray-500"
+                   x-text="{{ $p }}categoryThresholds().length > 0 ? 'Không có điều kiện chung cho cả kỳ.' : 'Không sử dụng điều kiện hoàn tiền đặc biệt.'"></p>
             </div>
         </template>
 
@@ -574,6 +576,77 @@
                 </div>
             </div>
         </template>
+
+        {{-- ═══ MỐC CHI TIÊU THEO DANH MỤC ═══ (26/11/2026)
+             Hiện `spend_from`/`spend_to` của từng quy tắc (vd. MB JCB Platinum: Shopee 10% khi
+             chi Shopee từ 2tr). KHÔNG phải gate AND: mốc chỉ quyết định quy tắc của chính danh
+             mục đó. Ô nhập ghi thẳng vào quy tắc ⇒ payload/engine không đổi. --}}
+        <div class="border-t border-gray-100" data-testid="category-thresholds"
+             x-show="{{ $p }}categoryThresholds().length > 0 || (!{{ $p }}viewMode && {{ $p }}thresholdCandidates().length > 0)">
+            <div class="px-4 sm:px-5 pt-4 pb-1">
+                <h4 class="text-sm font-semibold text-gray-800">Mốc chi tiêu theo danh mục</h4>
+                <p class="text-xs text-gray-500 mt-0.5">
+                    Mỗi mốc chỉ quyết định mức hoàn của chính danh mục đó (đo trên tổng chi danh mục trong kỳ);
+                    các danh mục khác <b>không</b> bị ảnh hưởng.
+                </p>
+            </div>
+
+            <ul class="divide-y divide-gray-100">
+                <template x-for="th in {{ $p }}categoryThresholds()" :key="th.key">
+                    <li class="px-4 sm:px-5 py-3 space-y-3">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="text-sm font-medium text-gray-800 break-words">
+                                    <span x-text="{{ $p }}thresholdRuleLabel(th.rule)"></span>
+                                    <span class="whitespace-nowrap font-semibold text-emerald-700"
+                                          x-text="'hoàn ' + ({{ $p }}num(th.rule.cashback_percent) ?? 0) + '%'"></span>
+                                    <span class="whitespace-nowrap text-xs font-normal text-gray-400" x-show="{{ $p }}tiers.length > 1"
+                                          x-text="'· ' + (th.tier.name || ('Bậc ' + (th.ti + 1)))"></span>
+                                </p>
+                                <p class="mt-0.5 text-xs text-gray-600 break-words"
+                                   x-text="{{ $p }}thresholdText(th.rule) ? 'Áp dụng khi ' + {{ $p }}thresholdText(th.rule) + '.' : 'Nhập mốc chi tiêu bên dưới.'"></p>
+                            </div>
+                            <button type="button" @click="{{ $p }}removeCategoryThreshold(th.rule)" x-show="!{{ $p }}viewMode"
+                                    class="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-lg text-gray-400 hover:bg-rose-50 hover:text-rose-600"
+                                    aria-label="Bỏ mốc chi tiêu của danh mục">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="grid gap-3 sm:grid-cols-2" x-show="!{{ $p }}viewMode">
+                            <div class="min-w-0">
+                                <label class="block text-sm font-medium text-gray-700">Chi danh mục trong kỳ từ</label>
+                                <x-credit-card.money-input expr="th.rule.spend_from"
+                                    disabled-expr="{{ $p }}viewMode"
+                                    class="mt-1 block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-gray-50 disabled:text-gray-500" />
+                            </div>
+                            <div class="min-w-0">
+                                <label class="block text-sm font-medium text-gray-700">Đến dưới <span class="font-normal text-gray-400">(trống = không giới hạn)</span></label>
+                                <x-credit-card.money-input expr="th.rule.spend_to" placeholder="Không giới hạn"
+                                    disabled-expr="{{ $p }}viewMode"
+                                    class="mt-1 block w-full rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-gray-50 disabled:text-gray-500" />
+                            </div>
+                        </div>
+                    </li>
+                </template>
+            </ul>
+
+            <div class="px-4 sm:px-5 py-3 border-t border-gray-100 flex flex-col gap-2 sm:flex-row sm:items-center"
+                 x-show="!{{ $p }}viewMode && {{ $p }}thresholdCandidates().length > 0">
+                <select x-model="{{ $p }}thresholdPick" aria-label="Chọn quy tắc để thêm mốc chi tiêu"
+                        class="block w-full sm:max-w-xs min-h-[44px] rounded-xl border-gray-300 text-sm shadow-sm focus:border-emerald-500 focus:ring-emerald-500">
+                    <option value="">— Chọn quy tắc —</option>
+                    <template x-for="c in {{ $p }}thresholdCandidates()" :key="c.key">
+                        <option :value="c.key" x-text="c.label"></option>
+                    </template>
+                </select>
+                <button type="button" @click="{{ $p }}addCategoryThreshold()" :disabled="{{ $p }}thresholdPick === ''"
+                        class="inline-flex items-center justify-center h-11 px-3.5 rounded-xl border border-dashed border-emerald-300 text-emerald-700 text-xs font-semibold hover:bg-emerald-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                    ＋ Thêm mốc chi tiêu theo danh mục
+                </button>
+            </div>
+        </div>
     </div>
     @endif
 
@@ -653,6 +726,10 @@
                     : [],
             })),
             source_template_id: value.source_template_id ?? null,
+            // Tên/ghi chú của bộ điều kiện: không có ô nhập nhưng phải mang theo khi lưu,
+            // server ghi đè cả hai (vắng = xoá).
+            name: value.name ?? null,
+            note: value.note ?? null,
         };
     }
 
@@ -741,6 +818,10 @@
                             // là mất cấu hình cũ. Mang theo ⇒ mở lại vẫn y nguyên.
                             spend_from: rule.spend_from ?? 0,
                             spend_to: rule.spend_to ?? '',
+                            // Chỉ dùng cho UI: rule đang hiện trong "Mốc chi tiêu theo danh mục"
+                            // (giữ hiện cả khi đang gõ dở về 0). Không gửi lên server.
+                            ui_threshold: Number(rule.spend_from ?? 0) > 0
+                                || (rule.spend_to !== null && rule.spend_to !== undefined && rule.spend_to !== ''),
                             is_enabled: rule.is_enabled !== false,
                             note: rule.note ?? null,
                             cashback_percent: rule.cashback_percent ?? 0,
@@ -918,6 +999,87 @@
                 return Number.isFinite(parsed) ? parsed : null;
             },
 
+            // ══ MỐC CHI TIÊU THEO DANH MỤC ══
+            // Là `spend_from`/`spend_to` của TỪNG quy tắc (engine đo trên tổng chi của chính
+            // danh mục/combo đó trong kỳ). KHÁC điều kiện đặc biệt: không chặn danh mục khác.
+            // Chỉ là cách hiển thị/nhập, số liệu vẫn nằm trong quy tắc như trước.
+
+            thresholdRuleLabel(rule) {
+                return rule.target_scope === 'combo' ? this.comboLabel(rule.combo_id) : this.categoryLabel(rule.category_id);
+            },
+
+            /** Câu mô tả mốc của một quy tắc, hoặc null nếu quy tắc không có mốc. */
+            thresholdText(rule) {
+                if (!rule || rule.target_scope === 'other') return null;
+
+                const from = this.num(rule.spend_from) ?? 0;
+                const to = this.num(rule.spend_to);
+                if (from <= 0 && to === null) return null;
+
+                const money = (value) => ccMoneyVnd(value);
+                const range = from > 0 && to !== null
+                    ? `từ ${money(from)} đến dưới ${money(to)}`
+                    : (from > 0 ? `từ ${money(from)}` : `dưới ${money(to)}`);
+                const what = rule.target_scope === 'combo'
+                    ? `tổng chi các danh mục trong combo ${this.thresholdRuleLabel(rule)}`
+                    : `chi ${this.thresholdRuleLabel(rule)}`;
+
+                return `${what} trong kỳ ${range}`;
+            },
+
+            // Hàm thường, KHÔNG dùng getter: `systemPolicyEditor()` spread state này nên
+            // getter sẽ bị chốt giá trị lúc khởi tạo.
+            /** Các quy tắc đang có mốc (hoặc vừa được thêm mốc), theo thứ tự bậc → quy tắc. */
+            categoryThresholds() {
+                const items = [];
+                this.tiers.forEach((tier, ti) => {
+                    (tier.rules ?? []).forEach((rule, ri) => {
+                        if (rule.target_scope === 'other' || rule.is_enabled === false) return;
+                        if (!rule.ui_threshold && this.thresholdText(rule) === null) return;
+                        items.push({ key: `${ti}-${ri}`, ti, tier, rule });
+                    });
+                });
+
+                return items;
+            },
+
+            /** Quy tắc có thể thêm mốc: danh mục/combo đã chọn, chưa có mốc. */
+            thresholdCandidates() {
+                const items = [];
+                this.tiers.forEach((tier, ti) => {
+                    (tier.rules ?? []).forEach((rule, ri) => {
+                        if (rule.target_scope === 'other' || rule.is_enabled === false || rule.ui_threshold) return;
+                        if (this.thresholdText(rule) !== null) return;
+                        const target = rule.target_scope === 'combo' ? rule.combo_id : rule.category_id;
+                        if (target === '' || target === null || target === undefined) return;
+                        items.push({ key: `${ti}-${ri}`, rule, label: this.thresholdOptionLabel(tier, ti, rule) });
+                    });
+                });
+
+                return items;
+            },
+
+            thresholdOptionLabel(tier, ti, rule) {
+                const prefix = this.tiers.length > 1 ? `${tier.name || 'Bậc ' + (ti + 1)} · ` : '';
+
+                return `${prefix}${this.thresholdRuleLabel(rule)} ${this.num(rule.cashback_percent) ?? 0}%`;
+            },
+
+            thresholdPick: '',
+
+            addCategoryThreshold() {
+                const found = this.thresholdCandidates().find((item) => item.key === this.thresholdPick);
+                if (!found) return;
+                found.rule.ui_threshold = true;
+                this.thresholdPick = '';
+            },
+
+            removeCategoryThreshold(rule) {
+                rule.spend_from = 0;
+                rule.spend_to = '';
+                rule.ui_threshold = false;
+            },
+
             // ══ ĐIỀU KIỆN HOÀN TIỀN ĐẶC BIỆT ══
 
             // Đổi nguồn trong dropdown: '' (không dùng) | 'existing' (giữ nguyên) | id mẫu.
@@ -1042,6 +1204,8 @@
                     .filter((condition) => condition.type === 'other' || condition.category_id !== null);
 
                 const payload = { conditions };
+                if (this.spend_qualification.name) payload.name = this.spend_qualification.name;
+                if (this.spend_qualification.note) payload.note = this.spend_qualification.note;
 
                 const sourceId = this.spend_qualification.source_template_id ?? null;
                 if (sourceId !== null && sourceId !== '' && sourceId !== undefined) {

@@ -6,6 +6,18 @@
     </x-slot>
 
     <div class="py-6 px-4 max-w-7xl mx-auto space-y-4">
+        @if (request('deletion') === 'requested')
+            <div class="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                Đang lọc: người dùng yêu cầu xoá tài khoản, chờ duyệt.
+                <a href="{{ route('admin.users.index') }}" class="inline-flex min-h-[44px] items-center font-semibold underline">Bỏ lọc</a>
+            </div>
+        @elseif (($pendingDeletions ?? 0) > 0)
+            <a href="{{ route('admin.users.index', ['deletion' => 'requested']) }}" data-testid="pending-deletions"
+               class="flex min-h-[44px] items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 hover:bg-red-100">
+                {{ $pendingDeletions }} yêu cầu xoá tài khoản đang chờ duyệt — xem danh sách
+            </a>
+        @endif
+
         {{-- Tổng toàn hệ thống (UserController::userTotals) --}}
         @if ($totals ?? null)
             @php
@@ -164,6 +176,11 @@
                                 <a href="{{ route('admin.users.show', $user) }}" class="text-emerald-600 hover:text-emerald-700 font-medium text-xs">
                                     {{ $user->username ?? '—' }}
                                 </a>
+                                @if ($user->closed_at)
+                                    <span class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Đã xoá</span>
+                                @elseif ($user->deletion_requested_at)
+                                    <span class="ml-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">Yêu cầu xoá</span>
+                                @endif
                             </td>
                             <td class="px-3 py-3 text-gray-700 text-xs">{{ $user->name ?? '—' }}</td>
                             <td class="px-3 py-3 text-gray-500 text-xs max-w-[180px] truncate" title="{{ $user->email }}">{{ $user->email }}</td>
@@ -249,7 +266,13 @@
                             </div>
                         @endif
                         <div class="flex-1 min-w-0">
-                            <div class="text-emerald-600 font-semibold text-sm">{{ $user->username ?? '—' }}</div>
+                            <div class="text-emerald-600 font-semibold text-sm">{{ $user->username ?? '—' }}
+                                @if ($user->closed_at)
+                                    <span class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Đã xoá</span>
+                                @elseif ($user->deletion_requested_at)
+                                    <span class="ml-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">Yêu cầu xoá</span>
+                                @endif
+                            </div>
                             <div class="text-gray-500 text-xs truncate">{{ $user->email }}</div>
                         </div>
                         @php $role = $user->roles->first(); @endphp

@@ -49,7 +49,15 @@ class User extends Authenticatable
             'total_earned' => 'decimal:2',
             'total_withdrawn' => 'decimal:2',
             'shopee_fashion_alert_disabled' => 'boolean',
+            'deletion_requested_at' => 'datetime',
+            'closed_at' => 'datetime',
         ];
+    }
+
+    /** Tài khoản đã bị đóng (ẩn danh) theo yêu cầu xoá: không được đăng nhập. */
+    public function isClosed(): bool
+    {
+        return $this->closed_at !== null;
     }
 
     public function affiliateSubId(): string

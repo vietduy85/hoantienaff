@@ -61,14 +61,14 @@ class ProfileTest extends TestCase
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account(): void
+    public function test_user_can_request_account_deletion(): void
     {
         $user = User::factory()->create();
 
         $response = $this
             ->actingAs($user)
             ->delete('/profile', [
-                'password' => 'password',
+                'confirm' => strtoupper($user->email),
             ]);
 
         $response
@@ -76,10 +76,13 @@ class ProfileTest extends TestCase
             ->assertRedirect('/');
 
         $this->assertGuest();
-        $this->assertNull($user->fresh());
+        // Chỉ ghi yêu cầu: tài khoản vẫn còn, chờ Admin duyệt.
+        $this->assertNotNull($user->fresh());
+        $this->assertNotNull($user->fresh()->deletion_requested_at);
+        $this->assertNull($user->fresh()->closed_at);
     }
 
-    public function test_correct_password_must_be_provided_to_delete_account(): void
+    public function test_correct_confirmation_must_be_provided_to_delete_account(): void
     {
         $user = User::factory()->create();
 
@@ -87,14 +90,14 @@ class ProfileTest extends TestCase
             ->actingAs($user)
             ->from('/profile')
             ->delete('/profile', [
-                'password' => 'wrong-password',
+                'confirm' => 'nguoi-khac@example.com',
             ]);
 
         $response
-            ->assertSessionHasErrorsIn('userDeletion', 'password')
+            ->assertSessionHasErrorsIn('userDeletion', 'confirm')
             ->assertRedirect('/profile');
 
-        $this->assertNotNull($user->fresh());
+        $this->assertNull($user->fresh()->deletion_requested_at);
     }
 
     public function test_profile_can_be_updated_without_email(): void

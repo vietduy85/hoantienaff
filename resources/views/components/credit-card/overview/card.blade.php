@@ -164,16 +164,22 @@
         <section class="cc-sec2" data-testid="card-qualification-section" x-show="showSection('policy')">
             <div class="hd"><span class="eyebrow">Điều kiện của thẻ</span><span class="cc-tag">Theo chính sách hoàn tiền</span></div>
             @foreach ($policyRows as $ki => $k)
-                {{-- Chưa đạt ⇒ tô nền đỏ nhạt để cảnh báo (chưa đạt điều kiện là hoàn 0đ). --}}
-                <div @class(['prow', 'unmet' => ! $k['met']]) data-testid="card-qualification-row"
-                     :class="{ 'unmet': ! cardValue({{ $id }}, 'policy_rows.{{ $ki }}.met') }">
+                {{-- Chưa đạt ⇒ tô nền đỏ nhạt để cảnh báo (chưa đạt điều kiện là hoàn 0đ).
+                     Dòng "mốc chi theo danh mục" (kind = threshold) chỉ ảnh hưởng danh mục đó
+                     ⇒ không tô đỏ, nhãn cam. --}}
+                @php
+                    $isThreshold = ($k['kind'] ?? 'condition') === 'threshold';
+                    $unmetClass = $isThreshold ? 'pill-warn' : 'pill-red';
+                @endphp
+                <div @class(['prow', 'unmet' => ! $k['met'] && ! $isThreshold]) data-testid="{{ $isThreshold ? 'card-threshold-row' : 'card-qualification-row' }}"
+                     :class="{ 'unmet': {{ $isThreshold ? 'false' : "! cardValue({$id}, 'policy_rows.{$ki}.met')" }} }">
                     <span @class(['ck', 'no' => ! $k['met']]) :class="{ 'no': ! cardValue({{ $id }}, 'policy_rows.{{ $ki }}.met') }"><x-credit-card.icon name="check" :size="12" x-show="cardValue({{ $id }}, 'policy_rows.{{ $ki }}.met')" /></span>
                     <span style="flex:1;min-width:0">
                         <span class="t">{{ $k['label'] }} ≥ {{ Fmt::compact($k['target']) }}</span>
                         <span class="s">{{ $k['sub'] }}<span x-text="ccMoneyVnd(cardValue({{ $id }}, 'policy_rows.{{ $ki }}.spent'))"><x-credit-card.money :value="$k['spent']" /></span></span>
                     </span>
-                    <span class="pill {{ $k['met'] ? 'pill-green' : 'pill-red' }}"
-                          :class="{ 'pill-green': cardValue({{ $id }}, 'policy_rows.{{ $ki }}.met'), 'pill-red': ! cardValue({{ $id }}, 'policy_rows.{{ $ki }}.met') }"
+                    <span class="pill {{ $k['met'] ? 'pill-green' : $unmetClass }}"
+                          :class="{ 'pill-green': cardValue({{ $id }}, 'policy_rows.{{ $ki }}.met'), '{{ $unmetClass }}': ! cardValue({{ $id }}, 'policy_rows.{{ $ki }}.met') }"
                           data-testid="{{ $k['met'] ? 'card-qualification-met' : 'card-qualification-remaining' }}"
                           x-text="cardValue({{ $id }}, 'policy_rows.{{ $ki }}.pill_label')">{{ $k['pill_label'] }}</span>
                 </div>

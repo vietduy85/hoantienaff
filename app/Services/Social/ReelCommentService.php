@@ -68,6 +68,7 @@ class ReelCommentService
         private readonly MetaGraphClient $meta,
         private readonly MetaConfig $config,
         private readonly ReelAccounts $accounts,
+        private readonly ReelQuotaRescue $rescue,
     ) {}
 
     public function enabled(): bool
@@ -330,7 +331,7 @@ class ReelCommentService
             ? $this->accounts->scopeReels(SocialReel::query(), $accountId)->usable()->where('platform', $platform)->whereKey($reelId)->first()
             : null;
 
-        if ($reel !== null && ($this->quotaUsed([$reel->id])[$reel->id] ?? 0) >= $this->pickMax()) {
+        if ($reel !== null && ($this->quotaUsed([$reel->id])[$reel->id] ?? 0) >= $this->quotaMax()) {
             $reel = null;
         }
 
@@ -570,26 +571,22 @@ class ReelCommentService
 
         // Reels đã đủ quota (kho "hết quota") không được chọn nữa, ở mọi cách chọn.
         $used = $this->quotaUsed($reels->modelKeys());
-        $reels = $reels->filter(fn (SocialReel $reel) => ($used[$reel->id] ?? 0) < $this->pickMax());
+        $bonus = $this->rescue->bonus();
+        $candidates = $this->candidates($reels, $used, $name, $this->pickMax() + $bonus);
 
-        $matched = $reels->filter(function (SocialReel $reel) use ($name) {
-            foreach ($reel->keywordList() as $keyword) {
-                $keyword = self::fold($keyword);
-
-                if ($name !== '' && $keyword !== '' && str_contains($name, $keyword)) {
-                    return true;
-                }
-            }
-
-            return false;
-        });
-
-        $candidates = $matched->isNotEmpty()
-            ? $matched
-            : $reels->filter(fn (SocialReel $reel) => $reel->keywordList() === []);
+        // Mọi Reels phù hợp đều đã đủ quota và chưa có Reels mới: tự nâng quota, báo Admin (ReelQuotaRescue).
+        if ($candidates->isEmpty() && $this->candidates($reels, $used, $name, PHP_INT_MAX)->isNotEmpty()) {
+            $bonus = $this->rescue->raise($bonus, $this->pickMax(), $reels->count(), $platform);
+            $candidates = $this->candidates($reels, $used, $name, $this->pickMax() + $bonus);
+        }
 
         if ($candidates->isEmpty()) {
             return null;
+        }
+
+        // Đang cứu hộ quota: chọn ngẫu nhiên trong các Reels hoạt động lại.
+        if ($bonus > 0) {
+            return $candidates->random();
         }
 
         if ($this->pickMode() === self::PICK_BALANCED) {
@@ -606,6 +603,34 @@ class ReelCommentService
         return $this->pickMode() === self::PICK_RANDOM ? $ordered->random() : $ordered->first();
     }
 
+    /**
+     * Reels còn quota (dưới $max) hợp với sản phẩm: khớp từ khoá, không thì Reels chung.
+     *
+     * @param  Collection<int, SocialReel>  $reels
+     * @param  array<int, int>  $used
+     * @return Collection<int, SocialReel>
+     */
+    private function candidates(Collection $reels, array $used, string $name, int $max): Collection
+    {
+        $reels = $reels->filter(fn (SocialReel $reel) => ($used[$reel->id] ?? 0) < $max);
+
+        $matched = $reels->filter(function (SocialReel $reel) use ($name) {
+            foreach ($reel->keywordList() as $keyword) {
+                $keyword = self::fold($keyword);
+
+                if ($name !== '' && $keyword !== '' && str_contains($name, $keyword)) {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+
+        return $matched->isNotEmpty()
+            ? $matched
+            : $reels->filter(fn (SocialReel $reel) => $reel->keywordList() === []);
+    }
+
     public function pickMode(): string
     {
         $mode = (string) Setting::get(self::PICK_MODE_KEY, self::PICK_BALANCED);
@@ -619,11 +644,19 @@ class ReelCommentService
         return max(1, min(self::MAX_PICK_MAX, (int) Setting::get(self::PICK_MAX_KEY, self::DEFAULT_PICK_MAX)));
     }
 
+    /** Quota đang áp dụng = quota admin đặt + phần nâng tạm khi kho hết quota (ReelQuotaRescue). */
+    public function quotaMax(): int
+    {
+        return min(self::MAX_PICK_MAX, $this->pickMax() + $this->rescue->bonus());
+    }
+
     /** Đổi cách chọn Reels / quota. Kho "đang dùng" và "hết quota" tự phân loại lại theo quota mới. */
     public function configurePick(string $mode, int $max): void
     {
         Setting::set(self::PICK_MODE_KEY, in_array($mode, self::PICK_MODES, true) ? $mode : self::PICK_BALANCED);
         Setting::set(self::PICK_MAX_KEY, (string) max(1, min(self::MAX_PICK_MAX, $max)));
+        // Admin tự đặt quota: bỏ phần nâng tạm.
+        $this->rescue->reset('admin lưu cách chọn Reels');
     }
 
     /**
