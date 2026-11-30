@@ -23,6 +23,10 @@ Người dùng quản lý thẻ, nhập giao dịch (tay, file hoặc AI), xem h
 - **Chính sách:** `PolicyTemplate` → `Policy` → `PolicyVersion` → `PolicyTier` → `PolicyTierCategory`, kèm `CategoryCombo`.
 - **Tối ưu bộ thẻ:** `CreditCardController` → `Optimizer/PortfolioOptimizerService` → `CardScenarioEvaluator`, `MonthlyAnnualFeeService`, `SpendingConditionAllocator`.
 - **Báo cáo:** `CreditCardReportService`, xuất file qua `CreditCardReportExporter`.
+- **Trang Sao kê** (`StatementController@index`, 3 tab `?tab=statements|limits|fees`):
+  - tab Hạn mức và dư nợ: `CreditCardBalanceService` (chỉ đọc). Dư nợ hiện tại = kỳ đang chạy + kỳ vừa chốt chưa trả + kỳ cũ có sao kê "Chưa trả". Danh mục `hoan-tien`/`huy-giao-dich` bị trừ.
+  - tab Phí: `CreditCardCumulativeSpendService`.
+  - Test: `CreditCardBalanceTest`, `StatementPageTest`.
 
 ## Bẫy đã gặp
 - **Hai lớp `CashbackCalculator`:** lớp của thẻ là `App\Services\CreditCard\CashbackCalculator`, **khác** lớp của affiliate.

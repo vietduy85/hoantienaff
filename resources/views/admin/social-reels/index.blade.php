@@ -24,6 +24,158 @@
             </div>
         @endif
 
+        {{-- Quét Reels tự động --}}
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3" data-testid="reel-scan">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 class="font-semibold text-gray-800">🔎 Quét Reels tự động</h3>
+                    <p class="text-xs text-gray-500">Lấy Reels từ Page / Instagram đã kết nối, chỉ hiện Reels mới, Reels đã có trong kho được bỏ qua.</p>
+                </div>
+                <form method="POST" action="{{ route('admin.social-reels.scan') }}">
+                    @csrf
+                    <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-600 text-white text-sm font-medium rounded-xl">Quét Reels</button>
+                </form>
+            </div>
+
+            @if ($scan)
+                @foreach ($scan['errors'] as $platform => $message)
+                    <p class="text-xs text-red-600">⚠ {{ SocialReel::PLATFORMS[$platform] ?? $platform }}: {{ $message }}</p>
+                @endforeach
+                <p class="text-xs text-gray-600" data-testid="scan-summary">
+                    Quét lúc {{ $scan['at'] }}:
+                    @foreach ($scan['scanned'] as $platform => $count)
+                        {{ SocialReel::PLATFORMS[$platform] ?? $platform }} {{ $count }} Reels ·
+                    @endforeach
+                    <b class="text-emerald-700">{{ count($scan['new']) }} mới</b>, {{ $scan['skipped'] }} đã có trong kho (bỏ qua).
+                </p>
+
+                @if (count($scan['new']))
+                    <form method="POST" action="{{ route('admin.social-reels.scan-import') }}" class="space-y-3"
+                          x-data="{ all: true, toggle() { this.all = !this.all; this.$root.querySelectorAll('input[name=&quot;ids[]&quot;]').forEach(c => c.checked = this.all); } }">
+                        @csrf
+                        <ul class="divide-y divide-gray-100 border border-gray-100 rounded-xl text-xs" data-testid="scan-new-list">
+                            @foreach ($scan['new'] as $id => $item)
+                                <li class="p-2.5">
+                                    <label class="flex items-start gap-2 cursor-pointer">
+                                        <input type="checkbox" name="ids[]" value="{{ $id }}" checked class="mt-0.5 rounded border-gray-300 text-emerald-500">
+                                        <span class="min-w-0">
+                                            <span class="px-1.5 py-0.5 rounded-full font-medium {{ $item['platform'] === SocialReel::FACEBOOK ? 'bg-sky-100 text-sky-800' : 'bg-pink-100 text-pink-800' }}">{{ SocialReel::PLATFORMS[$item['platform']] ?? $item['platform'] }}</span>
+                                            <span class="text-gray-500">{{ $item['created_at'] ? \Illuminate\Support\Carbon::parse($item['created_at'])->format('d/m/Y') : '' }}</span>
+                                            <span class="block text-gray-800 break-words">{{ $item['title'] ?: 'Không có mô tả' }}</span>
+                                            <span class="block text-sky-700 break-all">{{ $item['permalink'] }}</span>
+                                        </span>
+                                    </label>
+                                </li>
+                            @endforeach
+                        </ul>
+                        <div class="flex flex-wrap items-end gap-3">
+                            <div class="flex-1 min-w-[12rem]">
+                                <label class="block text-xs font-medium text-gray-700 mb-1">Từ khoá chung (không bắt buộc)</label>
+                                <input type="text" name="keywords" maxlength="500" placeholder="Trống = Reels chung" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                            </div>
+                            <button type="button" @click="toggle()" class="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium rounded-lg">Chọn / bỏ chọn tất cả</button>
+                            <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl">Nhập Reels đã chọn</button>
+                        </div>
+                    </form>
+                @else
+                    <p class="text-sm text-gray-500">Không có Reels mới.</p>
+                @endif
+            @endif
+        </div>
+
+        {{-- Kết quả lần nhập hàng loạt gần nhất --}}
+        @if (session('bulk_report'))
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4" data-testid="bulk-report">
+                <h3 class="font-semibold text-gray-800 mb-2">Kết quả nhập</h3>
+                <ul class="space-y-1 text-xs">
+                    @foreach (session('bulk_report') as $row)
+                        @php
+                            $badge = match ($row['status']) {
+                                'verified' => 'bg-emerald-100 text-emerald-800',
+                                'unverified' => 'bg-amber-100 text-amber-800',
+                                default => 'bg-gray-100 text-gray-600',
+                            };
+                            $label = ['verified' => 'Đã xác minh', 'unverified' => 'Chưa xác minh', 'skipped' => 'Bỏ qua'][$row['status']] ?? $row['status'];
+                        @endphp
+                        <li class="flex flex-wrap items-start gap-2">
+                            <span class="shrink-0 px-2 py-0.5 rounded-full font-medium {{ $badge }}">{{ $label }}</span>
+                            <span class="min-w-0 break-all text-gray-700">{{ $row['url'] }}</span>
+                            <span class="text-gray-500">— {{ $row['message'] }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
+        {{-- Nhập nhiều Reels một lần --}}
+        <form method="POST" action="{{ route('admin.social-reels.bulk') }}" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-4"
+              x-data="{ links: @js((string) old('links', '')), get count() { return this.links.split(/\r?\n/).filter(l => l.trim()).length; } }">
+            @csrf
+            <h3 class="font-semibold text-gray-800">+ Thêm Reels (nhập nhiều link)</h3>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Danh sách link Reels <span class="text-red-500">*</span></label>
+                <textarea name="links" rows="8" required x-model="links"
+                          @input="const v = links.replace(/%0D%0A|%0A|%0D/gi, '\n').replace(/([^\s])(?=https?:\/\/)/gi, '$1\n'); if (v !== links) links = v"
+                          placeholder="Mỗi dòng 1 link, tự nhận Facebook / Instagram:&#10;https://www.facebook.com/reel/123456789&#10;https://www.instagram.com/reel/AbCdEf/ | nồi chiên, air fryer"
+                          class="w-full px-3 py-2 text-sm font-mono border border-gray-300 rounded-lg"></textarea>
+                <div class="mt-1 flex flex-wrap gap-2 text-xs text-gray-400">
+                    <span>Thêm <code>| từ khoá</code> sau link để đặt từ khoá riêng cho Reels đó. Tối đa {{ \App\Http\Controllers\Admin\SocialReelController::BULK_MAX }} link mỗi lần.</span>
+                    <span class="ml-auto" :class="count > {{ \App\Http\Controllers\Admin\SocialReelController::BULK_MAX }} ? 'text-red-600 font-semibold' : ''" x-text="count + ' link'"></span>
+                </div>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Từ khoá chung</label>
+                <input type="text" name="keywords" maxlength="500" value="{{ old('keywords') }}" placeholder="Áp dụng cho các dòng không ghi từ khoá riêng. Trống = Reels chung"
+                       class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+            </div>
+            <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl"
+                    x-bind:disabled="count === 0 || count > {{ \App\Http\Controllers\Admin\SocialReelController::BULK_MAX }}" x-bind:class="count === 0 || count > {{ \App\Http\Controllers\Admin\SocialReelController::BULK_MAX }} ? 'opacity-50' : ''">
+                Thêm và xác minh <span x-text="count ? count + ' Reels' : ''"></span>
+            </button>
+        </form>
+
+        {{-- Thêm 1 Reels (khi cần nhập Media ID / tên gợi nhớ) --}}
+        <details class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 group">
+            <summary class="cursor-pointer font-semibold text-gray-800">+ Thêm 1 Reels kèm Media ID / tên gợi nhớ</summary>
+        <form method="POST" action="{{ route('admin.social-reels.store') }}" class="space-y-4 mt-4">
+            @csrf
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Nền tảng</label>
+                    <select name="platform" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                        @foreach (SocialReel::PLATFORMS as $key => $label)
+                            <option value="{{ $key }}" @selected(old('platform') === $key)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="md:col-span-3">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Link Reels <span class="text-red-500">*</span></label>
+                    <input type="url" name="permalink" required maxlength="500" value="{{ old('permalink') }}"
+                           placeholder="https://www.facebook.com/reel/123… hoặc https://www.instagram.com/reel/ABC…"
+                           class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Tên gợi nhớ</label>
+                    <input type="text" name="title" maxlength="150" value="{{ old('title') }}" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Từ khoá sản phẩm</label>
+                    <input type="text" name="keywords" maxlength="500" value="{{ old('keywords') }}" placeholder="VD: nồi chiên, air fryer"
+                           class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                    <p class="mt-1 text-xs text-gray-400">Trống = Reels chung cho mọi sản phẩm.</p>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Media ID (không bắt buộc)</label>
+                    <input type="text" name="media_id" maxlength="64" value="{{ old('media_id') }}" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
+                    <p class="mt-1 text-xs text-gray-400">Chỉ cần khi link dạng rút gọn không đọc được ID.</p>
+                </div>
+            </div>
+            <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl">Thêm và xác minh</button>
+        </form>
+        </details>
+
         @include('admin.social-reels.partials.account-switcher')
 
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 text-sm space-y-1.5" data-testid="reels-status">
@@ -209,156 +361,6 @@
             @endif
         </details>
 
-        {{-- Quét Reels tự động --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3" data-testid="reel-scan">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h3 class="font-semibold text-gray-800">🔎 Quét Reels tự động</h3>
-                    <p class="text-xs text-gray-500">Lấy Reels từ Page / Instagram đã kết nối, chỉ hiện Reels mới, Reels đã có trong kho được bỏ qua.</p>
-                </div>
-                <form method="POST" action="{{ route('admin.social-reels.scan') }}">
-                    @csrf
-                    <button type="submit" class="px-4 py-2 bg-sky-500 hover:bg-sky-600 text-white text-sm font-medium rounded-xl">Quét Reels</button>
-                </form>
-            </div>
-
-            @if ($scan)
-                @foreach ($scan['errors'] as $platform => $message)
-                    <p class="text-xs text-red-600">⚠ {{ SocialReel::PLATFORMS[$platform] ?? $platform }}: {{ $message }}</p>
-                @endforeach
-                <p class="text-xs text-gray-600" data-testid="scan-summary">
-                    Quét lúc {{ $scan['at'] }}:
-                    @foreach ($scan['scanned'] as $platform => $count)
-                        {{ SocialReel::PLATFORMS[$platform] ?? $platform }} {{ $count }} Reels ·
-                    @endforeach
-                    <b class="text-emerald-700">{{ count($scan['new']) }} mới</b>, {{ $scan['skipped'] }} đã có trong kho (bỏ qua).
-                </p>
-
-                @if (count($scan['new']))
-                    <form method="POST" action="{{ route('admin.social-reels.scan-import') }}" class="space-y-3"
-                          x-data="{ all: true, toggle() { this.all = !this.all; this.$root.querySelectorAll('input[name=&quot;ids[]&quot;]').forEach(c => c.checked = this.all); } }">
-                        @csrf
-                        <ul class="divide-y divide-gray-100 border border-gray-100 rounded-xl text-xs" data-testid="scan-new-list">
-                            @foreach ($scan['new'] as $id => $item)
-                                <li class="p-2.5">
-                                    <label class="flex items-start gap-2 cursor-pointer">
-                                        <input type="checkbox" name="ids[]" value="{{ $id }}" checked class="mt-0.5 rounded border-gray-300 text-emerald-500">
-                                        <span class="min-w-0">
-                                            <span class="px-1.5 py-0.5 rounded-full font-medium {{ $item['platform'] === SocialReel::FACEBOOK ? 'bg-sky-100 text-sky-800' : 'bg-pink-100 text-pink-800' }}">{{ SocialReel::PLATFORMS[$item['platform']] ?? $item['platform'] }}</span>
-                                            <span class="text-gray-500">{{ $item['created_at'] ? \Illuminate\Support\Carbon::parse($item['created_at'])->format('d/m/Y') : '' }}</span>
-                                            <span class="block text-gray-800 break-words">{{ $item['title'] ?: 'Không có mô tả' }}</span>
-                                            <span class="block text-sky-700 break-all">{{ $item['permalink'] }}</span>
-                                        </span>
-                                    </label>
-                                </li>
-                            @endforeach
-                        </ul>
-                        <div class="flex flex-wrap items-end gap-3">
-                            <div class="flex-1 min-w-[12rem]">
-                                <label class="block text-xs font-medium text-gray-700 mb-1">Từ khoá chung (không bắt buộc)</label>
-                                <input type="text" name="keywords" maxlength="500" placeholder="Trống = Reels chung" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
-                            </div>
-                            <button type="button" @click="toggle()" class="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium rounded-lg">Chọn / bỏ chọn tất cả</button>
-                            <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl">Nhập Reels đã chọn</button>
-                        </div>
-                    </form>
-                @else
-                    <p class="text-sm text-gray-500">Không có Reels mới.</p>
-                @endif
-            @endif
-        </div>
-
-        {{-- Kết quả lần nhập hàng loạt gần nhất --}}
-        @if (session('bulk_report'))
-            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4" data-testid="bulk-report">
-                <h3 class="font-semibold text-gray-800 mb-2">Kết quả nhập</h3>
-                <ul class="space-y-1 text-xs">
-                    @foreach (session('bulk_report') as $row)
-                        @php
-                            $badge = match ($row['status']) {
-                                'verified' => 'bg-emerald-100 text-emerald-800',
-                                'unverified' => 'bg-amber-100 text-amber-800',
-                                default => 'bg-gray-100 text-gray-600',
-                            };
-                            $label = ['verified' => 'Đã xác minh', 'unverified' => 'Chưa xác minh', 'skipped' => 'Bỏ qua'][$row['status']] ?? $row['status'];
-                        @endphp
-                        <li class="flex flex-wrap items-start gap-2">
-                            <span class="shrink-0 px-2 py-0.5 rounded-full font-medium {{ $badge }}">{{ $label }}</span>
-                            <span class="min-w-0 break-all text-gray-700">{{ $row['url'] }}</span>
-                            <span class="text-gray-500">— {{ $row['message'] }}</span>
-                        </li>
-                    @endforeach
-                </ul>
-            </div>
-        @endif
-
-        {{-- Nhập nhiều Reels một lần --}}
-        <form method="POST" action="{{ route('admin.social-reels.bulk') }}" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-4"
-              x-data="{ links: @js((string) old('links', '')), get count() { return this.links.split(/\r?\n/).filter(l => l.trim()).length; } }">
-            @csrf
-            <h3 class="font-semibold text-gray-800">+ Thêm Reels (nhập nhiều link)</h3>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Danh sách link Reels <span class="text-red-500">*</span></label>
-                <textarea name="links" rows="8" required x-model="links"
-                          placeholder="Mỗi dòng 1 link, tự nhận Facebook / Instagram:&#10;https://www.facebook.com/reel/123456789&#10;https://www.instagram.com/reel/AbCdEf/ | nồi chiên, air fryer"
-                          class="w-full px-3 py-2 text-sm font-mono border border-gray-300 rounded-lg"></textarea>
-                <div class="mt-1 flex flex-wrap gap-2 text-xs text-gray-400">
-                    <span>Thêm <code>| từ khoá</code> sau link để đặt từ khoá riêng cho Reels đó. Tối đa {{ \App\Http\Controllers\Admin\SocialReelController::BULK_MAX }} link mỗi lần.</span>
-                    <span class="ml-auto" :class="count > {{ \App\Http\Controllers\Admin\SocialReelController::BULK_MAX }} ? 'text-red-600 font-semibold' : ''" x-text="count + ' link'"></span>
-                </div>
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Từ khoá chung</label>
-                <input type="text" name="keywords" maxlength="500" value="{{ old('keywords') }}" placeholder="Áp dụng cho các dòng không ghi từ khoá riêng. Trống = Reels chung"
-                       class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
-            </div>
-            <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl"
-                    x-bind:disabled="count === 0 || count > {{ \App\Http\Controllers\Admin\SocialReelController::BULK_MAX }}" x-bind:class="count === 0 || count > {{ \App\Http\Controllers\Admin\SocialReelController::BULK_MAX }} ? 'opacity-50' : ''">
-                Thêm và xác minh <span x-text="count ? count + ' Reels' : ''"></span>
-            </button>
-        </form>
-
-        {{-- Thêm 1 Reels (khi cần nhập Media ID / tên gợi nhớ) --}}
-        <details class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 group">
-            <summary class="cursor-pointer font-semibold text-gray-800">+ Thêm 1 Reels kèm Media ID / tên gợi nhớ</summary>
-        <form method="POST" action="{{ route('admin.social-reels.store') }}" class="space-y-4 mt-4">
-            @csrf
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Nền tảng</label>
-                    <select name="platform" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
-                        @foreach (SocialReel::PLATFORMS as $key => $label)
-                            <option value="{{ $key }}" @selected(old('platform') === $key)>{{ $label }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="md:col-span-3">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Link Reels <span class="text-red-500">*</span></label>
-                    <input type="url" name="permalink" required maxlength="500" value="{{ old('permalink') }}"
-                           placeholder="https://www.facebook.com/reel/123… hoặc https://www.instagram.com/reel/ABC…"
-                           class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
-                </div>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Tên gợi nhớ</label>
-                    <input type="text" name="title" maxlength="150" value="{{ old('title') }}" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Từ khoá sản phẩm</label>
-                    <input type="text" name="keywords" maxlength="500" value="{{ old('keywords') }}" placeholder="VD: nồi chiên, air fryer"
-                           class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
-                    <p class="mt-1 text-xs text-gray-400">Trống = Reels chung cho mọi sản phẩm.</p>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Media ID (không bắt buộc)</label>
-                    <input type="text" name="media_id" maxlength="64" value="{{ old('media_id') }}" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg">
-                    <p class="mt-1 text-xs text-gray-400">Chỉ cần khi link dạng rút gọn không đọc được ID.</p>
-                </div>
-            </div>
-            <button type="submit" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-xl">Thêm và xác minh</button>
-        </form>
-        </details>
 
         {{-- Cách chọn Reels cho mỗi link --}}
         @php

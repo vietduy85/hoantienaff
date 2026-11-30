@@ -336,6 +336,10 @@ Dữ liệu ghi trên máy mới sau khi nó đã chạy thật sẽ **không** 
 
 ## 5. Sau khi chuyển
 
+- **Đo lại tốc độ** trên 7020, vào sáng ngày thường, sau khi đã chạy ổn 1–2 ngày. So với mốc trước khi chuyển ở `docs/perf/BASELINE_2026-11-30_MAY_CU.md`:
+  ```
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\perf\measure-pages.ps1 -Runs 7 -Target both
+  ```
 - **Xóa gói chuyển máy** ở cả hai máy (`D:\hoantienaff\migrate-bundle\`, `D:\migrate\`) và trên USB. Xóa thư mục chia sẻ nếu đã tạo.
 - Giữ máy cũ nguyên trạng 1–2 tuần. Sau đó chuyển thành **máy giữ backup**: máy cũ tự kéo bản backup từ 7020 về; 7020 không có quyền ghi hay xóa trên máy cũ.
 - Cập nhật `docs/SESSION_HANDOFF.md` và memory: máy production giờ là 7020.

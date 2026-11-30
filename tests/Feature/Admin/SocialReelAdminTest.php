@@ -171,6 +171,25 @@ class SocialReelAdminTest extends TestCase
         $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertOk();
     }
 
+    public function test_bulk_import_splits_iphone_encoded_newlines(): void
+    {
+        $this->assertSame(
+            "https://facebook.com/reel/1/\nhttps://facebook.com/reel/2/\nhttps://facebook.com/reel/3/ | nồi\nhttps://facebook.com/reel/4/",
+            \App\Http\Controllers\Admin\SocialReelController::normalizeLinkList(
+                'https://facebook.com/reel/1/%0Ahttps://facebook.com/reel/2/%0D%0Ahttps://facebook.com/reel/3/ | nồi%0ahttps://facebook.com/reel/4/'
+            ),
+        );
+        $this->assertSame("https://a.com/reel/1\nhttps://a.com/reel/2", \App\Http\Controllers\Admin\SocialReelController::normalizeLinkList('https://a.com/reel/1https://a.com/reel/2'));
+        $this->assertSame("https://a.com/reel/1\nhttps://a.com/reel/2", \App\Http\Controllers\Admin\SocialReelController::normalizeLinkList("https://a.com/reel/1\nhttps://a.com/reel/2"));
+
+        Http::fake();
+        $this->actingAs($this->admin)->post(route('admin.social-reels.bulk'), [
+            'links' => 'https://www.facebook.com/reel/2237100467221469/%0Ahttps://www.facebook.com/reel/1933853485135871/',
+        ])->assertSessionHas('success');
+
+        $this->assertSame(2, SocialReel::count());
+    }
+
     public function test_bulk_import_rejects_too_many_lines(): void
     {
         Http::fake();

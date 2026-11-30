@@ -460,6 +460,12 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     Route::post('/push/unsubscribe', [App\Http\Controllers\Admin\PushSubscriptionController::class, 'destroy'])
         ->middleware('permission:withdrawals.view')
         ->name('push.unsubscribe');
+    Route::post('/push/check', [App\Http\Controllers\Admin\PushSubscriptionController::class, 'check'])
+        ->middleware(['permission:withdrawals.view', 'throttle:30,1'])
+        ->name('push.check');
+    Route::post('/push/client-error', [App\Http\Controllers\Admin\PushSubscriptionController::class, 'clientError'])
+        ->middleware(['permission:withdrawals.view', 'throttle:10,1'])
+        ->name('push.client-error');
     Route::post('/push/test',[App\Http\Controllers\Admin\PushSubscriptionController::class, 'test'])
         ->middleware(['permission:withdrawals.view', 'throttle:6,1'])
         ->name('push.test');

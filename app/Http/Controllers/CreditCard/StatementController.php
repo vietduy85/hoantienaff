@@ -11,6 +11,7 @@ use App\Models\CreditCard\CreditCardStatement;
 use App\Models\CreditCard\CreditCardUserSetting;
 use App\Models\CreditCard\StatementPeriod;
 use App\Models\CreditCard\UserCard;
+use App\Services\CreditCard\CreditCardBalanceService;
 use App\Services\CreditCard\CreditCardCardSortService;
 use App\Services\CreditCard\CreditCardCumulativeSpendService;
 use App\Services\CreditCard\CreditCardStatementService;
@@ -58,6 +59,7 @@ class StatementController extends Controller
         private readonly UserCardService $cards,
         private readonly CreditCardUserSettingService $settings,
         private readonly CreditCardCumulativeSpendService $cumulative,
+        private readonly CreditCardBalanceService $balances,
     ) {
     }
 
@@ -88,30 +90,35 @@ class StatementController extends Controller
         $effectiveDays = $this->settings->effectiveReminderDaysFor($userId);
 
         // Nạp sẵn kỳ + sao kê của mọi thẻ (2 query) thay vì nhiều query/thẻ.
-        [$rows, $feeRows] = \App\Services\CreditCard\StatementReadCache::using($cards, function () use ($cards, $today, $sortMode, $request, $effectiveDays): array {
+        [$rows, $feeRows, $limitRows] = \App\Services\CreditCard\StatementReadCache::using($cards, function () use ($cards, $today, $sortMode, $request, $effectiveDays): array {
             // Tab phí: nạp gộp ngưỡng mặc định + chi tiêu kỳ của mọi thẻ (2 query thay vì 2/thẻ).
             $this->cumulative->prime($cards, $today);
 
+            $sorted = $this->sort->sort($sortMode, $cards, $today);
+
             return [
-                $this->sort
-                    ->sort($sortMode, $cards, $today)
+                $sorted
                     ->map(fn (UserCard $card): array => $this->presentCard($card, $today, $request, $effectiveDays))
                     ->all(),
                 // Tab "Phí thường niên và chi tiêu tích lũy" dùng CÙNG danh sách thẻ và CÙNG
                 // thứ tự sort, nhưng số liệu khác — dựng một lượt, read-only, ở service.
-                $this->sort
-                    ->sort($sortMode, $cards, $today)
+                $sorted
                     ->map(fn (UserCard $card): array => $this->cumulative->row($card, $today))
                     ->all(),
+                // Tab "Hạn mức & dư nợ" — dư nợ tính theo HÔM NAY, không theo kỳ đang xem.
+                $this->balances->rows($sorted, $today),
             ];
         });
 
+        $tab = $request->query('tab');
+
         return view('credit-card.statements', [
             'rows' => $rows,
-            // Tab đang mở đọc từ query `?tab=fees` để link/bookmark vào thẳng tab phí
+            // Tab đang mở đọc từ query `?tab=fees|limits` để link/bookmark vào thẳng tab
             // được; thiếu/sai ⇒ tab Sao kê (mặc định cũ).
-            'activeTab' => $request->query('tab') === 'fees' ? 'fees' : 'statements',
+            'activeTab' => in_array($tab, ['fees', 'limits'], true) ? $tab : 'statements',
             'feeRows' => $feeRows,
+            'limitRows' => $limitRows,
             'cumulativeSpendUrl' => route('credit-cards.api.cumulative-spend.update', ['userCard' => 0]),
             'sortMode' => $sortMode,
             'sortModes' => CreditCardCardSortService::modes(),

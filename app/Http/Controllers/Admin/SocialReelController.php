@@ -588,6 +588,17 @@ class SocialReelController extends Controller
      * Nhập nhiều Reels một lần: mỗi dòng `link` hoặc `link | từ khoá`. Nền tảng nhận theo tên miền.
      * Dòng lỗi / trùng được bỏ qua và liệt kê lại cho admin, không chặn các dòng khác.
      */
+    /**
+     * iPhone copy nhiều link (Ghi chú/Zalo) đôi khi dán ra 1 chuỗi URL với xuống dòng bị mã hoá thành %0A,
+     * hoặc các link dính liền nhau ⇒ tách lại thành mỗi dòng 1 link.
+     */
+    public static function normalizeLinkList(string $text): string
+    {
+        $text = preg_replace('/%0D%0A|%0A|%0D/i', "\n", $text);
+
+        return preg_replace('~(?<!^)(?<!\n)(?=https?://)~i', "\n", $text);
+    }
+
     public function bulkStore(Request $request, MetaGraphClient $meta): RedirectResponse
     {
         $validated = $request->validate([
@@ -598,7 +609,7 @@ class SocialReelController extends Controller
             'keywords' => 'từ khoá chung',
         ]);
 
-        $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', $validated['links']))));
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', self::normalizeLinkList($validated['links'])))));
 
         if (count($lines) > self::BULK_MAX) {
             return back()->withInput()->withErrors(['links' => 'Mỗi lần nhập tối đa '.self::BULK_MAX.' link.']);

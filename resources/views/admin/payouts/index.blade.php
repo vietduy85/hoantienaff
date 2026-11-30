@@ -133,6 +133,8 @@
 
     <script>
         function pushToggle(publicKey) {
+            // Giữ ngoài state Alpine: đối tượng gốc của trình duyệt bị bọc Proxy sẽ lỗi khi gọi.
+            let swReg = null;
             const csrf = () => document.querySelector('meta[name="csrf-token"]').content;
             const post = (url, body) => fetch(url, {
                 method: 'POST',
@@ -161,12 +163,30 @@
                     try { await navigator.serviceWorker.register('/sw.js?v=2', { updateViaCache: 'none' }); } catch (e) {}
                     const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 4000))])
                         || await navigator.serviceWorker.getRegistration('/');
+                    swReg = reg || null;
                     const sub = reg ? await reg.pushManager.getSubscription() : null;
-                    this.state = sub && Notification.permission === 'granted' ? 'on' : 'off';
+                    // Máy còn giữ đăng ký nhưng Apple/Google đã thu hồi (máy chủ đã xoá) ⇒ coi như tắt, nhắc bật lại.
+                    let known = !!sub;
+                    if (sub && Notification.permission === 'granted') {
+                        try {
+                            const res = await post(@js(route('admin.push.check')), { endpoint: sub.endpoint });
+                            if (res.ok) known = (await res.json()).known === true;
+                        } catch (e) {}
+                        if (!known) this.message = 'Đăng ký thông báo trên máy này đã hết hạn. Bấm "Bật thông báo" để bật lại.';
+                    }
+                    this.state = sub && known && Notification.permission === 'granted' ? 'on' : 'off';
                     this.diag = 'Máy này: ' + (standalone ? 'mở từ MH chính' : 'mở trong trình duyệt')
                         + ' · quyền ' + Notification.permission
-                        + ' · đăng ký ' + (sub ? 'có' : 'không')
+                        + ' · đăng ký ' + (sub ? (known ? 'có' : 'hết hạn') : 'không')
                         + ' · SW ' + await this.swVersion(reg);
+                },
+
+                report(step, e) {
+                    const standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+                    post(@js(route('admin.push.client-error')), {
+                        step, error: ((e && e.name) || 'Error') + ': ' + ((e && e.message) || String(e)),
+                        standalone, permission: ('Notification' in window) ? Notification.permission : 'none',
+                    }).catch(() => {});
                 },
 
                 swVersion(reg) {
@@ -182,19 +202,27 @@
 
                 async enable() {
                     this.busy = true; this.message = '';
+                    let step = 'xin quyền';
                     try {
+                        // Xin quyền ngay trong lượt bấm (iPhone chặn nếu đợi việc khác trước).
                         const permission = await Notification.requestPermission();
                         if (permission !== 'granted') { this.state = permission === 'denied' ? 'denied' : 'off'; return; }
-                        await navigator.serviceWorker.register('/sw.js?v=2', { updateViaCache: 'none' });
-                        const reg = await navigator.serviceWorker.ready;
-                        const sub = await reg.pushManager.getSubscription()
-                            || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+                        step = 'service worker';
+                        const reg = swReg || await navigator.serviceWorker.ready;
+                        // Bỏ đăng ký cũ (có thể đã bị Apple/Google thu hồi) rồi đăng ký mới.
+                        step = 'gỡ đăng ký cũ';
+                        const old = await reg.pushManager.getSubscription();
+                        if (old) { try { await old.unsubscribe(); } catch (e) {} }
+                        step = 'đăng ký push';
+                        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+                        step = 'lưu thiết bị';
                         const res = await post(@js(route('admin.push.subscribe')), sub.toJSON());
                         if (!res.ok) throw new Error('Lưu thiết bị thất bại (' + res.status + ')');
                         this.state = 'on';
                         await this.sendTest();
                     } catch (e) {
-                        this.message = 'Không bật được: ' + e.message;
+                        this.message = 'Không bật được (bước ' + step + '): ' + (e && e.message ? e.message : e);
+                        this.report(step, e);
                     } finally {
                         this.busy = false;
                     }

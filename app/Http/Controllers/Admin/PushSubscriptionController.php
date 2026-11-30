@@ -47,6 +47,35 @@ class PushSubscriptionController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /**
+     * Máy hỏi: đăng ký push đang có trên máy này còn trong danh sách nhận không. Apple/Google báo hết hạn (410)
+     * thì máy chủ đã xoá, nhưng trình duyệt vẫn giữ bản cũ ⇒ trang phải báo "bật lại".
+     */
+    public function check(Request $request): JsonResponse
+    {
+        $endpoint = (string) $request->input('endpoint');
+
+        return response()->json(['known' => $endpoint !== '' && PushSubscription::query()
+            ->where('user_id', $request->user()->id)
+            ->where('endpoint_hash', hash('sha256', $endpoint))
+            ->exists()]);
+    }
+
+    /** Lỗi khi bấm "Bật thông báo" trên máy (chỉ tên bước + thông báo lỗi), để dò lỗi iPhone. */
+    public function clientError(Request $request): JsonResponse
+    {
+        Log::warning('Web push: bật thông báo thất bại trên máy', [
+            'user_id' => $request->user()->id,
+            'step' => Str::limit((string) $request->input('step'), 40, ''),
+            'error' => Str::limit((string) $request->input('error'), 300, ''),
+            'standalone' => (bool) $request->input('standalone'),
+            'permission' => Str::limit((string) $request->input('permission'), 20, ''),
+            'ua' => Str::limit((string) $request->userAgent(), 160, ''),
+        ]);
+
+        return response()->json(['ok' => true]);
+    }
+
     /** Service worker gọi về khi đã nhận push và hiện thông báo — chỉ để dò lỗi trên điện thoại. */
     public function received(Request $request): JsonResponse
     {

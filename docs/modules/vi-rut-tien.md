@@ -29,6 +29,11 @@
   - status `completed`;
   - `reference_type` = `affiliate_order_item`.
 - **Chi trả Mức B** chưa làm.
+- **Push báo rút tiền** (`WithdrawAdminNotifier` → `WebPushSender`):
+  - Apple/Google trả 410 thì dòng `push_subscriptions` bị xoá, nhưng máy vẫn giữ đăng ký cũ.
+  - Vì vậy trang `/admin/rut-tien` gọi `admin.push.check` để báo "bật lại". Nút Bật gỡ đăng ký cũ rồi đăng ký mới.
+  - Lỗi phía máy được ghi vào log `Web push: bật thông báo thất bại trên máy` (gồm bước và tên lỗi).
+  - Log `Web push: thiết bị đã nhận` cho biết máy nào thật sự hiện thông báo.
 
 ## Test
 - `tests/Feature/WalletServiceTest.php`, `WalletServiceReversalGuardTest.php`, `WalletControllerTest.php`, `WalletBootstrapLedgerTest.php`.

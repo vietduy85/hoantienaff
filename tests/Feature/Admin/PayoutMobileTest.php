@@ -176,6 +176,24 @@ class PayoutMobileTest extends TestCase
         $this->assertSame(0, PushSubscription::count());
     }
 
+    public function test_check_reports_expired_subscription_and_client_error_is_logged(): void
+    {
+        $endpoint = 'https://web.push.apple.com/abc';
+        $other = User::factory()->create();
+        $other->givePermissionTo('withdrawals.view');
+        PushSubscription::create(['user_id' => $this->manager->id, 'endpoint' => $endpoint, 'endpoint_hash' => hash('sha256', $endpoint), 'public_key' => 'k', 'auth_token' => 'a']);
+
+        $this->actingAs($this->manager)->postJson(route('admin.push.check'), ['endpoint' => $endpoint])->assertOk()->assertJson(['known' => true]);
+        // Đăng ký bị Apple thu hồi (máy chủ đã xoá) hoặc của người khác ⇒ known=false, trang báo bật lại.
+        $this->actingAs($this->manager)->postJson(route('admin.push.check'), ['endpoint' => 'https://web.push.apple.com/het-han'])->assertJson(['known' => false]);
+        $this->actingAs($other)->postJson(route('admin.push.check'), ['endpoint' => $endpoint])->assertJson(['known' => false]);
+        $this->actingAs(User::factory()->create())->postJson(route('admin.push.check'), ['endpoint' => $endpoint])->assertForbidden();
+
+        \Illuminate\Support\Facades\Log::spy();
+        $this->actingAs($this->manager)->postJson(route('admin.push.client-error'), ['step' => 'đăng ký push', 'error' => 'NotAllowedError: x', 'standalone' => true, 'permission' => 'granted'])->assertOk();
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->withArgs(fn ($msg, $ctx) => str_contains($msg, 'bật thông báo thất bại') && $ctx['step'] === 'đăng ký push' && $ctx['user_id'] === $this->manager->id);
+    }
+
     public function test_notifier_pushes_to_admin_devices_only(): void
     {
         $member = User::factory()->create();

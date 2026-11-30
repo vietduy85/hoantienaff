@@ -111,6 +111,37 @@
         }
     }
 
+    // KPI tab hạn mức — chỉ CỘNG số server đã tính trong `CreditCardBalanceService`.
+    $limitKpi = ['limit' => '0', 'debt' => '0', 'available' => '0', 'with_limit' => 0, 'no_limit' => 0, 'over' => 0, 'low' => 0];
+    foreach ($limitRows as $l) {
+        $limitKpi['debt'] = Decimal::add($limitKpi['debt'], $l['debt']);
+        if ($l['credit_limit'] === null) {
+            $limitKpi['no_limit']++;
+            continue;
+        }
+        $limitKpi['with_limit']++;
+        $limitKpi['limit'] = Decimal::add($limitKpi['limit'], $l['credit_limit']);
+        $limitKpi['available'] = Decimal::add($limitKpi['available'], $l['available']);
+        if ($l['over_limit']) {
+            $limitKpi['over']++;
+        } elseif ((float) $l['available_percent'] < 20) {
+            $limitKpi['low']++;
+        }
+    }
+    $limitKpi['percent'] = Decimal::isPositive($limitKpi['limit']) ? Decimal::percent($limitKpi['available'], $limitKpi['limit']) : null;
+
+    // % khả dụng thấp nhất lên đầu; thẻ chưa khai hạn mức xuống cuối (giữ thứ tự sort cũ).
+    $limitRowsSorted = collect($limitRows)->values()
+        ->sortBy(fn ($l, $i) => [$l['available_percent'] === null ? 1 : 0, $l['available_percent'] === null ? 0 : (float) $l['available_percent'], $i])
+        ->values();
+
+    $ccLimitTone = fn (?string $p): string => match (true) {
+        $p === null => 'var(--muted-2)',
+        (float) $p < 20 => 'var(--danger)',
+        (float) $p <= 50 => 'var(--warn)',
+        default => 'var(--ok)',
+    };
+
     $ccExportQuery = request()->query();
     unset($ccExportQuery['tab']);
 @endphp
@@ -161,6 +192,15 @@
                     @click="ccTab = 'statements'">
                 <x-credit-card.icon name="file" :size="18" />
                 <span>Sao kê</span>
+            </button>
+            <button type="button" role="tab"
+                    id="statements-tab-limits"
+                    aria-controls="statements-panel-limits"
+                    data-testid="statements-tab-limits"
+                    :aria-selected="ccTab === 'limits' ? 'true' : 'false'"
+                    @click="ccTab = 'limits'">
+                <x-credit-card.icon name="card" :size="18" />
+                <span>Hạn mức và dư nợ</span>
             </button>
             <button type="button" role="tab"
                     id="statements-tab-fees"
@@ -613,6 +653,214 @@
             <div x-show="cardQuery.trim() === '' && stTab !== 'all' && cardMatchCount === 0"
                  x-cloak class="st-empty" data-testid="statements-filter-empty">
                 <span x-text="stTab === 'due' ? 'Không có thẻ nào chưa trả.' : 'Chưa có thẻ nào đã thanh toán.'"></span>
+            </div>
+        </section>
+    </div>
+
+    {{-- ═════════════ TAB: HẠN MỨC VÀ DƯ NỢ ═════════════
+         Chỉ đọc. Dư nợ tính theo HÔM NAY (kỳ đang chạy + kỳ vừa chốt chưa trả + kỳ cũ
+         còn "Chưa trả"), KHÁC ô "Dư nợ" của tab Sao kê vốn là dư nợ của kỳ đang xem.
+         Mọi số do `CreditCardBalanceService` tính; view chỉ chọn màu. Dùng lại lưới
+         `.fee-row` (cùng vị trí cột c-fee / c-date / c-prog / c-acts). --}}
+    <div x-data="{
+             limitQuery: '',
+             detailId: null,
+             cardMatches(el) {
+                 const keyword = ccNormalizeSearch(this.limitQuery);
+                 return keyword === '' || ccNormalizeSearch(el?.dataset?.cardSearch).includes(keyword);
+             },
+             get limitMatchCount() { return ccCardSearchMatchCount(this, 'limit-row'); },
+         }"
+         id="statements-panel-limits"
+         role="tabpanel"
+         aria-labelledby="statements-tab-limits"
+         x-show="ccTab === 'limits'"
+         x-cloak
+         style="display:flex;flex-direction:column;gap:16px"
+         data-testid="limits-panel"
+         x-ref="cardList">
+
+        <section class="st-kpis" aria-label="Tổng hợp hạn mức" data-testid="limits-kpis">
+            <div class="panel st-kpi">
+                <div class="l">Tổng hạn mức</div>
+                <div class="v"><x-credit-card.money :value="$limitKpi['limit']" /></div>
+                <div class="s">{{ $limitKpi['with_limit'] }} / {{ count($limitRows) }} thẻ đã khai hạn mức</div>
+            </div>
+            <div class="panel st-kpi due">
+                <div class="l">Dư nợ hiện tại</div>
+                <div class="v" data-testid="limits-kpi-debt"><x-credit-card.money :value="$limitKpi['debt']" /></div>
+                <div class="s">Kỳ đang chạy + các kỳ chưa thanh toán</div>
+            </div>
+            <div class="panel st-kpi cb">
+                <div class="l">Khả dụng</div>
+                <div class="v" data-testid="limits-kpi-available"><x-credit-card.money :value="$limitKpi['available']" /></div>
+                <div class="s">
+                    @if ($limitKpi['percent'] === null)
+                        Chưa có thẻ nào khai hạn mức
+                    @else
+                        Còn {{ \App\Support\CreditCard\CreditCardPercentFormatter::text($limitKpi['percent']) }} tổng hạn mức
+                    @endif
+                </div>
+            </div>
+            <div class="panel st-kpi next">
+                <div class="l">Cần chú ý</div>
+                <div class="v">{{ $limitKpi['over'] + $limitKpi['low'] }} thẻ</div>
+                <div class="s">{{ $limitKpi['over'] }} vượt hạn mức · {{ $limitKpi['low'] }} còn dưới 20%</div>
+            </div>
+        </section>
+
+        <section class="panel st-list" aria-labelledby="limit-h">
+            <div class="st-list-head">
+                <div class="row1">
+                    <h2 id="limit-h">Hạn mức và dư nợ các thẻ <span>({{ count($limitRows) }})</span></h2>
+                    <a href="{{ route('credit-cards.manage') }}" class="linkbtn" style="display:inline-flex;align-items:center">Khai hạn mức ở Quản lý thẻ →</a>
+                </div>
+                @if (count($limitRows) > 0)
+                    <div class="st-tools">
+                        <label class="search">
+                            <x-credit-card.icon name="search" :size="16" />
+                            <span class="sr-only">Tìm thẻ tín dụng</span>
+                            <input type="search"
+                                   inputmode="search"
+                                   x-model="limitQuery"
+                                   data-testid="limit-search-input"
+                                   placeholder="Tìm tên thẻ hoặc ngân hàng...">
+                        </label>
+                    </div>
+                @endif
+            </div>
+
+            <div class="st-scroll">
+            <div class="st-grid" style="min-width:0">
+                @if (count($limitRows) > 0)
+                    <div class="fee-head" aria-hidden="true">
+                        <span>Thẻ</span><span>Hạn mức</span><span>Dư nợ hiện tại</span>
+                        <span>Khả dụng</span><span></span>
+                    </div>
+                @endif
+
+            @forelse ($limitRowsSorted as $lim)
+                @php
+                    $lid = (int) $lim['id'];
+                    $ccHasLimit = $lim['credit_limit'] !== null;
+                    $ccLimitBar = $ccHasLimit ? min(100, max(0, (float) $lim['available_percent'])) : 0;
+                @endphp
+
+                <div class="fee-row"
+                     data-testid="limit-row"
+                     data-card-id="{{ $lid }}"
+                     data-card-search="{{ mb_strtolower(\Illuminate\Support\Str::ascii(($lim['name'] ?: 'Thẻ tín dụng').' '.($lim['bank'] ?? ''))) }}"
+                     x-show="cardMatches($el)">
+
+                    <div class="c-card">
+                        <span class="chip-color" style="background:{{ $ccColors[$lid] ?? '#667085' }}"></span>
+                        <div style="min-width:0">
+                            <div class="n">{{ $lim['name'] }}</div>
+                            <div class="h">
+                                {{ collect([$lim['bank'] ?: null, $lim['card_number_last4'] ? '•••• '.$lim['card_number_last4'] : null])->filter()->implode(' · ') ?: 'Thẻ tín dụng' }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="c-fee">
+                        <div class="mlabel">Hạn mức</div>
+                        <div class="v" data-testid="limit-credit-limit">
+                            @if ($ccHasLimit)
+                                <x-credit-card.money :value="$lim['credit_limit']" />
+                            @else
+                                <span class="none">Chưa khai</span>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="c-date">
+                        <div class="mlabel">Dư nợ hiện tại</div>
+                        <div class="v" data-testid="limit-debt"><x-credit-card.money :value="$lim['debt']" /></div>
+                        @if ($lim['older_count'] > 0)
+                            <div class="fee-days warn">{{ $lim['older_count'] }} kỳ cũ chưa thanh toán</div>
+                        @elseif ($lim['has_estimate'])
+                            <div class="fee-days muted">Có phần ước tính từ giao dịch</div>
+                        @endif
+                    </div>
+
+                    <div class="c-prog fee-prog">
+                        <div class="cap">Khả dụng / Hạn mức</div>
+                        <div class="amt" data-testid="limit-available">
+                            @if (! $ccHasLimit)
+                                <span class="none" style="font-size:13px">Chưa khai hạn mức</span>
+                            @else
+                                <span style="color:{{ $ccLimitTone($lim['available_percent']) }}"><x-credit-card.money :value="$lim['available']" /></span><span class="sep">/</span><x-credit-card.money :value="$lim['credit_limit']" />
+                            @endif
+                        </div>
+                        <div class="bar"><span class="fill" style="width: {{ $ccLimitBar }}%; background: {{ $ccLimitTone($lim['available_percent']) }}"></span></div>
+                        <div class="line">
+                            @if (! $ccHasLimit)
+                                <span>Khai hạn mức ở Quản lý thẻ để tính khả dụng</span>
+                            @elseif ($lim['over_limit'])
+                                <span style="color:var(--danger);font-weight:600">Vượt hạn mức <x-credit-card.money :value="\App\Support\CreditCard\Decimal::subtract($lim['debt'], $lim['credit_limit'])" /></span>
+                            @else
+                                <span><b data-testid="limit-percent">Còn {{ \App\Support\CreditCard\CreditCardPercentFormatter::text($lim['available_percent']) }}</b></span>
+                                <span>Đã dùng <b class="num"><x-credit-card.money :value="$lim['debt']" /></b></span>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="c-acts">
+                        <button type="button" class="btn"
+                                data-testid="limit-detail-{{ $lid }}"
+                                @click="detailId = detailId === {{ $lid }} ? null : {{ $lid }}"
+                                x-text="detailId === {{ $lid }} ? 'Thu gọn' : 'Chi tiết'">Chi tiết</button>
+                    </div>
+
+                    {{-- CHI TIẾT: dư nợ gồm những kỳ nào, lấy số từ đâu. --}}
+                    <div class="c-detail" x-show="detailId === {{ $lid }}" x-cloak>
+                        <div class="fee-parts" data-testid="limit-parts-{{ $lid }}">
+                            @foreach ($lim['parts'] as $part)
+                                <div>
+                                    <div class="l">
+                                        {{ match ($part['kind']) { 'current' => 'Kỳ đang chạy', 'previous' => 'Kỳ vừa chốt', default => 'Kỳ cũ chưa thanh toán' } }}
+                                    </div>
+                                    <div class="v2"><x-credit-card.money :value="$part['amount']" /></div>
+                                    <ul>
+                                        <li>Kỳ {{ $part['start_label'] }} – {{ $part['end_label'] }}</li>
+                                        <li>
+                                            {{ match ($part['source']) {
+                                                'paid' => 'Đã thanh toán — không tính vào dư nợ',
+                                                'statement' => 'Theo sao kê bạn đã nhập (chi tiêu − hoàn tiền)',
+                                                default => 'Ước tính theo giao dịch đã nhập',
+                                            } }}
+                                        </li>
+                                        @if ($part['kind'] !== 'current' && $part['source'] !== 'paid' && $part['due_label'])
+                                            <li>Hạn thanh toán {{ $part['due_label'] }}</li>
+                                        @endif
+                                    </ul>
+                                </div>
+                            @endforeach
+                            @if ($lim['parts'] === [])
+                                <div><div class="l">Thẻ chưa có ngày sao kê và chưa có sao kê nào chưa thanh toán.</div></div>
+                            @endif
+                        </div>
+                        <p class="fee-small" style="margin:0;color:var(--muted-2)">
+                            Dư nợ là số ước tính theo sao kê và giao dịch bạn đã nhập, không phải số dư thật của ngân hàng.
+                            Kỳ đã đánh dấu “Đã thanh toán” ở tab Sao kê không được tính. Kỳ cũ chỉ được tính khi có sao kê
+                            đang để “Chưa thanh toán”. Giao dịch “Hoàn tiền” và “Huỷ giao dịch” được trừ khỏi dư nợ.
+                        </p>
+                    </div>
+                </div>
+            @empty
+                <div class="st-empty">
+                    <p style="margin:0">Bạn chưa có thẻ tín dụng nào.</p>
+                    <a href="{{ route('credit-cards.manage') }}" class="btn btn-primary" style="margin-top:12px">Thêm thẻ ở Quản lý thẻ</a>
+                </div>
+            @endforelse
+            </div>
+            </div>
+
+            <div x-show="limitQuery.trim() !== '' && limitMatchCount === 0"
+                 x-cloak
+                 data-testid="limit-search-empty"
+                 class="st-empty">
+                Không tìm thấy thẻ phù hợp
             </div>
         </section>
     </div>
