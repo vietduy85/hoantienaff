@@ -102,7 +102,9 @@
         </div>
 
         <ul role="listbox" class="max-h-[min(16rem,45vh)] overflow-y-auto overscroll-contain py-1">
-            <template x-for="(option, index) in filtered" :key="option.id">
+            {{-- Chỉ dựng danh sách khi ĐANG MỞ: ô chọn MCC có ~300 lựa chọn ⇒ dựng sẵn lúc đóng
+                 tốn ~2.000 phần tử ẩn mỗi lần mở trang (So sánh thẻ, Tra cứu, Tổng quan). --}}
+            <template x-for="(option, index) in visibleOptions" :key="option.id">
                 <li role="option" :aria-selected="isSelected(option) ? 'true' : 'false'">
                     <button type="button"
                             @click="pick(option)"
@@ -183,6 +185,12 @@
                         this.normalize(option.label).includes(this.keyword)
                         || this.normalize(option.sublabel).includes(this.keyword)
                         || this.normalize(option.keywords).includes(this.keyword));
+                },
+
+                // Danh sách ĐANG HIỂN THỊ: rỗng khi đóng để không dựng hàng trăm <li> ẩn.
+                // Logic chọn/di chuyển vẫn đọc `filtered` nên hành vi không đổi.
+                get visibleOptions() {
+                    return this.open ? this.filtered : [];
                 },
 
                 sameId(a, b) {

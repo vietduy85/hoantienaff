@@ -999,9 +999,15 @@
                 };
             };
 
-            document.addEventListener('alpine:init', () => {
+            // Turbo Drive chạy lại script này mỗi lần vào trang; `alpine:init` chỉ phát lần tải đầu
+            // ⇒ chỉ gắn listener (tự gỡ) khi Alpine chưa chạy, nếu không sẽ rò DOM trang cũ.
+            if (window.Alpine) {
                 window.Alpine.data('policyConfig', window.policyConfig);
-            });
+            } else {
+                document.addEventListener('alpine:init', () => {
+                    window.Alpine.data('policyConfig', window.policyConfig);
+                }, { once: true });
+            }
         </script>
     @endpush
 </x-credit-card.layout>

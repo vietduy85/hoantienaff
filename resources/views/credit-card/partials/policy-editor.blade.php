@@ -1379,8 +1379,15 @@
         };
     };
 
-    document.addEventListener('alpine:init', () => {
+    // Turbo Drive chạy lại script này MỖI lần vào trang, còn `alpine:init` chỉ phát MỘT lần
+    // (lần tải đầu). Gắn listener mỗi lần ⇒ listener không bao giờ chạy/gỡ và giữ cả DOM trang
+    // cũ trong bộ nhớ (rò ~12.000 node mỗi lần mở Quản lý thẻ, đo 03/12/2026).
+    if (window.Alpine) {
         window.Alpine.data('systemPolicyEditor', window.systemPolicyEditor);
-    });
+    } else {
+        document.addEventListener('alpine:init', () => {
+            window.Alpine.data('systemPolicyEditor', window.systemPolicyEditor);
+        }, { once: true });
+    }
 </script>
 @endpush

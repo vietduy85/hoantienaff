@@ -564,7 +564,8 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                     </button>
                                 </li>
 
-                                <template x-for="bank in filteredBanks" :key="bank.id">
+                                {{-- Chỉ dựng danh sách khi ô chọn đang mở (tránh ~260 phần tử ẩn mỗi lần mở trang). --}}
+                                <template x-for="bank in (bankPickerOpen ? filteredBanks : [])" :key="bank.id">
                                     <li role="option" :aria-selected="form.bank_id === bank.id ? 'true' : 'false'">
                                         <button type="button" @click="pickBank(bank.id)"
                                                 class="w-full min-h-12 px-4 py-2.5 text-left flex items-center justify-between gap-2"
@@ -887,7 +888,8 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                             <li>
                                                 <p class="px-4 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400" x-text="group.label"></p>
                                                 <ul>
-                                                    <template x-for="t in group.items" :key="group.key + t.id">
+                                                    {{-- Chỉ dựng mục khi ô chọn đang mở (tránh ~250 phần tử ẩn mỗi lần mở trang). --}}
+                                                    <template x-for="t in (templatePickerOpen ? group.items : [])" :key="group.key + t.id">
                                                         <li role="option" :aria-selected="String(policy.template_id) === String(t.id) ? 'true' : 'false'">
                                                             <button type="button" @click="pickTemplate(t.id)"
                                                                     class="w-full min-h-11 px-4 py-2 text-left text-sm flex items-center justify-between gap-2"

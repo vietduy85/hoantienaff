@@ -37,6 +37,9 @@ Người dùng quản lý thẻ, nhập giao dịch (tay, file hoặc AI), xem h
   - Lý do: đây là hàm thuần, trang 20 thẻ gọi hàng trăm lần.
   - Nếu sửa công thức kỳ thì giữ nguyên tắc: kết quả chỉ được phụ thuộc vào khóa đó. Nếu thêm đầu vào mới (ví dụ cột khác của thẻ), phải đưa nó vào khóa.
   - Test: `StatementPeriodMemoTest`.
+- **Turbo Drive** (module Thẻ) chạy lại `<script>` nhúng ở mỗi lần chuyển trang:
+  - Không gắn `document.addEventListener('alpine:init', …)` vô điều kiện. Sự kiện này chỉ phát ở lần tải đầu, nên listener bị dồn lại. Có `window.Alpine` thì gọi `Alpine.data()` luôn, không thì gắn với `{ once: true }`.
+  - Danh sách lớn trong ô chọn (`searchable-select`, ô ngân hàng, ô mẫu chính sách ở Quản lý thẻ) chỉ được dựng khi ô **đang mở**. Dựng sẵn lúc đóng từng tốn khoảng 2.000 phần tử ẩn (trang So sánh).
 - `cap_cat` của rule COMBO áp theo **từng danh mục**. Trần chung thì dùng `cap` ở bậc cộng với `counts_cap`.
 - **Dữ liệu phí:**
   - chỉ lấy từ nguồn chính thức;
