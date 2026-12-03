@@ -34,7 +34,8 @@ use Illuminate\Support\Collection;
  * tế chỉ được dùng để (a) biết giao dịch nào đã phát sinh trong kỳ và (b) định
  * vị band hiện tại khi walk dải rate; nó KHÔNG bao giờ chọn bậc. Đây là điều
  * khoá theo yêu cầu sản phẩm: quota trả lời "đạt mục tiêu thì còn bao nhiêu",
- * không phải "engine đang kẹt ở đâu".
+ * không phải "engine đang kẹt ở đâu". Ngoại lệ duy nhất (03/12/2026): chi tiêu thực
+ * tế đã VƯỢT mục tiêu ⇒ bậc lấy theo chi tiêu thực tế (chỉ nâng, không hạ).
  *
  * LƯU Ý CẦN BIẾT: engine cashback thật chọn bậc theo TỔNG CHI TIÊU THỰC TẾ của
  * kỳ. Nên khi mục tiêu và chi tiêu thực tế rơi lệch bậc, snapshot của giao dịch
@@ -755,7 +756,8 @@ class CashbackQuotaService
     }
 
     /**
-     * Bậc ĐÍCH của từng thẻ — theo `desired_spend`, không theo chi tiêu thực tế.
+     * Bậc ĐÍCH của từng thẻ — theo `desired_spend`; chi tiêu thực tế chỉ NÂNG bậc khi
+     * đã vượt mục tiêu (xem chú thích trong thân hàm).
      *
      * Ngoại lệ: KHÔNG có bậc nào phủ mức mục tiêu (thường là thẻ chưa đặt mục tiêu
      * mà bậc thấp nhất bắt đầu từ một ngưỡng, ví dụ Shinhan Supreme "Trên 15 triệu")
@@ -774,12 +776,21 @@ class CashbackQuotaService
         $tiersByCard = [];
         $noTierForGoal = [];
 
+        // Chi tiêu thực tế ĐÃ VƯỢT mục tiêu thì bậc đích là bậc của chi tiêu thực tế (user
+        // chốt 03/12/2026: Shinhan Supreme mục tiêu 3tr, đã chi 15,3tr ⇒ bậc "Trên 15 triệu"
+        // trần 1tr, không phải bậc 3–15tr trần 300k). Chỉ nâng, không bao giờ hạ dưới mục tiêu.
+        $spentByCard = $boundsByCard === [] ? [] : $this->spentByCard($boundsByCard);
+
         foreach ($cards as $card) {
             $cardId = (int) $card->id;
             $version = $versions[$cardId] ?? null;
 
             // `desired_spend` NULL ⇒ 0: chưa đặt mục tiêu thì tra bậc phủ 0.
             $desiredSpend = Decimal::money($card->desired_spend);
+            $spent = $spentByCard[$cardId] ?? '0.00';
+            if (Decimal::compare($spent, $desiredSpend) > 0) {
+                $desiredSpend = $spent;
+            }
 
             $tiersByCard[$cardId] = $version === null
                 ? null
@@ -799,8 +810,6 @@ class CashbackQuotaService
         }
 
         if ($noTierForGoal !== []) {
-            $spentByCard = $this->spentByCard(array_intersect_key($boundsByCard, $noTierForGoal));
-
             foreach ($noTierForGoal as $cardId => $version) {
                 $tiersByCard[$cardId] = $this->tiers->resolveTierFromTiers(
                     $tiersByVersion[(int) $version->id] ?? collect(),

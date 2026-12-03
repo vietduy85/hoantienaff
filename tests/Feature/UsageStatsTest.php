@@ -211,6 +211,46 @@ class UsageStatsTest extends TestCase
         $response->assertSee('Theo ngày: Nhập giao dịch bằng ảnh');
     }
 
+    public function test_hourly_slots_count_links_buy_now_and_orders_per_three_hours(): void
+    {
+        Carbon::setTestNow('2026-11-13 10:00:00');
+        $admin = $this->userWithRole('Admin');
+        $a = $this->userWithRole();
+
+        foreach (['2026-11-12 19:10:00', '2026-11-12 20:59:00', '2026-11-13 08:00:00', '2026-11-01 19:00:00'] as $at) {
+            \Illuminate\Support\Facades\DB::table('link_requests')->insert([
+                'user_id' => $a->id, 'original_url' => 'https://s.shopee.vn/x', 'platform' => 'shopee', 'created_at' => $at, 'updated_at' => $at,
+            ]);
+        }
+        $this->event($a, 'buy_now_shopee', '2026-11-12 21:00:00');
+        $this->event($a, 'buy_now_other', '2026-11-12 23:59:00');
+        $this->event($a, 'link_paste', '2026-11-12 21:30:00');
+
+        // Đơn A có 2 dòng sản phẩm = 1 đơn; đơn B cùng mã nhưng sàn khác = đơn riêng; đơn không gắn khách bị bỏ.
+        $rows = [
+            ['Shopee', 'A', 'i1', $a->id, '2026-11-12 19:30:00'],
+            ['Shopee', 'A', 'i2', $a->id, '2026-11-12 19:30:00'],
+            ['TikTok', 'A', 'i1', $a->id, '2026-11-12 20:00:00'],
+            ['Shopee', 'C', 'i1', $a->id, '2026-11-13 01:00:00'],
+            ['Shopee', 'D', 'i1', null, '2026-11-12 19:00:00'],
+        ];
+        foreach ($rows as [$platform, $order, $item, $user, $at]) {
+            \App\Models\AffiliateOrderItem::factory()->create([
+                'platform' => $platform, 'order_id' => $order, 'item_id' => $item, 'user_id' => $user, 'ordered_at' => $at,
+            ]);
+        }
+
+        $response = $this->actingAs($admin)->get(route('admin.usage-stats.index', ['range' => '7']))->assertOk();
+        $hourly = $response->viewData('hourly');
+
+        $this->assertSame('18h–21h', $hourly['slots'][6]);
+        $this->assertSame([0, 0, 1, 0, 0, 0, 2, 0], $hourly['metrics']['links']['values']);
+        $this->assertSame([0, 0, 0, 0, 0, 0, 0, 2], $hourly['metrics']['buy']['values']);
+        $this->assertSame([1, 0, 0, 0, 0, 0, 2, 0], $hourly['metrics']['orders']['values']);
+        $this->assertSame(6, $hourly['metrics']['orders']['peak']);
+        $response->assertSee('data-testid="usage-hourly-orders"', false)->assertSee('Theo khung giờ (mỗi 3 tiếng)');
+    }
+
     public function test_prune_removes_events_older_than_sixty_days(): void
     {
         Carbon::setTestNow('2026-11-13 10:00:00');

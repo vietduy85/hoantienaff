@@ -27,7 +27,7 @@ use Tests\TestCase;
  * ---------------------------------------------------------------------------
  * HỢP ĐỒNG ĐANG KIỂM TRA
  * ---------------------------------------------------------------------------
- *  1. Bậc đích tra bằng `desired_spend`, TUYỆT ĐỐI không bằng chi tiêu thực tế.
+ *  1. Bậc đích tra bằng `desired_spend`; chi tiêu thực tế chỉ NÂNG bậc khi đã vượt mục tiêu.
  *  2. Chỉ rule `is_quota_category = true` mới vào quota; fallback không bao giờ.
  *  3. HAI TẦNG CON SỐ, KHÔNG ĐƯỢC TRỘN:
  *       - `tier_cashback_*`     = trần CHUNG `PolicyTier.max_cashback_per_period`,
@@ -112,6 +112,23 @@ class CashbackQuotaTest extends TestCase
         $this->assertSame('1000000.00', $quota['tier_cashback_max']);
         // Trần riêng cũng phải lấy của BẬC ĐÍCH, không lấy "cap của actual tier".
         $this->assertSame('300000.00', $rule['cashback_max']);
+    }
+
+    #[Test]
+    public function actual_spend_above_the_goal_tier_lifts_the_target_tier(): void
+    {
+        // Shinhan Supreme (03/12/2026): mục tiêu 3tr nhưng đã chi 15tr ⇒ bậc đích phải là bậc
+        // cao (trần 1tr) như engine đang trả, không kẹt ở bậc của mục tiêu (trần 300k).
+        $category = $this->makeSystemCategory();
+        $card = $this->cardWithTiersAndRules('2000000', ...$this->twoTierFixture($category));
+
+        $this->assertSame('Bậc 1', $this->quotaOf($card)['tier_name']);
+
+        $this->spend($card, $category, '6000000');
+
+        $quota = $this->quotaOf($card);
+        $this->assertSame('Bậc 2', $quota['tier_name']);
+        $this->assertSame('1000000.00', $quota['tier_cashback_max']);
     }
 
     #[Test]

@@ -616,6 +616,10 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
         ->middleware('role:Admin|Operator')
         ->name('usage-stats.index');
 
+    Route::get('/best-seller', [App\Http\Controllers\Admin\BestSellerController::class, 'index'])
+        ->middleware('role:Admin')
+        ->name('best-sellers.index');
+
     Route::get('/referrals/statistics', [ReferralController::class, 'statistics'])
         ->middleware('permission:users.view')
         ->name('referrals.statistics');

@@ -30,6 +30,7 @@ $travelPlatforms = collect(config('travel.platforms'))
             $navUser->hasRole('Admin') ? ['Link cào xu (đơn thời trang)', 'admin.shopee-fashion-alert-config.index', 'admin.shopee-fashion-alert-config.*'] : null,
             $navUser->hasRole('Admin') ? ['Chi phí AI (Gemini)', 'admin.gemini-pricing.index', 'admin.gemini-pricing.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Thống kê truy cập', 'admin.usage-stats.index', 'admin.usage-stats.*'] : null,
+            $navUser->hasRole('Admin') ? ['Best Seller', 'admin.best-sellers.index', 'admin.best-sellers.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Tin tức khuyến mãi', 'admin.promotion-news.index', 'admin.promotion-news.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Thông báo trang chủ', 'admin.announcements.index', 'admin.announcements.*'] : null,
             $navUser->hasRole(['Admin', 'Operator']) ? ['Kho Reels (comment link)', 'admin.social-reels.index', 'admin.social-reels.index'] : null,

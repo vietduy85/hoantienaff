@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\LinkRequest;
 use App\Models\UsageEvent;
 use App\Support\UsageEvents;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 /**
@@ -100,7 +102,79 @@ class UsageStatsController extends Controller
             'retentionDays' => UsageEvents::RETENTION_DAYS,
             'eventUsers' => $eventUsers,
             'eventUsersLimit' => self::EVENT_USERS_LIMIT,
+            'hourly' => $this->hourly($start, $end),
         ]);
+    }
+
+    /** Độ rộng một khung giờ (tiếng). */
+    private const SLOT_HOURS = 3;
+
+    /**
+     * Theo khung 3 tiếng trong ngày (00–03 … 21–24, giờ VN), cộng dồn cả khoảng ngày đang xem:
+     * - links: số link đã tạo (bảng link_requests, gồm cả tạo qua bot/Facebook);
+     * - buy: số lần bấm "Mua ngay" (usage_events buy_now_*, chỉ người đã đăng nhập);
+     * - orders: số đơn hàng của khách theo giờ đặt (affiliate_order_items.ordered_at, đếm theo đơn, không theo dòng sản phẩm).
+     *
+     * @return array{slots: list<string>, metrics: array<string, array{label: string, hint: string, values: list<int>, peak: ?int, max: int}>}
+     */
+    private function hourly(CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $hour = fn (string $col) => DB::connection()->getDriverName() === 'sqlite'
+            ? "CAST(strftime('%H', {$col}) AS INTEGER)"
+            : "HOUR({$col})";
+
+        $links = LinkRequest::query()
+            ->where('created_at', '>=', $start)->where('created_at', '<', $end)
+            ->selectRaw($hour('created_at').' as h, COUNT(*) as c')
+            ->groupBy('h')->pluck('c', 'h');
+
+        $buy = UsageEvent::query()
+            ->where('occurred_at', '>=', $start)->where('occurred_at', '<', $end)
+            ->whereIn('event', ['buy_now_shopee', 'buy_now_other', 'buy_now_facebook', 'buy_now_instagram'])
+            ->selectRaw($hour('occurred_at').' as h, COUNT(*) as c')
+            ->groupBy('h')->pluck('c', 'h');
+
+        // Một đơn nhiều sản phẩm = 1 đơn; mã đơn chỉ duy nhất trong từng sàn.
+        $orders = DB::table('affiliate_order_items')
+            ->whereNotNull('user_id')
+            ->where('ordered_at', '>=', $start)->where('ordered_at', '<', $end)
+            ->selectRaw($hour('ordered_at').' as h, platform, COUNT(DISTINCT order_id) as c')
+            ->groupBy('h', 'platform')->get()
+            ->groupBy('h')->map(fn ($rows) => $rows->sum('c'));
+
+        $slotCount = intdiv(24, self::SLOT_HOURS);
+        $slots = [];
+        for ($i = 0; $i < $slotCount; $i++) {
+            $slots[] = sprintf('%02dh–%02dh', $i * self::SLOT_HOURS, ($i + 1) * self::SLOT_HOURS);
+        }
+
+        $bucket = function ($byHour) use ($slotCount): array {
+            $values = array_fill(0, $slotCount, 0);
+            foreach ($byHour as $h => $c) {
+                $values[intdiv((int) $h, self::SLOT_HOURS)] += (int) $c;
+            }
+
+            return $values;
+        };
+
+        $metrics = [];
+        foreach ([
+            'links' => ['Tạo link', 'link đã tạo', $links],
+            'buy' => ['Bấm "Mua ngay"', 'lần bấm (người đã đăng nhập)', $buy],
+            'orders' => ['Đơn mua hàng', 'đơn theo giờ đặt', $orders],
+        ] as $key => [$label, $hint, $byHour]) {
+            $values = $bucket($byHour);
+            $max = max($values);
+            $metrics[$key] = [
+                'label' => $label,
+                'hint' => $hint,
+                'values' => $values,
+                'peak' => $max > 0 ? array_search($max, $values, true) : null,
+                'max' => max(1, $max),
+            ];
+        }
+
+        return ['slots' => $slots, 'metrics' => $metrics];
     }
 
     /** @return array{0: string, 1: CarbonImmutable, 2: CarbonImmutable} */

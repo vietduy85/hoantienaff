@@ -8,7 +8,8 @@ Tài khoản, đăng nhập (Breeze + Google), hồ sơ, giới thiệu, thống
 | Model trung tâm | `app/Models/User.php`: 79 file phụ thuộc, 10 module. Đổi quan hệ, cast hay accessor đều phải kiểm tra rộng |
 | Auth | `app/Http/Controllers/Auth/`, `routes/auth.php` |
 | Hồ sơ, giới thiệu | `ProfileController.php`, `ReferralController.php`, `app/Services/ReferralService.php` |
-| Thống kê truy cập | `UsageEventController.php`, model `UsageEvent` (có dữ liệu từ 13/11/2026, chỉ user đã đăng nhập), `Admin/UsageStatsController.php` |
+| Best Seller (chỉ Admin) | `Admin/BestSellerController.php`, view `admin/best-sellers/index.blade.php`: top 10/ngành (`category_l1`) + tab Top 20 lượt mua / Top 20 người mua (mọi ngành, `?view=orders|buyers`), từ `affiliate_order_items` của khách, bỏ đơn huỷ/REFUNDED, ảnh từ `link_requests.product_image` |
+| Thống kê truy cập | `UsageEventController.php`, model `UsageEvent` (có dữ liệu từ 13/11/2026, chỉ user đã đăng nhập), `Admin/UsageStatsController.php` (mục "Theo khung giờ" 3 tiếng: link tạo từ `link_requests`, bấm Mua ngay, đơn theo `ordered_at` đếm theo đơn) |
 | Admin người dùng | `Admin/UserController.php` (ô tổng: `userTotals()`, `INACTIVE_DAYS=7`, `ACTIVE_DAYS=3`), view `admin/users/` |
 | Admin người dùng thẻ | `Admin/CreditCard/CreditCardUserAdminController.php`, view `admin/credit-card-users/` |
 | Admin khác | `ServerStatsController`, `UiVersionController`, `GeminiPricingController`, `DataDeletionRequestController`, `PromotionNewsController`, `ShopeeFashionAlertConfigController` |

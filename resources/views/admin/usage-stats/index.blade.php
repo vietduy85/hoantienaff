@@ -69,6 +69,43 @@
             </a>
         </div>
 
+        {{-- Theo khung giờ (3 tiếng): cộng dồn cả khoảng ngày đang xem. PC: 3 cột; mobile: xếp dọc. --}}
+        <section class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden" data-testid="usage-hourly">
+            <div class="px-4 py-3 border-b border-gray-100 bg-gray-50">
+                <h3 class="text-sm font-bold text-gray-800">Theo khung giờ (mỗi 3 tiếng)</h3>
+                <p class="text-xs text-gray-500 mt-0.5">Cộng dồn {{ $from->format('d/m') }} – {{ $to->format('d/m') }}, giờ Việt Nam. Thanh đậm là khung nhiều nhất.</p>
+            </div>
+            <div class="grid md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-gray-100">
+                @foreach ($hourly['metrics'] as $key => $m)
+                    <div class="p-4 space-y-2" data-testid="usage-hourly-{{ $key }}">
+                        <div class="flex items-baseline justify-between gap-2">
+                            <p class="text-sm font-semibold text-gray-800">{{ $m['label'] }}</p>
+                            <p class="text-xs text-gray-500 whitespace-nowrap">
+                                @if ($m['peak'] !== null)
+                                    Nhiều nhất <b class="text-emerald-700">{{ $hourly['slots'][$m['peak']] }}</b>
+                                @else
+                                    Chưa có dữ liệu
+                                @endif
+                            </p>
+                        </div>
+                        <ul class="space-y-1">
+                            @foreach ($hourly['slots'] as $i => $slot)
+                                @php($v = $m['values'][$i])
+                                <li class="flex items-center gap-2 text-xs">
+                                    <span class="w-14 shrink-0 text-gray-500 whitespace-nowrap">{{ $slot }}</span>
+                                    <span class="flex-1 h-4 bg-gray-100 rounded">
+                                        <span class="block h-4 rounded {{ $m['peak'] === $i ? 'bg-emerald-700' : 'bg-emerald-300' }}" style="width: {{ round($v / $m['max'] * 100, 1) }}%"></span>
+                                    </span>
+                                    <span class="w-12 shrink-0 text-right whitespace-nowrap {{ $m['peak'] === $i ? 'font-bold text-gray-900' : 'text-gray-700' }}">{{ number_format($v, 0, ',', '.') }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                        <p class="text-xs text-gray-500">Đơn vị: {{ $m['hint'] }}.</p>
+                    </div>
+                @endforeach
+            </div>
+        </section>
+
         {{-- Theo từng nút --}}
         @foreach ($groups as $group => $items)
             <section class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden" data-testid="usage-group">
