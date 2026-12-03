@@ -170,7 +170,16 @@ class CreditCardController extends Controller
             $request->query('sort') ?? $request->cookie('credit-card-overview-sort'),
         );
 
-        return response()->json(['data' => $page['data']]);
+        return response()->json([
+            'data' => $page['data'],
+            // Cùng `summary` + `card_metrics` mà `credit-cards.api.cards.index` trả trong `meta`
+            // (cùng một lần `forPage()`): trang Tổng quan làm mới sau khi lưu giao dịch chỉ cần
+            // gọi MỘT endpoint này thay vì hai endpoint tuần tự (mỗi cái tính lại toàn bộ Tổng quan).
+            'meta' => [
+                'summary' => $page['summary'],
+                'card_metrics' => $page['card_metrics'],
+            ],
+        ]);
     }
 
     /**

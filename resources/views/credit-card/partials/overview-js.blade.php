@@ -1557,7 +1557,12 @@
                      * duyệt — không thể lệch với lịch sử giao dịch.
                      */
                     async refreshOverview() {
-                        const payload = await this.request(this.summary_url);
+                        // `credit-cards.api.overview` trả CẢ dữ liệu trình bày (`data`) lẫn
+                        // `meta.summary` + `meta.card_metrics` (cùng một lần tính ở server) ⇒ một
+                        // request thay vì hai request tuần tự (03/12/2026: ~715 → ~370 ms sau mỗi
+                        // lần lưu). Thiếu `meta` (server cũ) thì mới gọi thêm endpoint thẻ như trước.
+                        const overview = this.overview_url ? await this.request(this.overview_url) : null;
+                        const payload = overview?.meta?.summary ? overview : await this.request(this.summary_url);
 
                         if (payload?.meta?.summary) {
                             this.summary = { ...payload.meta.summary };
@@ -1569,12 +1574,8 @@
 
                         // Dữ liệu trình bày của trang (KPI, sắp đến hạn, lưới thẻ) —
                         // cùng hàm dựng với HTML, xem `credit-cards.api.overview`.
-                        if (this.overview_url) {
-                            const overview = await this.request(this.overview_url);
-
-                            if (overview?.data) {
-                                this.ov = overview.data;
-                            }
+                        if (overview?.data) {
+                            this.ov = overview.data;
                         }
                     },
 
