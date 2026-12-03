@@ -48,6 +48,9 @@ Viết ngày 28/11/2026. Dành cho: **người dùng (chủ dự án)** và **ha
 
 ### A1. 🆕 Điều kiện của máy
 
+- **Cập nhật 03/12/2026:** 7020 đã **cài lại Windows**, tên máy mới là `HOME`. Diễn tập Giai đoạn A đạt, chỉ còn người dùng kiểm tra trong trình duyệt và đăng nhập Facebook cho bot.
+  - Chứng chỉ SSL nội bộ (mkcert của máy cũ) không có `hoantienpro.vn`, nên trình duyệt **trên chính 7020** sẽ cảnh báo khi mở `https://hoantienpro.vn` qua hosts.
+  - Lỗi này không ảnh hưởng người dùng thật, vì tunnel trỏ `http://localhost`. Khi kiểm tra trên 7020 thì dùng `http://`, hoặc bỏ qua cảnh báo.
 - ⚠️ **Máy phải sạch mã độc trước khi nhận gói** (gói chứa `.env`, khóa tunnel, database).
   - 7020 (DESKTOP-89NU2EJ) từng nhiễm loader. Payload đã xóa ngày 24/11/2026 nhưng máy chưa được quét toàn bộ.
   - Cách tốt nhất là **cài lại Windows sạch**.
