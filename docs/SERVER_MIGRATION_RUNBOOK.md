@@ -48,6 +48,14 @@ Viết ngày 28/11/2026. Dành cho: **người dùng (chủ dự án)** và **ha
 
 ### A1. 🆕 Điều kiện của máy
 
+- ⚠️ **Máy phải sạch mã độc trước khi nhận gói** (gói chứa `.env`, khóa tunnel, database).
+  - 7020 (DESKTOP-89NU2EJ) từng nhiễm loader. Payload đã xóa ngày 24/11/2026 nhưng máy chưa được quét toàn bộ.
+  - Cách tốt nhất là **cài lại Windows sạch**.
+  - Tối thiểu phải:
+    1. xóa các mục loại trừ `C:\Users` và `C:\ProgramData` trong Defender;
+    2. chạy **Microsoft Defender Offline scan**;
+    3. rà lại Task Scheduler, dịch vụ và Run key lạ.
+  - Báo cho người dùng tên máy và kết quả quét. Chưa sạch thì **dừng**.
 - Windows có user **Administrator**, có ổ **D:**. Nếu không có `D:` thì phải sửa đường dẫn trong `scripts/database-backup/*.ps1` (hỏi người dùng).
 - Múi giờ Windows: **SE Asia Standard Time (UTC+7)**, giống máy cũ. MariaDB dùng giờ hệ thống, sai múi giờ thì mọi thời gian bị lệch.
 - Chế độ nguồn: **High performance / Best performance**, để web chạy trên nhân P của i5-14500.
@@ -108,7 +116,7 @@ Trên 7020, đặt gói ở `D:\migrate\<thời_gian>\` rồi kiểm tra SHA-256
 | `app\reel-bot.env` | `C:\xampp\htdocs\hoantienaff\tools\reel-bot\.env` |
 | `cloudflared\cloudflared.exe` | `C:\cloudflared.exe` |
 | `cloudflared\dot-cloudflared\` | `C:\Users\Administrator\.cloudflared\` |
-| `info\hosts-lines.txt` | Thêm các dòng này vào `C:\Windows\System32\drivers\etc\hosts` |
+| `info\hosts-lines.txt` | Thêm các dòng này vào `C:\Windows\System32\drivers\etc\hosts`, **và thêm** `127.0.0.1 hoantienpro.vn`. Máy cũ chưa có dòng này, nhưng từ 12/2026 tên miền chính là `hoantienpro.vn`. Thiếu dòng này thì trình duyệt trên 7020 sẽ mở web của **máy cũ** qua Cloudflare. |
 
 Sau đó khởi động dịch vụ: `Start-Service Apache2.4; Start-Service mysql`.
 
@@ -176,7 +184,11 @@ schtasks /change /tn "WindowScheduleSync" /disable
 
 ### A10. 🆕 Kiểm tra web trên máy mới
 
-File hosts trỏ `hoantien.xyz` về `127.0.0.1`, nên trình duyệt trên 7020 sẽ mở web của chính 7020. Kiểm tra:
+File hosts trỏ `hoantienpro.vn` và `hoantien.xyz` về `127.0.0.1`, nên trình duyệt trên 7020 sẽ mở web của chính 7020.
+- Tên miền chính là **`https://hoantienpro.vn`**. `hoantien.xyz` chỉ còn chuyển hướng 302 sang tên miền mới.
+- Phải xác nhận đang xem đúng máy 7020: `curl.exe -s -o NUL -w "%{http_code}" -H "Host: hoantienpro.vn" http://127.0.0.1/` phải trả `200`.
+
+Kiểm tra:
 - trang chủ;
 - đăng nhập;
 - `/thetindung`;
@@ -205,6 +217,8 @@ Phiên MÁY MỚI báo người dùng (và nhắn cho phiên `Chuyen giao hoanti
 ## 3. Giai đoạn B: Chuyển thật (web dừng khoảng 20–30 phút)
 
 ### 🖥️ Phiên MÁY CŨ, sau khi người dùng gõ L2
+
+**B0.** `git status` phải sạch, chỉ được còn `.claude/` và `graphify-out/`. Còn file đang sửa dở (ví dụ của phiên Claude khác) thì **dừng lại và hỏi người dùng**: commit và push, hay bỏ? Code không có trên GitHub sẽ **không** sang máy mới.
 
 **B1.** Ghi lại mốc kiểm tra:
 ```
@@ -285,9 +299,11 @@ Start-Service Cloudflared
 
 **B12.** Kiểm tra **qua Cloudflare thật**, không qua file hosts:
 ```
+curl.exe -sI --resolve hoantienpro.vn:443:<IP lấy từ: nslookup hoantienpro.vn 1.1.1.1> https://hoantienpro.vn/
 curl.exe -sI --resolve hoantien.xyz:443:<IP lấy từ: nslookup hoantien.xyz 1.1.1.1> https://hoantien.xyz/
 ```
-Phải trả về 200.
+- `hoantienpro.vn` phải trả `200`.
+- `hoantien.xyz` phải trả `302`, chuyển hướng sang `hoantienpro.vn`.
 - Người dùng mở bằng điện thoại 4G: đăng nhập, xem ví (so số dư 2–3 tài khoản với trước khi chuyển), `/thetindung`, tạo 1 link.
 - Xem log không có lỗi mới.
 
@@ -356,8 +372,8 @@ Dữ liệu ghi trên máy mới sau khi nó đã chạy thật sẽ **không** 
 
 ## 6. Câu lệnh mẫu người dùng gõ cho Claude
 
-- **L1**, gõ vào phiên MÁY MỚI (7020):
-  > Clone repo hoantienaff theo docs/SERVER_MIGRATION_RUNBOOK.md và làm toàn bộ Giai đoạn A (A1–A12) cho máy mới. Gói chuyển máy ở D:\migrate\. Không bật tunnel, không chạy queue hay bot. Báo tôi kết quả từng bước.
+- **L1**, gõ vào phiên MÁY MỚI (7020), tên phiên `chuyển nhận hoantienxyz`:
+  > Clone repo https://github.com/vietduy85/hoantienaff.git nhánh menu-tai-khoan-v2. Làm toàn bộ Giai đoạn A (A1–A12) theo docs/SERVER_MIGRATION_RUNBOOK.md. A1 phải kiểm tra máy sạch mã độc trước, chưa sạch thì dừng. Gói chuyển máy ở D:\migrate\. Không bật tunnel, không chạy queue hay bot. Báo tôi kết quả từng bước.
 
 - **L2**, gõ vào phiên MÁY CŨ (`Chuyen giao hoantienxyz`):
   > Bắt đầu chuyển thật: làm B1–B7 trong docs/SERVER_MIGRATION_RUNBOOK.md.
@@ -370,7 +386,13 @@ Dữ liệu ghi trên máy mới sau khi nó đã chạy thật sẽ **không** 
 
 ---
 
-## 7. Tham khảo: hiện trạng máy cũ (28/11/2026)
+## 7. Tham khảo: hiện trạng máy cũ (28/11/2026, cập nhật 03/12/2026)
+
+- **Tên miền (03/12/2026):**
+  - Tên miền chính là `hoantienpro.vn` (`APP_URL`). `hoantien.xyz` chuyển hướng 302 bằng `RedirectToCanonicalHost`.
+  - Tunnel `config.yml` có ingress cho `hoantien.xyz`, `www.hoantien.xyz`, `hoantienpro.vn`, `www.hoantienpro.vn`, và `daukhi.hoantien.xyz` (trỏ tới cổng 8090, dự án daukhi riêng).
+- **Đo tốc độ:** `scripts/perf/measure-pages.ps1` mặc định dùng `hoantienpro.vn`. Mốc so sánh mới nhất là ngày 03/12/2026, sau khi tối ưu, ở `storage/app/perf/perf_DESKTOP-PP12DVC_20261203_160617_summary.csv`. Đo lại trên 7020 rồi so với file này.
+- **Cache view:** sau khi chép hoặc sửa file `.blade.php`, chạy `php artisan view:clear`. Blade chỉ biên dịch lại khi file nguồn mới hơn bản đã biên dịch.
 
 - **Dịch vụ:** `Apache2.4`, `mysql`, `Cloudflared`, `HoanTienAff-Queue` (NSSM). Tất cả chạy bằng LocalSystem, Automatic.
 - **Task:**
