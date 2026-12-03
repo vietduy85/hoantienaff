@@ -62,6 +62,33 @@
     </form>
 
     <script>
+        // Chống bấm đúp: gửi lần 1 xong, phiên đổi mã CSRF nên lần 2 sẽ bị 419. Khoá + làm mờ nút sau lần bấm đầu.
+        document.addEventListener('DOMContentLoaded', function () {
+            const form = document.querySelector('form[action="{{ route('register') }}"]');
+            if (!form) return;
+            const btn = form.querySelector('button[type="submit"]');
+            let submitted = false;
+
+            form.addEventListener('submit', function (e) {
+                if (submitted) { e.preventDefault(); return; }
+                submitted = true;
+                if (btn) {
+                    btn.disabled = true;
+                    btn.style.opacity = '0.5';
+                    btn.style.cursor = 'not-allowed';
+                }
+            });
+
+            // Quay lại trang bằng nút Back (bfcache): mở khoá để user bấm lại được.
+            window.addEventListener('pageshow', function (e) {
+                if (!e.persisted) return;
+                submitted = false;
+                if (btn) { btn.disabled = false; btn.style.opacity = ''; btn.style.cursor = ''; }
+            });
+        });
+    </script>
+
+    <script>
         document.addEventListener('DOMContentLoaded', function () {
             const input = document.querySelector('[data-check-username]');
             if (!input) return;

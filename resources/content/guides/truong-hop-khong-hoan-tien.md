@@ -8,9 +8,9 @@ Nếu bạn hủy đơn hàng hoặc người bán hủy đơn, đơn hàng sẽ
 
 ## 2. Đơn hàng trả lại/hoàn trả
 
-Khi bạn yêu cầu trả hàng/hoàn tiền trên sàn, đơn hàng đó sẽ không đủ điều kiện nhận hoàn tiền từ HoanTien.xyz.
+Khi bạn yêu cầu trả hàng/hoàn tiền trên sàn, đơn hàng đó sẽ không đủ điều kiện nhận hoàn tiền từ HoanTienPro.VN.
 
-## 3. Mua hàng không qua link HoanTien.xyz
+## 3. Mua hàng không qua link HoanTienPro.VN
 
 Nếu bạn quên dùng link hoàn tiền khi đặt hàng, chúng tôi không thể ghi nhận đơn hàng đó.
 

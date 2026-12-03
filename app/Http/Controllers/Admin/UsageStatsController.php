@@ -23,6 +23,9 @@ class UsageStatsController extends Controller
         '60' => '60 ngày',
     ];
 
+    /** Số người tối đa hiện trong danh sách người dùng của một mục. */
+    private const EVENT_USERS_LIMIT = 500;
+
     public function index(Request $request): View
     {
         $validated = $request->validate([
@@ -68,13 +71,25 @@ class UsageStatsController extends Controller
 
         $daily = $this->daily($inRange(), $event, $from, $to);
 
+        // Chọn một mục: danh sách người dùng của mục đó (vd. ai còn mở web cũ hoantien.xyz).
+        $eventUsers = $event !== null
+            ? $inRange()
+                ->where('usage_events.event', $event)
+                ->join('users', 'users.id', '=', 'usage_events.user_id')
+                ->selectRaw('users.id, users.username, users.name, COUNT(*) as total, MAX(usage_events.occurred_at) as last_at')
+                ->groupBy('users.id', 'users.username', 'users.name')
+                ->orderByDesc('last_at')
+                ->limit(self::EVENT_USERS_LIMIT)
+                ->get()
+            : collect();
+
         return view('admin.usage-stats.index', [
             'presets' => self::PRESETS,
             'range' => $range,
             'from' => $from,
             'to' => $to,
             'visitors' => $visitors,
-            'clicks' => $perEvent->except(UsageEvents::VISIT)->sum('total'),
+            'clicks' => $perEvent->except([UsageEvents::VISIT, ...UsageEvents::SERVER_ONLY])->sum('total'),
             'installUsers' => (int) ($perEvent[UsageEvents::PWA_INSTALL_CLICK]->users ?? 0),
             'installClicks' => (int) ($perEvent[UsageEvents::PWA_INSTALL_CLICK]->total ?? 0),
             'groups' => $groups,
@@ -83,6 +98,8 @@ class UsageStatsController extends Controller
             'daily' => $daily,
             'dailyMax' => max([1, ...array_column($daily, 'total')]),
             'retentionDays' => UsageEvents::RETENTION_DAYS,
+            'eventUsers' => $eventUsers,
+            'eventUsersLimit' => self::EVENT_USERS_LIMIT,
         ]);
     }
 
@@ -120,9 +137,10 @@ class UsageStatsController extends Controller
             $query->where('event', $event)
                 ->selectRaw('DATE(occurred_at) as day, COUNT(*) as total, COUNT(DISTINCT user_id) as users');
         } else {
+            $notClicks = [UsageEvents::VISIT, ...UsageEvents::SERVER_ONLY];
             $query->selectRaw(
-                'DATE(occurred_at) as day, SUM(CASE WHEN event <> ? THEN 1 ELSE 0 END) as total, COUNT(DISTINCT user_id) as users',
-                [UsageEvents::VISIT]
+                'DATE(occurred_at) as day, SUM(CASE WHEN event NOT IN ('.implode(',', array_fill(0, count($notClicks), '?')).') THEN 1 ELSE 0 END) as total, COUNT(DISTINCT user_id) as users',
+                $notClicks
             );
         }
 

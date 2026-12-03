@@ -46,7 +46,7 @@ class WelcomeNoticeService
         $notices = [[
             'id' => 'welcome-'.$user->id,
             'icon' => '🎉',
-            'title' => 'Chào mừng bạn '.$name.' đến với HoanTien.xyz',
+            'title' => 'Chào mừng bạn '.$name.' đến với HoanTienPro.VN',
             'body' => 'Hãy cùng mua sắm thông minh, kết hợp hoàn tiền Affiliate và tối ưu thẻ hoàn tiền nhé.',
             'url' => route('guide.index'),
             'preview' => $preview,

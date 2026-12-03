@@ -50,7 +50,7 @@ class StalePagesTest extends TestCase
             ->assertSee('Duy Tu')
             ->assertSee('iPhone · Chrome')
             ->assertSee('Vẫn bản cũ')
-            ->assertSee('đóng hẳn tab hoantien.xyz');
+            ->assertSee('đóng hẳn tab hoantienpro.vn');
     }
 
     public function test_user_is_marked_updated_after_opening_the_current_page(): void

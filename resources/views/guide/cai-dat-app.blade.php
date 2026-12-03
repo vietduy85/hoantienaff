@@ -16,7 +16,7 @@
     <div class="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
         <p class="font-bold">📲 Vì sao nên cài?</p>
         <ul class="mt-1 list-disc space-y-0.5 pl-5">
-            <li>Mở HoanTien.xyz bằng <strong>một chạm</strong> từ màn hình chính, không phải gõ địa chỉ.</li>
+            <li>Mở HoanTienPro.VN bằng <strong>một chạm</strong> từ màn hình chính, không phải gõ địa chỉ.</li>
             <li>Hiện <strong>toàn màn hình</strong> như ứng dụng thật, không có thanh trình duyệt.</li>
             <li>Không tốn dung lượng như tải app từ kho ứng dụng, luôn là bản mới nhất.</li>
         </ul>
@@ -60,8 +60,8 @@
     <section x-show="os === 'ios'" data-testid="install-guide-ios" class="space-y-6">
         <p class="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">Dùng <strong>Safari</strong> (khuyên dùng). Chrome trên iPhone (iOS 16.4 trở lên) cũng làm được: nút <strong>Chia sẻ</strong> nằm ở góc phải thanh địa chỉ.</p>
         <ol class="space-y-10">
-            <x-guide-step n="1" title="Mở hoantien.xyz bằng Safari, bấm nút Chia sẻ">
-                <p>Đăng nhập HoanTien.xyz trên Safari. Bấm nút <strong>Chia sẻ</strong> {!! $shareIcon !!} (hình vuông có mũi tên đi lên) ở <strong>thanh dưới cùng</strong> màn hình.</p>
+            <x-guide-step n="1" title="Mở HoanTienPro.VN bằng Safari, bấm nút Chia sẻ">
+                <p>Đăng nhập HoanTienPro.VN trên Safari. Bấm nút <strong>Chia sẻ</strong> {!! $shareIcon !!} (hình vuông có mũi tên đi lên) ở <strong>thanh dưới cùng</strong> màn hình.</p>
                 <x-slot:shot>
                     <x-guide-phone>
                         <div class="flex min-h-[300px] flex-col bg-gray-50">
@@ -71,7 +71,7 @@
                                 <div class="h-16 rounded-xl bg-white ring-1 ring-gray-200"></div>
                             </div>
                             <div class="border-t border-gray-200 bg-white/95 px-3 pb-2 pt-1.5">
-                                <div class="rounded-lg bg-gray-100 py-1 text-center text-[10px] text-gray-600">🔒 hoantien.xyz</div>
+                                <div class="rounded-lg bg-gray-100 py-1 text-center text-[10px] text-gray-600">🔒 hoantienpro.vn</div>
                                 <div class="mt-1.5 flex items-center justify-between px-1 text-blue-600">
                                     <span class="text-base">‹</span><span class="text-base text-gray-300">›</span>
                                     <x-guide-hl n="1"><span class="block px-1">{!! str_replace('h-4 w-4', 'h-5 w-5', $shareIcon) !!}</span></x-guide-hl>
@@ -92,7 +92,7 @@
                             <div class="space-y-1.5 rounded-t-2xl bg-gray-100 p-3">
                                 <div class="flex items-center gap-2 rounded-xl bg-white p-2">
                                     {!! $appIcon('h-8 w-8') !!}
-                                    <div><p class="font-bold text-gray-900">Hoan Tien</p><p class="text-[10px] text-gray-500">hoantien.xyz</p></div>
+                                    <div><p class="font-bold text-gray-900">Hoan Tien</p><p class="text-[10px] text-gray-500">hoantienpro.vn</p></div>
                                 </div>
                                 <div class="divide-y divide-gray-100 rounded-xl bg-white">
                                     <div class="flex justify-between px-2.5 py-2"><span>Sao chép</span><span>⧉</span></div>
@@ -122,7 +122,7 @@
                                 {!! $appIcon('h-12 w-12') !!}
                                 <div class="min-w-0 flex-1">
                                     <p class="border-b border-gray-200 pb-1 font-semibold text-gray-900">Hoan Tien</p>
-                                    <p class="pt-1 text-[10px] text-gray-500">https://hoantien.xyz/</p>
+                                    <p class="pt-1 text-[10px] text-gray-500">https://hoantienpro.vn/</p>
                                 </div>
                             </div>
                         </div>
@@ -150,15 +150,15 @@
     <section x-show="os === 'android'" x-cloak data-testid="install-guide-android" class="space-y-6">
         <p class="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">Dùng <strong>Chrome</strong> (khuyên dùng). Samsung Internet, Cốc Cốc… cũng có mục tương tự trong menu ≡ hoặc ⋮.</p>
         <ol class="space-y-10">
-            <x-guide-step n="1" title="Mở hoantien.xyz bằng Chrome, bấm nút ⋮">
-                <p>Đăng nhập HoanTien.xyz trên Chrome. Bấm nút <strong>⋮</strong> (ba chấm dọc) ở <strong>góc trên bên phải</strong>.</p>
+            <x-guide-step n="1" title="Mở HoanTienPro.VN bằng Chrome, bấm nút ⋮">
+                <p>Đăng nhập HoanTienPro.VN trên Chrome. Bấm nút <strong>⋮</strong> (ba chấm dọc) ở <strong>góc trên bên phải</strong>.</p>
                 <p class="text-xs text-gray-500">Nếu dưới màn hình hiện sẵn thanh <strong>“Cài đặt ứng dụng”</strong>, bấm luôn vào đó và chuyển sang bước 3.</p>
                 <x-slot:shot>
                     <x-guide-phone>
                         <div class="min-h-[300px] bg-gray-50">
                             <div class="flex items-center gap-2 border-b border-gray-200 bg-white px-2 py-1.5">
                                 <span class="text-gray-500">⌂</span>
-                                <span class="flex-1 truncate rounded-full bg-gray-100 px-2 py-1 text-[10px] text-gray-600">🔒 hoantien.xyz</span>
+                                <span class="flex-1 truncate rounded-full bg-gray-100 px-2 py-1 text-[10px] text-gray-600">🔒 hoantienpro.vn</span>
                                 <span class="rounded border border-gray-400 px-1 text-[9px] text-gray-600">2</span>
                                 <x-guide-hl n="1"><span class="block px-1.5 text-base font-bold leading-none text-gray-700">⋮</span></x-guide-hl>
                             </div>
@@ -200,7 +200,7 @@
                                 <p class="font-bold text-gray-900">Cài đặt ứng dụng?</p>
                                 <div class="flex items-center gap-2">
                                     {!! $appIcon('h-10 w-10') !!}
-                                    <div><p class="font-semibold text-gray-900">Hoan Tien</p><p class="text-[10px] text-gray-500">hoantien.xyz</p></div>
+                                    <div><p class="font-semibold text-gray-900">Hoan Tien</p><p class="text-[10px] text-gray-500">hoantienpro.vn</p></div>
                                 </div>
                                 <div class="flex justify-end gap-3 font-semibold">
                                     <span class="py-1 text-blue-700">Hủy</span>
@@ -234,7 +234,7 @@
         <p class="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">Dùng <strong>Chrome</strong> hoặc <strong>Edge</strong> trên Windows / Mac. (Safari trên Mac: menu <strong>Tệp</strong> → <strong>Thêm vào Dock</strong>.)</p>
         <ol class="space-y-10">
             <x-guide-step n="1" title="Bấm biểu tượng Cài đặt trên thanh địa chỉ">
-                <p>Mở hoantien.xyz và đăng nhập. Ở <strong>cuối thanh địa chỉ</strong> có biểu tượng màn hình có mũi tên {!! $installIcon !!}, bấm vào đó.</p>
+                <p>Mở HoanTienPro.VN và đăng nhập. Ở <strong>cuối thanh địa chỉ</strong> có biểu tượng màn hình có mũi tên {!! $installIcon !!}, bấm vào đó.</p>
                 <p class="text-xs text-gray-500">Không thấy biểu tượng? Bấm menu <strong>⋮</strong> → <strong>Truyền, lưu và chia sẻ</strong> → <strong>Cài đặt trang dưới dạng ứng dụng</strong> (Edge: <strong>…</strong> → <strong>Ứng dụng</strong> → <strong>Cài đặt trang web này dưới dạng ứng dụng</strong>).</p>
                 <x-slot:shot>
                     <figure class="mx-auto w-full max-w-[400px]">
@@ -246,7 +246,7 @@
                             <div class="flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-2">
                                 <span class="text-gray-400">← → ↻</span>
                                 <span class="flex flex-1 items-center justify-between rounded-full bg-gray-100 px-3 py-1 text-[10px] text-gray-600">
-                                    <span>🔒 hoantien.xyz</span>
+                                    <span>🔒 hoantienpro.vn</span>
                                     <x-guide-hl n="1"><span class="block px-0.5 text-gray-700">{!! $installIcon !!}</span></x-guide-hl>
                                 </span>
                                 <span class="font-bold text-gray-500">⋮</span>
@@ -267,14 +267,14 @@
                     <figure class="mx-auto w-full max-w-[400px]">
                         <div class="overflow-hidden rounded-2xl border border-gray-300 bg-gray-100 text-[11px] text-gray-700 shadow-lg">
                             <div class="flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-2">
-                                <span class="flex-1 rounded-full bg-gray-100 px-3 py-1 text-[10px] text-gray-600">🔒 hoantien.xyz</span>
+                                <span class="flex-1 rounded-full bg-gray-100 px-3 py-1 text-[10px] text-gray-600">🔒 hoantienpro.vn</span>
                             </div>
                             <div class="flex justify-end p-3">
                                 <div class="w-60 space-y-3 rounded-xl bg-white p-3 shadow-xl ring-1 ring-black/5">
                                     <p class="font-bold text-gray-900">Cài đặt ứng dụng?</p>
                                     <div class="flex items-center gap-2">
                                         {!! $appIcon('h-9 w-9') !!}
-                                        <div><p class="font-semibold text-gray-900">Hoan Tien</p><p class="text-[10px] text-gray-500">hoantien.xyz</p></div>
+                                        <div><p class="font-semibold text-gray-900">Hoan Tien</p><p class="text-[10px] text-gray-500">hoantienpro.vn</p></div>
                                     </div>
                                     <div class="flex justify-end gap-2 font-semibold">
                                         <x-guide-hl n="2"><span class="block rounded-full bg-blue-600 px-3 py-1 text-white">Cài đặt</span></x-guide-hl>
@@ -314,7 +314,7 @@
     <div class="rounded-2xl border border-gray-200 bg-white p-4 text-sm text-gray-600">
         <p class="font-bold text-gray-900">Lưu ý</p>
         <ul class="mt-1 list-disc space-y-1 pl-5">
-            <li>Cài từ trang <strong>Thẻ tín dụng</strong> (hoantien.xyz/thetindung) sẽ được app riêng tên <strong>Thẻ tín dụng</strong>, mở thẳng vào module thẻ.</li>
+            <li>Cài từ trang <strong>Thẻ tín dụng</strong> (hoantienpro.vn/thetindung) sẽ được app riêng tên <strong>Thẻ tín dụng</strong>, mở thẳng vào module thẻ.</li>
             <li>App dùng chung tài khoản với trang web, không cần đăng ký lại. Nếu bị đăng xuất, đăng nhập lại một lần trong app.</li>
             <li>Muốn gỡ: nhấn giữ biểu tượng → <strong>Xóa ứng dụng</strong> / <strong>Gỡ cài đặt</strong> như app bình thường.</li>
         </ul>

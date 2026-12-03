@@ -89,7 +89,7 @@
                                 <td class="px-4 py-2.5 text-right font-semibold text-gray-900 whitespace-nowrap">{{ number_format($item['total'], 0, ',', '.') }}</td>
                                 <td class="px-4 py-2.5 text-right text-gray-700 whitespace-nowrap">{{ number_format($item['users'], 0, ',', '.') }}</td>
                                 <td class="px-4 py-2.5 text-right">
-                                    <a href="{{ route('admin.usage-stats.index', $query(['event' => $item['key']])) }}" class="text-xs font-semibold text-emerald-700 hover:underline whitespace-nowrap">Theo ngày</a>
+                                    <a href="{{ route('admin.usage-stats.index', $query(['event' => $item['key']])) }}" class="text-xs font-semibold text-emerald-700 hover:underline whitespace-nowrap">Chi tiết</a>
                                 </td>
                             </tr>
                         @endforeach
@@ -141,5 +141,42 @@
                 @endforeach
             </ul>
         </section>
+
+        {{-- Người dùng của mục đang chọn (vd. ai còn mở web cũ hoantien.xyz) --}}
+        @if ($event)
+            @php($canViewUser = auth()->user()?->can('users.view'))
+            <section class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden" data-testid="usage-event-users">
+                <div class="px-4 py-3 border-b border-gray-100 bg-gray-50">
+                    <h3 class="text-sm font-bold text-gray-800">Người dùng: {{ $eventLabel }}</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">
+                        {{ number_format($eventUsers->count(), 0, ',', '.') }} người, mới nhất trước{{ $eventUsers->count() >= $eventUsersLimit ? ' (hiện tối đa '.$eventUsersLimit.')' : '' }}.
+                    </p>
+                </div>
+                @if ($eventUsers->isEmpty())
+                    <p class="px-4 py-4 text-sm text-gray-500">Chưa có ai trong khoảng thời gian này.</p>
+                @else
+                    <ul class="divide-y divide-gray-100">
+                        @foreach ($eventUsers as $u)
+                            <li class="flex items-center gap-3 px-4 py-2.5 min-h-[44px] text-sm" data-testid="usage-event-user">
+                                <span class="flex-1 min-w-0">
+                                    @if ($canViewUser)
+                                        <a href="{{ route('admin.users.show', $u->id) }}" class="font-semibold text-emerald-700 hover:underline">{{ $u->username }}</a>
+                                    @else
+                                        <span class="font-semibold text-gray-900">{{ $u->username }}</span>
+                                    @endif
+                                    @if ($u->name)
+                                        <span class="block truncate text-xs text-gray-500">{{ $u->name }}</span>
+                                    @endif
+                                </span>
+                                <span class="shrink-0 text-right">
+                                    <span class="block font-semibold text-gray-900 whitespace-nowrap">{{ number_format($u->total, 0, ',', '.') }} lần</span>
+                                    <span class="block text-xs text-gray-500 whitespace-nowrap">gần nhất {{ \Carbon\Carbon::parse($u->last_at)->format('d/m H:i') }}</span>
+                                </span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </section>
+        @endif
     </div>
 </x-app-layout>

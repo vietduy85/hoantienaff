@@ -1,10 +1,10 @@
 # 🔗 Cách tạo Link Hoàn Tiền
 
-Hướng dẫn từng bước để tạo link hoàn tiền trên HoanTien.xyz.
+Hướng dẫn từng bước để tạo link hoàn tiền trên HoanTienPro.VN.
 
-## Bước 1: Đăng nhập vào HoanTien.xyz
+## Bước 1: Đăng nhập vào HoanTienPro.VN
 
-Truy cập [HoanTien.xyz](https://hoantien.xyz) và đăng nhập vào tài khoản của bạn.
+Truy cập [HoanTienPro.VN](https://hoantienpro.vn) và đăng nhập vào tài khoản của bạn.
 
 ## Bước 2: Copy link sản phẩm
 

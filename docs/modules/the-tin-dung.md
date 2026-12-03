@@ -27,6 +27,7 @@ Người dùng quản lý thẻ, nhập giao dịch (tay, file hoặc AI), xem h
   - tab Hạn mức và dư nợ: `CreditCardBalanceService` (chỉ đọc). Dư nợ hiện tại = kỳ đang chạy + kỳ vừa chốt chưa trả + kỳ cũ có sao kê "Chưa trả". Danh mục `hoan-tien`/`huy-giao-dich` bị trừ.
   - tab Phí: `CreditCardCumulativeSpendService`.
   - Test: `CreditCardBalanceTest`, `StatementPageTest`.
+- **Trang Sao kê giao dịch của 1 thẻ** (`TransactionHistoryController`): khối mục tiêu/điều kiện lấy từ payload Tổng quan. Chọn kỳ đã qua ⇒ `forUser(..., asOf: đầu kỳ)` → `CreditCardOverviewService::forPage($userId, $asOf)` tính theo kỳ đó, với chính sách của kỳ (gán trong bộ nhớ, không ghi DB). Test: `TransactionHistoryPageTest`.
 
 ## Bẫy đã gặp
 - **Hai lớp `CashbackCalculator`:** lớp của thẻ là `App\Services\CreditCard\CashbackCalculator`, **khác** lớp của affiliate.

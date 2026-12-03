@@ -196,7 +196,7 @@ class GuideController extends Controller
             'badge' => 'Mới',
             'badge_color' => 'emerald',
             'read_time' => 2,
-            'description' => 'Đưa HoanTien.xyz ra màn hình chính như một ứng dụng: mở nhanh một chạm, toàn màn hình. Có hướng dẫn cho iPhone, Android và máy tính.',
+            'description' => 'Đưa HoanTienPro.VN ra màn hình chính như một ứng dụng: mở nhanh một chạm, toàn màn hình. Có hướng dẫn cho iPhone, Android và máy tính.',
         ],
         'hoan-kep-the-va-aff' => [
             'module' => 'card',
@@ -208,7 +208,7 @@ class GuideController extends Controller
             'badge' => 'Mới',
             'badge_color' => 'emerald',
             'read_time' => 3,
-            'description' => 'Mua online qua link HoanTien.xyz và thanh toán bằng thẻ hoàn cao để nhận cả hai khoản hoàn tiền.',
+            'description' => 'Mua online qua link HoanTienPro.VN và thanh toán bằng thẻ hoàn cao để nhận cả hai khoản hoàn tiền.',
         ],
         'bi-kip-the-tin-dung' => [
             'module' => 'card',

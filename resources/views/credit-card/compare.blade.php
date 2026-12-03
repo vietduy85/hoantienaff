@@ -23,12 +23,8 @@
         $scopes = \App\Services\CreditCard\Optimizer\OptimizerScope::labels();
         $criteria = \App\Services\CreditCard\Optimizer\OptimizationCriterion::labels();
 
-        // Chip danh mục nhanh: danh mục hay dùng nhất; chưa có giao dịch ⇒ bộ mặc định của controller.
-        $ccCategoryById = collect($categories)->keyBy('id');
-        $ccQuick = collect($quickCategoryIds)->map(fn ($id) => $ccCategoryById->get($id))->filter()->values();
-        if ($ccQuick->isEmpty()) {
-            $ccQuick = collect($categories)->take(6)->values();
-        }
+        // Chip danh mục nhanh: bộ cố định của controller (tên ngắn + icon).
+        $ccQuick = collect($quickCategories)->values();
     @endphp
 
     <div x-data="cardRecommendation(@js([
@@ -111,11 +107,14 @@
                      :style="need.useMcc ? 'opacity:.45;filter:grayscale(1);pointer-events:none' : ''"
                      data-testid="compare-category-block">
                     <span class="cs-lbl">Danh mục chi tiêu<span x-show="need.useMcc" x-cloak class="muted" style="font-weight:400"> · theo MCC</span></span>
-                    <div class="chips" data-testid="compare-quick-categories">
+                    {{-- Lưới 3 cột × 2 hàng, mọi ô cùng kích thước; icon trên, tên dưới. --}}
+                    <div class="chips" data-testid="compare-quick-categories"
+                         style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
                         @foreach ($ccQuick as $category)
                             <button type="button" class="chipbtn"
+                                    style="flex-direction:column;justify-content:center;gap:2px;min-height:60px;padding:6px 4px;border-radius:12px;white-space:normal;text-align:center;line-height:1.2"
                                     :aria-pressed="String(need.category_id) === '{{ $category['id'] }}' ? 'true' : 'false'"
-                                    @click="pickCategory({{ $category['id'] }})">{!! $category['label'] !!}</button>
+                                    @click="pickCategory({{ $category['id'] }})"><span aria-hidden="true" style="font-size:20px;line-height:1">{{ $category['icon'] }}</span> <span>{{ $category['label'] }}</span></button>
                         @endforeach
                     </div>
                     <div style="margin-top:10px">
@@ -203,6 +202,7 @@
                                             <span class="who">
                                                 <b x-text="part.card_name"></b>
                                                 <small x-text="[part.bank_name, part.tier_label].filter(Boolean).join(' · ')"></small>
+                                                <small class="warn" style="display:block;color:var(--warn)" x-show="part.qualification_notice" x-cloak x-text="'⚠ ' + part.qualification_notice"></small>
                                             </span>
                                             <span class="amt">
                                                 <b x-text="ccMoneyVnd(part.amount)"></b>
@@ -290,6 +290,7 @@
                                                 <span class="d warn" x-show="row.mcc_verdict === 'outside'" x-cloak
                                                       x-text="'⚠ MCC ' + result.scenario.mcc + ' ngoài nhóm ưu đãi của thẻ — chỉ hưởng mức cơ bản.'"></span>
                                                 <span class="d warn" x-show="row.min_spend_notice" x-text="row.min_spend_notice"></span>
+                                                <span class="d warn" x-show="row.qualification_notice" x-cloak x-text="'⚠ ' + row.qualification_notice" data-testid="my-card-qualification-notice"></span>
                                                 <span class="d warn" x-show="row.eligible && row.caps_applied.length"
                                                       x-text="'Đã chạm giới hạn: ' + ccCapsLabel(row.caps_applied)"></span>
                                             </span>

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CreditCard\Category;
 use App\Models\CreditCard\StatementPeriod;
 use App\Models\CreditCard\Transaction;
+use App\Models\CreditCard\UserCard;
 use App\Services\CreditCard\CategoryService;
 use App\Services\CreditCard\CreditCardOverviewPageService;
 use App\Services\CreditCard\CreditCardOverviewService;
@@ -13,6 +14,7 @@ use App\Services\CreditCard\CreditCardTransactionService;
 use App\Services\CreditCard\StatementPeriodService;
 use App\Services\CreditCard\UserCardService;
 use App\Support\CreditCard\Decimal;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -143,7 +145,7 @@ class TransactionHistoryController extends Controller
             // Dữ liệu đã present sẵn cho Alpine: form sửa mở tức thì không cần
             // gọi mạng (ưu tiên mạng yếu) — vẫn render server-side bên dưới.
             'rows' => $pageTransactions->map(fn (Transaction $t): array => $this->present($t, $estimates[(int) $t->id] ?? null))->values()->all(),
-            'goals' => $this->goals($userId, (int) $card->id),
+            'goals' => $this->goals($userId, (int) $card->id, $this->pastPeriodStart($card, $periods, $filters)),
             'total' => $total,
             'page' => $page,
             'lastPage' => max(1, (int) ceil($total / self::PER_PAGE)),
@@ -207,9 +209,9 @@ class TransactionHistoryController extends Controller
      *
      * @return array{items: list<array{label: string, spent: string, target: string, met: bool, short: string}>, met: int, total: int}
      */
-    private function goals(int $userId, int $cardId): array
+    private function goals(int $userId, int $cardId, ?CarbonImmutable $asOf = null): array
     {
-        $payload = collect($this->overviewPage->forUser($userId)['data']['cards'] ?? [])
+        $payload = collect($this->overviewPage->forUser($userId, null, null, $asOf)['data']['cards'] ?? [])
             ->firstWhere('id', $cardId);
 
         $items = [];
@@ -240,7 +242,35 @@ class TransactionHistoryController extends Controller
             'items' => $items,
             'met' => count(array_filter($items, fn (array $item): bool => $item['met'])),
             'total' => count($items),
+            // null = kỳ hiện tại; còn lại là ngày đầu của kỳ đã qua đang xem.
+            'as_of' => $asOf,
         ];
+    }
+
+    /**
+     * Người dùng chọn một kỳ ĐÃ QUA ⇒ mục tiêu/điều kiện tính theo kỳ đó (user chốt
+     * 02/12/2026), không hiện kỳ hiện tại. Kỳ hiện tại hoặc "Tất cả kỳ" ⇒ null.
+     *
+     * @param  Collection<int, StatementPeriod>  $periods
+     * @param  array<string, mixed>  $filters
+     */
+    private function pastPeriodStart(UserCard $card, Collection $periods, array $filters): ?CarbonImmutable
+    {
+        if (! isset($filters['period_id'])) {
+            return null;
+        }
+
+        $period = $periods->firstWhere('id', (int) $filters['period_id']);
+        $start = $period?->period_start;
+
+        if ($start === null) {
+            return null;
+        }
+
+        $start = CarbonImmutable::parse($start->toDateString());
+        $currentStart = $this->periodService->currentBoundaries($card)[0]->toDateString();
+
+        return $start->toDateString() === $currentStart ? null : $start;
     }
 
     /**

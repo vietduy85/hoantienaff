@@ -181,6 +181,9 @@
                                                     Rút tiền về ngân hàng
                                                 @elseif ($tx->type === 'adjustment')
                                                     {{ $tx->description ?: 'Điều chỉnh' }}
+                                                @elseif (in_array($tx->reference_type, \App\Models\Referral::BONUS_REFERENCE_TYPES, true))
+                                                    {{-- Thưởng theo đơn (luật 75% / 25%): mô tả đã ghi rõ ai được gì, đơn thứ mấy. --}}
+                                                    {{ $tx->description }}
                                                 @elseif ($tx->type === 'refund')
                                                     Thu hồi tiền hoàn (đơn bị hoàn/huỷ)
                                                 @elseif ($tx->type === 'referral')

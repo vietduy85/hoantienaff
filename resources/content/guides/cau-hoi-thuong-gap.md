@@ -1,8 +1,8 @@
 # ❓ Câu hỏi thường gặp
 
-## HoanTien.xyz là gì?
+## HoanTienPro.VN là gì?
 
-HoanTien.xyz là nền tảng giúp bạn nhận lại tiền hoàn (cashback) khi mua hàng trên các sàn thương mại điện tử như Shopee, Lazada, Tiki.
+HoanTienPro.VN là nền tảng giúp bạn nhận lại tiền hoàn (cashback) khi mua hàng trên các sàn thương mại điện tử như Shopee, Lazada, Tiki.
 
 ## Làm thế nào để bắt đầu?
 
@@ -14,7 +14,7 @@ Thông thường từ 1-30 ngày tùy theo chính sách của từng sàn thươ
 
 ## Có mất phí sử dụng dịch vụ không?
 
-Hoàn toàn miễn phí. Bạn không mất bất kỳ khoản phí nào khi sử dụng HoanTien.xyz.
+Hoàn toàn miễn phí. Bạn không mất bất kỳ khoản phí nào khi sử dụng HoanTienPro.VN.
 
 ## Tôi có thể nhận hoàn tiền bao nhiêu?
 
@@ -26,4 +26,4 @@ Có thể bạn quên dùng link hoàn tiền khi đặt hàng, hoặc đơn hà
 
 ## Làm sao để liên hệ hỗ trợ?
 
-Bạn có thể liên hệ qua email support@hoantien.xyz hoặc fanpage chính thức.
+Bạn có thể liên hệ qua email support@hoantienpro.vn hoặc fanpage chính thức.

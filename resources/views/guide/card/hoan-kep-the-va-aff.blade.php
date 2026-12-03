@@ -1,12 +1,12 @@
 <div class="space-y-8">
     <div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
         <p class="font-bold">💡 Hai khoản hoàn tiền độc lập, nhận cả hai</p>
-        <p class="mt-1"><strong>Hoàn Tiền AFF</strong> hoàn lại một phần hoa hồng khi bạn mua qua link của HoanTien.xyz. <strong>Thẻ tín dụng</strong> hoàn tiền theo chính sách của ngân hàng khi bạn thanh toán. Mua hàng online bằng đúng cách, bạn có thể nhận cả hai cho cùng một đơn.</p>
+        <p class="mt-1"><strong>Hoàn Tiền AFF</strong> hoàn lại một phần hoa hồng khi bạn mua qua link của HoanTienPro.VN. <strong>Thẻ tín dụng</strong> hoàn tiền theo chính sách của ngân hàng khi bạn thanh toán. Mua hàng online bằng đúng cách, bạn có thể nhận cả hai cho cùng một đơn.</p>
     </div>
 
     <ol class="space-y-10">
         <x-guide-step n="1" title="Tạo link hoàn tiền cho sản phẩm">
-            <p>Copy link sản phẩm trên Shopee, Lazada, TikTok… rồi dán vào ô <strong>Tạo Link Hoàn Tiền</strong> ở trang chủ HoanTien.xyz và bấm tạo link.</p>
+            <p>Copy link sản phẩm trên Shopee, Lazada, TikTok… rồi dán vào ô <strong>Tạo Link Hoàn Tiền</strong> ở trang chủ HoanTienPro.VN và bấm tạo link.</p>
             <x-slot:shot>
                 <x-guide-screen url="/dashboard">
                     <p class="text-sm font-extrabold text-gray-900">Tạo Link Hoàn Tiền</p>
@@ -36,13 +36,13 @@
                 <x-guide-screen url="">
                     <p class="text-sm font-extrabold text-gray-900">Thanh toán</p>
                     <x-guide-hl class="block"><div class="rounded-lg border border-gray-300 bg-white px-2 py-1.5">💳 Thẻ tín dụng/ghi nợ ▾</div></x-guide-hl>
-                    <div class="rounded-xl border border-gray-200 bg-white p-2.5">Mở bằng link hoàn tiền của HoanTien.xyz</div>
+                    <div class="rounded-xl border border-gray-200 bg-white p-2.5">Mở bằng link hoàn tiền của HoanTienPro.VN</div>
                 </x-guide-screen>
             </x-slot:shot>
         </x-guide-step>
 
         <x-guide-step n="4" title="Theo dõi cả hai khoản hoàn tiền">
-            <p>Khoản hoàn từ link: xem ở <strong>Tra cứu đơn hàng</strong> và <strong>Ví tiền</strong> trên HoanTien.xyz, thời gian hoàn có thể từ 1–30 ngày tùy chính sách. Khoản hoàn từ thẻ: nhập giao dịch vào module Thẻ tín dụng để hệ thống tính hoàn tiền theo từng kỳ sao kê.</p>
+            <p>Khoản hoàn từ link: xem ở <strong>Tra cứu đơn hàng</strong> và <strong>Ví tiền</strong> trên HoanTienPro.VN, thời gian hoàn có thể từ 1–30 ngày tùy chính sách. Khoản hoàn từ thẻ: nhập giao dịch vào module Thẻ tín dụng để hệ thống tính hoàn tiền theo từng kỳ sao kê.</p>
             <x-slot:shot>
                 <x-guide-screen url="/orders">
                     <p class="text-sm font-extrabold text-gray-900">Tra cứu đơn hàng</p>

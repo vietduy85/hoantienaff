@@ -73,9 +73,10 @@ class CreditCardOverviewPageService
      *     data: array<string, mixed>
      * }
      */
-    public function forUser(int $userId, ?string $sortMode = null, ?CarbonImmutable $today = null): array
+    public function forUser(int $userId, ?string $sortMode = null, ?CarbonImmutable $today = null, ?CarbonImmutable $asOf = null): array
     {
-        $today ??= CarbonImmutable::now();
+        // `$asOf`: dựng số liệu cho kỳ chứa ngày này (kỳ đã qua) thay vì kỳ hiện tại — chỉ đọc.
+        $today = $asOf ?? $today ?? CarbonImmutable::now();
 
         $cards = UserCard::query()
             ->ownedBy($userId)
@@ -84,8 +85,8 @@ class CreditCardOverviewPageService
             ->get();
 
         // Nạp sẵn kỳ + sao kê của mọi thẻ (2 query) thay vì 2 query/thẻ.
-        return StatementReadCache::using($cards, function () use ($cards, $userId, $sortMode, $today): array {
-            $overview = $this->overview->forPage($userId);
+        return StatementReadCache::using($cards, function () use ($cards, $userId, $sortMode, $today, $asOf): array {
+            $overview = $this->overview->forPage($userId, $asOf);
             $cardMetrics = $overview['cards'];
 
             $mode = $this->sort->normalizeMode($sortMode);
@@ -224,12 +225,14 @@ class CreditCardOverviewPageService
         // (chưa đạt thì hoàn 0đ) xếp trước, rồi tới thẻ gần hết hạn chi tiêu.
         $policyUnmet = collect($policyRows)->contains(fn (array $row): bool => ! $row['met']);
         $capReached = $tierMax !== null && ! Decimal::isPositive(Decimal::subtract($tierMax, $expected));
-        $needMore = ! $isOverdue && ! $capReached && ($policyUnmet || $amountState === 'need');
-        // Đã đạt: chạm trần cashback (chi thêm không được hoàn), hoặc mọi điều kiện + mục tiêu
-        // đều đã đạt. Thẻ không có điều kiện lẫn mục tiêu thì không có gì để "đạt".
-        $achieved = $capReached
-            || (! $policyUnmet && $amountState !== 'need' && $amountState !== 'short'
-                && ($hasGoal || $policyRows !== []));
+        // Điều kiện hoàn tiền chưa đạt ⇒ luôn "cần chi thêm" (chưa đạt thì hoàn 0đ), kể cả khi
+        // số dự kiến đã chạm trần. Chỉ mục tiêu cá nhân mới được bỏ qua khi đã chạm trần.
+        $needMore = ! $isOverdue && ($policyUnmet || (! $capReached && $amountState === 'need'));
+        // Đã đạt (user chốt 30/11/2026): PHẢI đạt mọi điều kiện hoàn tiền VÀ mục tiêu chi tiêu
+        // mong muốn — chạm trần cashback thôi không đủ. Thẻ không có điều kiện lẫn mục tiêu thì
+        // không có gì để "đạt".
+        $achieved = ! $policyUnmet && $amountState !== 'need' && $amountState !== 'short'
+            && ($hasGoal || $policyRows !== []);
         // Cần thanh toán: sao kê kỳ trước chưa trả, quá hạn hoặc tới hạn trong PAYMENT_TAB_DAYS
         // ngày. Xếp theo số ngày tới hạn tăng dần ⇒ quá hạn (âm) đứng trước, rồi hạn gần nhất.
         $daysToDue = $payment['days_to_due'] ?? null;

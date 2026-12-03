@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://hoantien.xyz/sitemap.xml
+Sitemap: https://hoantienpro.vn/sitemap.xml

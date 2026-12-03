@@ -60,6 +60,7 @@ class OverviewCardTabsTest extends TestCase
         $belowGoal = $this->cardWithSpend('Đạt tối thiểu, thiếu mục tiêu', '500000', '5000000', '1000000');
         $done = $this->cardWithSpend('Đã đạt hết', '500000', '1000000', '2000000');
         $capped = $this->cardWithSpend('Chạm trần', '0', '10000000', '2000000', '100000');
+        $cappedBelowMin = $this->cardWithSpend('Chạm trần, chưa đạt tối thiểu', '5000000', '1000000', '2000000', '100000');
 
         $data = app(CreditCardOverviewPageService::class)->forUser($this->user->id)['data'];
         $cards = collect($data['cards'])->keyBy('id');
@@ -69,16 +70,20 @@ class OverviewCardTabsTest extends TestCase
         $this->assertFalse($cards[$done]['tabs']['need']);
         $this->assertTrue($cards[$done]['tabs']['achieved']);
 
-        // Chạm trần cashback ⇒ "Đã đạt" (chi thêm không được hoàn), không còn "Cần chi thêm".
-        $this->assertTrue($cards[$capped]['tabs']['achieved']);
+        // 30/11/2026: "Đã đạt" phải đạt mọi điều kiện + mục tiêu; chạm trần thôi không đủ.
+        // Chạm trần nhưng thiếu mục tiêu: không "Đã đạt", cũng không "Cần chi thêm" (chi thêm không được hoàn).
+        $this->assertFalse($cards[$capped]['tabs']['achieved']);
         $this->assertFalse($cards[$capped]['tabs']['need']);
+        // Chạm trần nhưng chưa đạt điều kiện hoàn tiền: vẫn "Cần chi thêm".
+        $this->assertFalse($cards[$cappedBelowMin]['tabs']['achieved']);
+        $this->assertTrue($cards[$cappedBelowMin]['tabs']['need']);
 
         // Chưa đạt điều kiện của thẻ (hoàn 0đ) xếp trước thẻ chỉ thiếu mục tiêu.
         $this->assertLessThan($cards[$belowGoal]['tab_rank']['need'], $cards[$belowMin]['tab_rank']['need']);
 
-        $this->assertSame(4, $data['tab_counts']['all']);
-        $this->assertSame(2, $data['tab_counts']['need']);
-        $this->assertSame(2, $data['tab_counts']['achieved']);
+        $this->assertSame(5, $data['tab_counts']['all']);
+        $this->assertSame(3, $data['tab_counts']['need']);
+        $this->assertSame(1, $data['tab_counts']['achieved']);
     }
 
     #[Test]

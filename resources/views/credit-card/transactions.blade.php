@@ -144,7 +144,7 @@
                 </div>
             </div>
 
-            {{-- Từng mục tiêu của KỲ HIỆN TẠI: mong muốn chi tiêu (người dùng đặt) · chi tiêu tối
+            {{-- Từng mục tiêu của KỲ ĐANG CHỌN (kỳ hiện tại nếu không chọn kỳ đã qua): mong muốn chi tiêu (người dùng đặt) · chi tiêu tối
                  thiểu · điều kiện đặc biệt (chính sách thẻ). Đã đạt ✓ xanh, còn thiếu ghi số thiếu. --}}
             <ul class="tx-goals" data-testid="tx-goals">
                 @forelse ($goals['items'] as $goal)
@@ -159,7 +159,8 @@
                 @empty
                     <li class="none">Thẻ chưa có mục tiêu nào — đặt mức mong muốn chi tiêu ở <a class="link" href="{{ route('credit-cards.manage') }}">Quản lý thẻ</a>.</li>
                 @endforelse
-                <li class="note" data-testid="tx-cashback-cycle">@if ($card->usesCalendarMonthCashback())Thẻ hoàn tiền theo tháng dương lịch ({{ now()->startOfMonth()->format('d/m') }} – {{ now()->endOfMonth()->format('d/m') }}): mục tiêu và hoàn tiền dự kiến tính trên chi tiêu của tháng này.@else Mục tiêu của kỳ hiện tại (hoàn tiền theo kỳ sao kê).@endif Hoàn tiền dự kiến tính theo mức mong muốn chi tiêu và coi như đạt đủ các điều kiện.</li>
+                @php $goalsAsOf = $goals['as_of'] ?? null; @endphp
+                <li class="note" data-testid="tx-cashback-cycle">@if ($goalsAsOf !== null)@if ($card->usesCalendarMonthCashback())Thẻ hoàn tiền theo tháng dương lịch: mục tiêu và điều kiện tính trên chi tiêu tháng {{ $goalsAsOf->format('m/Y') }}.@else Mục tiêu và điều kiện của kỳ {{ $periodLabel($periods->firstWhere('id', (int) $filters['period_id'])) }} đang xem.@endif Hoàn tiền là số đã ghi nhận của kỳ này.@elseif ($card->usesCalendarMonthCashback())Thẻ hoàn tiền theo tháng dương lịch ({{ now()->startOfMonth()->format('d/m') }} – {{ now()->endOfMonth()->format('d/m') }}): mục tiêu và hoàn tiền dự kiến tính trên chi tiêu của tháng này.@else Mục tiêu của kỳ hiện tại (hoàn tiền theo kỳ sao kê).@endif Hoàn tiền dự kiến tính theo mức mong muốn chi tiêu và coi như đạt đủ các điều kiện.</li>
             </ul>
         </section>
 
@@ -290,7 +291,7 @@
                                 </button>
                                 <button type="button" class="tx-btn danger" aria-label="Xoá giao dịch"
                                         data-testid="delete-transaction"
-                                        @click="destroy({{ $row['id'] }})"
+                                        @click="removeTransaction({{ $row['id'] }})"
                                         :disabled="busyId === {{ $row['id'] }}">
                                     <x-credit-card.icon name="trash" :size="20" />
                                 </button>
@@ -618,8 +619,12 @@
                         }
                     },
 
-                    async destroy(id) {
+                    // KHÔNG đặt tên `destroy`: Alpine tự gọi `destroy()` khi gỡ component
+                    // (rời trang qua Turbo) ⇒ hiện hộp "Xoá giao dịch này?" lúc bấm quay lại.
+                    async removeTransaction(id) {
                         this.error = '';
+
+                        if (! Number.isInteger(Number(id)) || ! this.delete_urls[id]) return;
 
                         // Xoá mất tiền, hỏi lại một lần là đủ — không dùng prompt
                         // tự dựng vì trên điện thoại `confirm()` gốc chặn luồng.

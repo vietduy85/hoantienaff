@@ -198,7 +198,10 @@ class UserCardService
             }
 
             if (array_key_exists('spending_deadline_day', $attributes)) {
-                $card->spending_deadline_day = $this->normalizeDay($attributes['spending_deadline_day'], 'spending_deadline_day');
+                // Để trống = null: hạn chót giao dịch mặc định lấy theo ngày chốt sao kê.
+                $card->spending_deadline_day = ($attributes['spending_deadline_day'] === null || $attributes['spending_deadline_day'] === '')
+                    ? null
+                    : $this->normalizeDay($attributes['spending_deadline_day'], 'spending_deadline_day');
             }
 
             if (array_key_exists('statement_date_basis', $attributes)) {

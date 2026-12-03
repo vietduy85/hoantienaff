@@ -5,7 +5,7 @@
             <div>
                 <h1 class="text-3xl font-bold text-gray-900 mb-3">Yêu cầu xóa dữ liệu Facebook &amp; Instagram</h1>
                 <p>
-                    Trang này hướng dẫn cách yêu cầu HoanTien.xyz xóa dữ liệu và ngắt kết nối liên quan đến Facebook và Instagram.
+                    Trang này hướng dẫn cách yêu cầu HoanTienPro.VN xóa dữ liệu và ngắt kết nối liên quan đến Facebook và Instagram.
                     Bạn không cần đăng nhập để gửi yêu cầu.
                 </p>
             </div>
@@ -40,7 +40,7 @@
             <div>
                 <h2 class="text-xl font-bold text-gray-900 mb-3">1. Dữ liệu Facebook / Instagram mà chúng tôi lưu</h2>
                 <ul class="list-disc pl-5 space-y-1.5">
-                    <li>HoanTien.xyz <strong>không</strong> dùng "Đăng nhập bằng Facebook/Instagram" và <strong>không</strong> lưu access token của từng người dùng. Người dùng đăng nhập bằng Google.</li>
+                    <li>HoanTienPro.VN <strong>không</strong> dùng "Đăng nhập bằng Facebook/Instagram" và <strong>không</strong> lưu access token của từng người dùng. Người dùng đăng nhập bằng Google.</li>
                     <li>Chúng tôi chỉ lưu <strong>một kết nối duy nhất</strong> tới Trang Facebook / tài khoản Instagram chuyên nghiệp của chính HoanTien: ID Trang/tài khoản, access token (được mã hóa) và thông tin kết nối.</li>
                     <li>Khi bạn dùng nút "Mua ngay" ở hàng Facebook/Instagram, hệ thống đăng một bình luận chứa link hoàn tiền của bạn lên Reels của Trang. Chúng tôi lưu nội dung bình luận, mã bình luận, nền tảng và tài khoản HoanTien đã tạo bình luận đó.</li>
                 </ul>

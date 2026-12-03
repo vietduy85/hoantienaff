@@ -19,6 +19,7 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <env name="APP_URL" value="http://localhost"/>
         <!--
             Production chạy `config:cache` / `route:cache` / `event:cache`. Khi có file
             cache, Laravel LUÔN nạp nó (bỏ qua các <env> bên dưới) ⇒ test sẽ chạy trên DB

@@ -1,6 +1,6 @@
 # 📚 Thuật ngữ Affiliate
 
-Hiểu rõ các thuật ngữ Affiliate Marketing để sử dụng HoanTien.xyz hiệu quả hơn.
+Hiểu rõ các thuật ngữ Affiliate Marketing để sử dụng HoanTienPro.VN hiệu quả hơn.
 
 ## Các thuật ngữ cơ bản
 
@@ -10,7 +10,7 @@ Hình thức tiếp thị liên kết, nơi bạn nhận hoa hồng khi giới t
 
 ### Cashback
 
-Tiền hoàn lại sau khi mua hàng. Đây là dịch vụ chính của HoanTien.xyz.
+Tiền hoàn lại sau khi mua hàng. Đây là dịch vụ chính của HoanTienPro.VN.
 
 ### Commission
 

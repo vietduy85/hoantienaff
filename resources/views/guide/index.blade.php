@@ -86,7 +86,7 @@
                     <svg class="w-8 h-8 text-sky-600" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>
                 </div>
                 <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-gray-900 tracking-tight">Trung tâm hướng dẫn</h1>
-                <p class="mt-2 text-xl sm:text-2xl font-bold text-sky-600">HoanTien.xyz</p>
+                <p class="mt-2 text-xl sm:text-2xl font-bold text-sky-600">HoanTienPro.VN</p>
                 <p class="mt-3 max-w-2xl mx-auto text-base text-gray-500 leading-relaxed">
                     Hướng dẫn sử dụng, mẹo và kiến thức cho Hoàn Tiền AFF và Thẻ tín dụng.
                 </p>
@@ -122,7 +122,7 @@
                                         <span class="text-xl font-extrabold text-gray-900">{{ $pGuide['title'] }}</span>
                                         <span class="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-700">{{ $pGuide['badge'] ?? 'Mới' }}</span>
                                     </span>
-                                    <span class="mt-1 block text-sm leading-relaxed text-gray-600">iPhone · Android · Máy tính — mở HoanTien.xyz bằng một chạm như ứng dụng.</span>
+                                    <span class="mt-1 block text-sm leading-relaxed text-gray-600">iPhone · Android · Máy tính — mở HoanTienPro.VN bằng một chạm như ứng dụng.</span>
                                     <span class="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-sky-700">Xem hướng dẫn <span class="transition group-hover:translate-x-0.5" aria-hidden="true">→</span></span>
                                 </span>
                             </a>

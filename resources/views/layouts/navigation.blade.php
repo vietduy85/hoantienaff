@@ -135,10 +135,10 @@ $travelPlatforms = collect(config('travel.platforms'))
         <div class="flex justify-between h-14 sm:h-[72px]">
             {{-- Mobile: thanh trên chỉ còn logo + chấm thông báo; menu chính nằm ở thanh dưới. --}}
             @if ($navUiNew)
-                <a href="{{ route('dashboard') }}" class="sm:hidden flex items-center gap-2.5 min-w-0" aria-label="Hoàn Tiền XYZ" data-testid="ui2-header">
+                <a href="{{ route('dashboard') }}" class="sm:hidden flex items-center gap-2.5 min-w-0" aria-label="HoanTienPro.VN" data-testid="ui2-header">
                     <img src="/icon-192.png" width="40" height="40" alt="" aria-hidden="true" class="w-10 h-10 rounded-xl shrink-0">
                     <span class="min-w-0 leading-tight">
-                        <span class="block font-extrabold text-lg text-[#079b5b] truncate">Hoàn Tiền XYZ</span>
+                        <span class="block font-extrabold text-lg text-[#079b5b] truncate">HoanTienPro.VN</span>
                         <span class="block text-[11px] text-gray-500 truncate">Mua sắm thông minh • Hoàn tiền tối đa</span>
                     </span>
                 </a>
@@ -162,10 +162,10 @@ $travelPlatforms = collect(config('travel.platforms'))
                 $pcIcon = fn (string $key) => '<span class="hidden xl:inline-flex" aria-hidden="true">'.$amSvg($key, 20, 1.8).'</span>';
             @endphp
 
-            <a href="{{ route('dashboard') }}" class="hidden sm:flex shrink-0 items-center gap-3 me-4 xl:me-5" aria-label="Hoàn Tiền XYZ" data-testid="pc-logo">
+            <a href="{{ route('dashboard') }}" class="hidden sm:flex shrink-0 items-center gap-3 me-4 xl:me-5" aria-label="HoanTienPro.VN" data-testid="pc-logo">
                 <img src="/icon-192.png" width="44" height="44" alt="" aria-hidden="true" class="w-11 h-11 rounded-xl shrink-0 shadow-sm">
                 <span class="leading-tight">
-                    <span class="block text-xl font-extrabold tracking-tight text-white">Hoàn Tiền XYZ</span>
+                    <span class="block text-xl font-extrabold tracking-tight text-white">HoanTienPro.VN</span>
                     <span class="hidden xl:block text-[11px] text-emerald-100/80">Mua sắm thông minh • Hoàn tiền tối đa</span>
                 </span>
             </a>
@@ -379,7 +379,7 @@ $travelPlatforms = collect(config('travel.platforms'))
                                     </span>
                                     <span class="am-app-t"><span class="am-app-name">Hoàn Tiền AFF</span><span class="am-app-sub">Mua sắm hoàn tiền</span></span>
                                 </a>
-                                <a class="am-app {{ $amInCard ? 'am-on' : '' }}" href="https://hoantien.xyz/thetindung" @if ($amInCard) aria-current="page" @endif>
+                                <a class="am-app {{ $amInCard ? 'am-on' : '' }}" href="{{ url('/thetindung') }}" @if ($amInCard) aria-current="page" @endif>
                                     <span class="am-app-head">
                                         <span class="am-app-ic am-blue">{!! $amSvg('card') !!}</span>
                                         @if ($amInCard)
@@ -445,7 +445,7 @@ $travelPlatforms = collect(config('travel.platforms'))
                                         </div>
                                     </template>
                                     <template x-if="$store.push.state === 'denied'">
-                                        <p class="text-red-700">Bạn đã chặn thông báo cho trang này. Vào Cài đặt của trình duyệt/điện thoại → Thông báo → cho phép hoantien.xyz, rồi tải lại trang.</p>
+                                        <p class="text-red-700">Bạn đã chặn thông báo cho trang này. Vào Cài đặt của trình duyệt/điện thoại → Thông báo → cho phép hoantienpro.vn, rồi tải lại trang.</p>
                                     </template>
                                     <template x-if="$store.push.state === 'unsupported'">
                                         <p class="text-gray-500">Trình duyệt này chưa hỗ trợ thông báo đẩy. Hãy mở bằng Chrome/Safari hoặc từ app đã cài.</p>
@@ -490,7 +490,7 @@ $travelPlatforms = collect(config('travel.platforms'))
                                 @csrf
                                 <button type="submit" class="am-logout">{!! $amSvg('logout') !!}Đăng xuất</button>
                             </form>
-                            <span class="am-domain">hoantien.xyz</span>
+                            <span class="am-domain">hoantienpro.vn</span>
                         </div>
                     </div>
                 </div>
@@ -578,7 +578,7 @@ $travelPlatforms = collect(config('travel.platforms'))
                 <span class="text-sky-600">{!! $amSvg('book', 30, 1.8) !!}</span>
                 <span>Hướng dẫn sử dụng</span>
             </a>
-            <a href="mailto:tintuctonghop101@gmail.com?subject={{ rawurlencode('Góp ý / báo lỗi HoanTien.xyz') }}" class="flex flex-col items-center gap-2 rounded-2xl bg-violet-50 px-1.5 py-4 text-center text-[13px] font-bold leading-tight text-gray-900">
+            <a href="mailto:tintuctonghop101@gmail.com?subject={{ rawurlencode('Góp ý / báo lỗi HoanTienPro.VN') }}" class="flex flex-col items-center gap-2 rounded-2xl bg-violet-50 px-1.5 py-4 text-center text-[13px] font-bold leading-tight text-gray-900">
                 <span class="text-violet-600">
                     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1v3l3.5-3H17a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/><path d="M7.5 7.5h7 M7.5 11h4 M21 8v10a2 2 0 0 1-2 2h-1"/></svg>
                 </span>
@@ -634,7 +634,7 @@ $travelPlatforms = collect(config('travel.platforms'))
                 <div class="min-w-0 flex-1 space-y-1.5">
                     <p class="text-base font-bold leading-snug text-gray-900">Nhóm Săn Voucher, Deal Hot Shopee</p>
                     <ul class="space-y-1 text-sm text-gray-600">
-                        @foreach (['Voucher Shopee mới nhất', 'Mã giảm giá hấp dẫn', 'Deal Hot mỗi ngày', 'Thông báo cập nhật HoanTien.xyz'] as $perk)
+                        @foreach (['Voucher Shopee mới nhất', 'Mã giảm giá hấp dẫn', 'Deal Hot mỗi ngày', 'Thông báo cập nhật HoanTienPro.VN'] as $perk)
                             <li class="flex items-center gap-2">
                                 <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">{!! $amSvg('check', 12, 3) !!}</span>{{ $perk }}
                             </li>
@@ -685,7 +685,7 @@ $travelPlatforms = collect(config('travel.platforms'))
         {{-- Thông điệp --}}
         <div class="rounded-2xl border border-amber-200 bg-amber-50 p-4">
             <p class="text-xs leading-relaxed text-amber-800 sm:text-sm">
-                🎁 Mua Shopee qua HoanTien.xyz để được hoàn lại từ 50%–70% hoa hồng Affiliate (tùy từng sản phẩm và chính sách áp dụng). Nếu đã mua sắm, đừng bỏ lỡ khoản tiền hoàn dành cho bạn!
+                🎁 Mua Shopee qua HoanTienPro.VN để được hoàn lại từ 50%–70% hoa hồng Affiliate (tùy từng sản phẩm và chính sách áp dụng). Nếu đã mua sắm, đừng bỏ lỡ khoản tiền hoàn dành cho bạn!
             </p>
         </div>
     </x-bottom-sheet>

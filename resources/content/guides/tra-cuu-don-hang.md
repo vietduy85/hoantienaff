@@ -6,7 +6,7 @@ Theo dõi trạng thái đơn hàng và tiền hoàn của bạn một cách d�
 
 ### Cách 1: Qua Dashboard
 
-Đăng nhập vào HoanTien.xyz và vào mục **Tra cứu đơn hàng** trong menu. Bạn sẽ thấy danh sách tất cả đơn hàng đã được ghi nhận.
+Đăng nhập vào HoanTienPro.VN và vào mục **Tra cứu đơn hàng** trong menu. Bạn sẽ thấy danh sách tất cả đơn hàng đã được ghi nhận.
 
 ### Cách 2: Tra cứu nhanh
 

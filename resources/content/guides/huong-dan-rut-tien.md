@@ -26,7 +26,7 @@ Rút tiền về ví Momo.
 
 ## Các bước rút tiền
 
-1. Đăng nhập vào HoanTien.xyz
+1. Đăng nhập vào HoanTienPro.VN
 2. Vào mục **Ví tiền**
 3. Nhấn **Rút tiền**
 4. Chọn phương thức rút tiền

@@ -117,6 +117,32 @@
                     </div>
                 </div>
             </div>
+
+            @role('Admin')
+                @if (! $user->closed_at)
+                    <div class="mt-4 border-t border-gray-100 pt-4" x-data="{ open: false }" data-testid="reset-password">
+                        <button type="button" @click="open = !open"
+                                class="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 text-sm font-semibold text-amber-800 hover:bg-amber-100">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+                            Reset Pass
+                        </button>
+                        <form x-show="open" style="display: none" method="POST" action="{{ route('admin.users.reset-password', $user) }}"
+                              onsubmit="return confirm('Đặt mật khẩu mới cho {{ e($user->username ?? $user->email) }}? Mật khẩu cũ sẽ không dùng được nữa.')"
+                              class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                            @csrf
+                            <label class="text-sm text-gray-600" for="reset-password-input">Mật khẩu mới</label>
+                            <input id="reset-password-input" type="text" name="password" value="abc@1234" required minlength="6" maxlength="100"
+                                   autocomplete="off" class="min-h-[44px] rounded-lg border-gray-300 text-sm focus:border-amber-500 focus:ring-amber-500 sm:w-56">
+                            <button type="submit" class="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700">Đặt mật khẩu</button>
+                        </form>
+                        @if ($user->google_id)
+                            <p x-show="open" style="display: none" class="mt-2 text-xs text-gray-500">
+                                Tài khoản này đăng nhập bằng Google. Đặt mật khẩu không ảnh hưởng nút Google, chỉ thêm cách đăng nhập bằng {{ $user->username ? 'username hoặc email' : 'email' }} + mật khẩu.
+                            </p>
+                        @endif
+                    </div>
+                @endif
+            @endrole
         </div>
 
         {{-- Yêu cầu xoá tài khoản --}}

@@ -55,5 +55,6 @@
         </div>
 
         @stack('scripts')
+        @include('partials.domain-moved-notice')
     </body>
 </html>

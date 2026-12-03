@@ -8,7 +8,7 @@
 
                 <div>
                     <h2 class="text-xl font-bold text-gray-900 mb-3">1. Chấp nhận điều khoản</h2>
-                    <p>Khi truy cập và sử dụng Hoàn Tiền Aff (hoantien.xyz), bạn đồng ý tuân thủ các điều khoản và điều kiện được quy định tại đây. Nếu bạn không đồng ý, vui lòng không sử dụng dịch vụ.</p>
+                    <p>Khi truy cập và sử dụng Hoàn Tiền Aff (HoanTienPro.VN), bạn đồng ý tuân thủ các điều khoản và điều kiện được quy định tại đây. Nếu bạn không đồng ý, vui lòng không sử dụng dịch vụ.</p>
                 </div>
 
                 <div>

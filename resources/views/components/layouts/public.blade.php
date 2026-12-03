@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>{{ $pageTitle ?? 'Hoàn Tiền Aff' }} - HoanTien.xyz</title>
+    <title>{{ $pageTitle ?? 'Hoàn Tiền Aff' }} - HoanTienPro.VN</title>
     <meta name="description" content="{{ $pageDescription ?? 'Hoàn Tiền Aff - Nền tảng hoàn tiền affiliate hàng đầu Việt Nam.' }}">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="{{ $canonical ?? url()->current() }}">
@@ -62,5 +62,6 @@
         {{-- Chừa chỗ cho thanh điều hướng dưới trên mobile --}}
         <div class="sm:hidden" style="height: calc(4rem + env(safe-area-inset-bottom, 0px));" aria-hidden="true"></div>
     @endif
+    @include('partials.domain-moved-notice')
 </body>
 </html>

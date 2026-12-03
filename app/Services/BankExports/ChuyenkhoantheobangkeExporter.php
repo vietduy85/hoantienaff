@@ -23,7 +23,7 @@ class ChuyenkhoantheobangkeExporter implements BankExporterInterface
 
     private const DATA_START_ROW = 3;
 
-    private const TRANSFER_PREFIX = 'HoanTien.xyz';
+    private const TRANSFER_PREFIX = 'HoanTienPro.vn';
 
     public function validateTemplate(): void
     {

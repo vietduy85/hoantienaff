@@ -32,7 +32,7 @@
                             <h2 class="text-xl font-bold text-gray-900">Đăng nhập tài khoản</h2>
                         </div>
                         <p class="text-gray-600 leading-relaxed">
-                            Truy cập <a href="/" class="text-emerald-600 hover:underline">hoantien.xyz</a> và đăng nhập bằng tài khoản Google. Quá trình đăng ký hoàn toàn miễn phí và chỉ mất vài giây.
+                            Truy cập <a href="/" class="text-emerald-600 hover:underline">HoanTienPro.VN</a> và đăng nhập bằng tài khoản Google. Quá trình đăng ký hoàn toàn miễn phí và chỉ mất vài giây.
                         </p>
                     </div>
                 </div>

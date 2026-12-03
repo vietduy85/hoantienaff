@@ -60,7 +60,7 @@ class AccountMenuTest extends TestCase
         foreach (['profile.edit', 'dashboard', 'wallet.index', 'referrals.index', 'orders.index', 'guide.index', 'price-comparison.index', 'promotion-news.index'] as $name) {
             $this->assertStringContainsString('href="'.route($name).'"', $menu, $name);
         }
-        $this->assertStringContainsString('href="https://hoantien.xyz/thetindung"', $menu);
+        $this->assertStringContainsString('href="'.url('/thetindung').'"', $menu);
         $this->assertStringContainsString('showSupport = true', $menu);
         $this->assertStringContainsString('href="https://www.facebook.com/duong.n.duy"', $menu);
         $this->assertStringContainsString('Sắp có', $menu);

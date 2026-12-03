@@ -31,7 +31,7 @@ class WelcomeBonusTest extends TestCase
         $this->assertSame('1000.00', number_format((float) $user->wallet_balance, 2, '.', ''));
         $this->assertSame(WalletTransaction::TYPE_BONUS, $tx->type);
         $this->assertSame(WalletTransaction::DIRECTION_CREDIT, $tx->direction);
-        $this->assertSame('Chào mừng bạn đến hoantien.xyz', $tx->description);
+        $this->assertSame('Chào mừng bạn đến HoanTienPro.VN', $tx->description);
         $this->assertSame('0.00', number_format((float) $user->total_earned, 2, '.', ''), 'Không tính là tiền hoàn đã kiếm.');
 
         // Gọi lại không cộng thêm.

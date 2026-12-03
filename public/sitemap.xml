@@ -2,55 +2,55 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 
     <url>
-        <loc>https://hoantien.xyz/</loc>
+        <loc>https://hoantienpro.vn/</loc>
         <changefreq>weekly</changefreq>
         <priority>1.0</priority>
     </url>
 
     <url>
-        <loc>https://hoantien.xyz/about</loc>
+        <loc>https://hoantienpro.vn/about</loc>
         <changefreq>monthly</changefreq>
         <priority>0.8</priority>
     </url>
 
     <url>
-        <loc>https://hoantien.xyz/how-it-works</loc>
+        <loc>https://hoantienpro.vn/how-it-works</loc>
         <changefreq>monthly</changefreq>
         <priority>0.8</priority>
     </url>
 
     <url>
-        <loc>https://hoantien.xyz/faq</loc>
+        <loc>https://hoantienpro.vn/faq</loc>
         <changefreq>monthly</changefreq>
         <priority>0.7</priority>
     </url>
 
     <url>
-        <loc>https://hoantien.xyz/contact</loc>
+        <loc>https://hoantienpro.vn/contact</loc>
         <changefreq>monthly</changefreq>
         <priority>0.6</priority>
     </url>
 
     <url>
-        <loc>https://hoantien.xyz/privacy-policy</loc>
+        <loc>https://hoantienpro.vn/privacy-policy</loc>
         <changefreq>yearly</changefreq>
         <priority>0.3</priority>
     </url>
 
     <url>
-        <loc>https://hoantien.xyz/terms-of-service</loc>
+        <loc>https://hoantienpro.vn/terms-of-service</loc>
         <changefreq>yearly</changefreq>
         <priority>0.3</priority>
     </url>
 
     <url>
-        <loc>https://hoantien.xyz/refund-policy</loc>
+        <loc>https://hoantienpro.vn/refund-policy</loc>
         <changefreq>yearly</changefreq>
         <priority>0.3</priority>
     </url>
 
     <url>
-        <loc>https://hoantien.xyz/cookie-policy</loc>
+        <loc>https://hoantienpro.vn/cookie-policy</loc>
         <changefreq>yearly</changefreq>
         <priority>0.2</priority>
     </url>

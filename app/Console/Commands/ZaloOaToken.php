@@ -21,7 +21,7 @@ class ZaloOaToken extends Command
             $this->info('Đã làm mới và lưu token Zalo OA.');
 
             if ($userId = $this->option('test')) {
-                $zalo->sendText($userId, '✅ Kết nối Zalo OA với hoantien.xyz thành công.');
+                $zalo->sendText($userId, '✅ Kết nối Zalo OA với HoanTienPro.VN thành công.');
                 $this->info("Đã gửi tin thử tới {$userId}.");
             }
         } catch (Throwable $e) {

@@ -184,6 +184,40 @@ class CardCreditLimitTest extends TestCase
     }
 
     #[Test]
+    public function updating_the_limit_with_an_empty_spending_deadline_day_keeps_it_null(): void
+    {
+        $card = $this->makeUserCard($this->owner->id, ['credit_limit' => 20000000, 'spending_deadline_day' => null]);
+
+        // Form Quản lý thẻ luôn gửi kèm spending_deadline_day = null khi để trống.
+        $this->actingAs($this->owner)
+            ->patchJson(route('credit-cards.api.cards.update', $card->id), [
+                'credit_limit' => 90000000,
+                'spending_deadline_day' => null,
+            ])
+            ->assertOk();
+
+        $fresh = $card->fresh();
+        $this->assertSame('90000000.00', $fresh->credit_limit);
+        $this->assertNull($fresh->spending_deadline_day);
+    }
+
+    #[Test]
+    public function clearing_the_spending_deadline_day_stores_null_and_invalid_days_are_still_rejected(): void
+    {
+        $card = $this->makeUserCard($this->owner->id, ['spending_deadline_day' => 15]);
+
+        $this->actingAs($this->owner)
+            ->patchJson(route('credit-cards.api.cards.update', $card->id), ['spending_deadline_day' => 40])
+            ->assertStatus(422);
+
+        $this->actingAs($this->owner)
+            ->patchJson(route('credit-cards.api.cards.update', $card->id), ['spending_deadline_day' => null])
+            ->assertOk();
+
+        $this->assertNull($card->fresh()->spending_deadline_day);
+    }
+
+    #[Test]
     public function patching_other_fields_leaves_the_credit_limit_untouched(): void
     {
         $card = $this->makeUserCard($this->owner->id, ['credit_limit' => 20000000]);

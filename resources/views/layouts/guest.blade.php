@@ -32,5 +32,6 @@
                 {{ $slot }}
             </div>
         </div>
+        @include('partials.domain-moved-notice')
     </body>
 </html>

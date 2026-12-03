@@ -88,8 +88,16 @@ final class PlatformResolver
             return $this->matched($url, $host, self::LABEL_TIKTOK, ResolvedTarget::STRATEGY_TIKTOK, 'tiktok');
         }
 
-        // 5) Tiki — recognised but no link-creation handler.
+        // 5) Tiki — recognised but no native link-creation handler. Chỉ khi admin bật rule
+        //    AccessTrade cho tiki.vn (campaign TIKI CREATOR) thì mới đi qua AccessTrade;
+        //    không có rule (mặc định) thì giữ nguyên "chưa hỗ trợ".
         if ($this->hostMatchesAny($host, self::TIKI_HOSTS)) {
+            $overlay = $this->matchOverlay($url, $host);
+
+            if ($overlay !== null && $overlay->isAccessTrade()) {
+                return $overlay;
+            }
+
             return new ResolvedTarget(
                 $url,
                 $host,

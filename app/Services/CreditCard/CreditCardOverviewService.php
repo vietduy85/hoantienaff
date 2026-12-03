@@ -2,6 +2,7 @@
 
 namespace App\Services\CreditCard;
 
+use App\Models\CreditCard\Policy;
 use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\SpendQualification;
 use App\Models\CreditCard\StatementPeriod;
@@ -98,9 +99,9 @@ class CreditCardOverviewService
      *     cards: array<int, array<string, mixed>>
      * }
      */
-    public function forPage(int $userId): array
+    public function forPage(int $userId, ?CarbonImmutable $asOf = null): array
     {
-        [$cards, $currentPeriods, $boundsByCard] = $this->scope($userId);
+        [$cards, $currentPeriods, $boundsByCard] = $this->scope($userId, null, $asOf);
 
         // Quota gom một lần rồi chia ra cho cả `summary` lẫn `cards`: "Cashback dự
         // kiến" ở CẢ HAI chỗ đều dùng BẬC ĐÍCH mà quota đã resolve, nên gọi
@@ -360,9 +361,11 @@ class CreditCardOverviewService
      *
      * @return array{0: Collection<int, UserCard>, 1: Collection<int, StatementPeriod>, 2: array<int, array{0: CarbonImmutable, 1: CarbonImmutable}>}
      */
-    private function scope(int $userId, ?int $cardId = null): array
+    private function scope(int $userId, ?int $cardId = null, ?CarbonImmutable $asOf = null): array
     {
-        $today = CarbonImmutable::now();
+        // `$asOf` (chỉ ĐỌC): dựng số liệu cho kỳ chứa ngày này thay vì kỳ hiện tại — trang
+        // Sao kê giao dịch xem mục tiêu/điều kiện của KỲ ĐANG CHỌN (user chốt 02/12/2026).
+        $today = $asOf ?? CarbonImmutable::now();
 
         // Tập thẻ của user: mọi truy vấn bên dưới kẹp trong tập này.
         // `with('currentPolicy')` chỉ để đọc `min_total_spend` của policy RIÊNG của
@@ -401,7 +404,8 @@ class CreditCardOverviewService
         // Một query duy nhất: WHERE (card A ∧ start A ∧ end A) ∨ (card B ∧ …).
         // Mỗi nhánh là MỘT nhóm ngoặc nên AND/OR không bị trộn sai thứ tự.
         $currentPeriods = StatementPeriod::query()
-            ->open()
+            // Kỳ đã qua có thể đã chốt — khi xem theo `$asOf` vẫn phải đọc được.
+            ->when($asOf === null, fn ($query) => $query->open())
             ->whereIn('user_card_id', $cards->pluck('id')->all())
             ->where(function ($query) use ($branches): void {
                 foreach ($branches as $branch) {
@@ -415,7 +419,39 @@ class CreditCardOverviewService
             ->orderBy('user_card_id')
             ->get();
 
+        if ($asOf !== null) {
+            $this->usePolicyOfPeriod($cards, $currentPeriods, $asOf);
+        }
+
         return [$cards, $currentPeriods, $boundsByCard];
+    }
+
+    /**
+     * Điều kiện (chi tối thiểu, điều kiện đặc biệt, mốc danh mục) của kỳ đã qua phải theo
+     * chính sách ÁP CHO KỲ ĐÓ: ưu tiên version engine đã gắn vào kỳ, không có thì resolve
+     * theo ngày như engine. Chỉ gán TRONG BỘ NHỚ cho lượt đọc này — không lưu gì.
+     *
+     * @param  Collection<int, UserCard>  $cards
+     * @param  Collection<int, StatementPeriod>  $periods
+     */
+    private function usePolicyOfPeriod(Collection $cards, Collection $periods, CarbonImmutable $asOf): void
+    {
+        $periodByCard = $periods->keyBy('user_card_id');
+
+        foreach ($cards as $card) {
+            $policyId = $periodByCard->get((int) $card->id)?->policy_id;
+            $version = $policyId !== null
+                ? Policy::query()->with('template')->find($policyId)
+                : $this->tiers->resolvePolicyVersion($card, $asOf);
+
+            if ($version === null || (int) $version->id === (int) $card->current_policy_id) {
+                continue;
+            }
+
+            $version->loadMissing('template');
+            $card->setAttribute('current_policy_id', (int) $version->id);
+            $card->setRelation('currentPolicy', $version);
+        }
     }
 
     /**

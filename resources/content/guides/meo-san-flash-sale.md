@@ -30,7 +30,7 @@ Tận dụng mã giảm giá cho tài khoản mới bằng cách dùng thêm tà
 
 ## 5. Kết hợp hoàn tiền
 
-Luôn dùng link hoàn tiền từ HoanTien.xyz để nhận thêm tiền hoàn, kể cả khi đã giảm sâu.
+Luôn dùng link hoàn tiền từ HoanTienPro.VN để nhận thêm tiền hoàn, kể cả khi đã giảm sâu.
 
 ## 6. Mẹo kỹ thuật
 
@@ -43,4 +43,4 @@ Luôn dùng link hoàn tiền từ HoanTien.xyz để nhận thêm tiền hoàn,
 
 - Kiểm tra lại đơn hàng ngay
 - Chụp màn hình xác nhận đơn
-- Theo dõi trạng thái hoàn tiền trên HoanTien.xyz
+- Theo dõi trạng thái hoàn tiền trên HoanTienPro.VN

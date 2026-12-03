@@ -8,6 +8,7 @@ use App\Models\CreditCard\PolicyTemplate;
 use App\Models\CreditCard\PolicyTier;
 use App\Models\CreditCard\PolicyVersion;
 use App\Models\CreditCard\SpendQualification;
+use App\Models\CreditCard\SpendQualificationCondition;
 use App\Models\CreditCard\Transaction;
 use App\Models\CreditCard\UserCard;
 use App\Support\CreditCard\Decimal;
@@ -59,9 +60,9 @@ use Carbon\CarbonImmutable;
  *
  * "Điều kiện hoàn tiền đặc biệt" (gate cả kỳ) được đo qua
  * `SpendQualificationService::summaryForPeriod()` trên CHÍNH tập dòng đã gồm
- * giao dịch giả định — what-if: người dùng thấy được "thêm giao dịch này có mở
- * khoá điều kiện không". (Thị trường KHÔNG áp gate này: một giao dịch đơn lẻ
- * không thể đại diện cho điều kiện chi tiêu theo kỳ của template.)
+ * giao dịch giả định, nhưng KHÔNG chặn gợi ý (user chốt 30/11/2026): gợi ý luôn giả
+ * sử mọi điều kiện đã đạt, phần còn thiếu chỉ hiện ở lưu ý `qualification_notice`.
+ * Thị trường cũng không áp gate (chỉ nêu lưu ý).
  */
 class CardRecommendationService
 {
@@ -523,6 +524,7 @@ class CardRecommendationService
                 'amount' => Decimal::money((string) $portion),
                 'cashback' => $result['cashback'],
                 'rate' => $result['rate'],
+                'qualification_notice' => $result['qualification_notice'] ?? null,
             ];
             $totalCashback = Decimal::add($totalCashback, (string) $result['cashback']);
             $remaining -= $portion;
@@ -922,14 +924,22 @@ class CardRecommendationService
      */
     private function qualificationNotice(PolicyVersion $version): ?string
     {
-        $hasCondition = SpendQualification::query()
+        $qualification = SpendQualification::query()
             ->where('policy_version_id', $version->id)
             ->where('enabled', true)
-            ->exists();
+            ->with('conditions.category')
+            ->first();
 
-        return $hasCondition
-            ? 'Thẻ có điều kiện hoàn tiền đặc biệt: kết quả chưa xác nhận bạn đủ điều kiện.'
-            : null;
+        $parts = ($qualification?->conditions ?? collect())
+            ->filter(fn (SpendQualificationCondition $c): bool => (bool) $c->is_enabled)
+            ->map(fn (SpendQualificationCondition $c): string => $this->vnd(Decimal::money($c->min_spend)).' '
+                .($c->isCategory() ? 'danh mục '.($c->category?->name ?? '#'.$c->category_id) : 'chi tiêu khác'))
+            ->values()
+            ->all();
+
+        return $parts === []
+            ? null
+            : 'Kết quả giả sử đã đạt điều kiện hoàn tiền: mỗi kỳ cần chi tối thiểu '.implode(' và ', $parts).'.';
     }
 
     /**
@@ -996,13 +1006,10 @@ class CardRecommendationService
             ) + $context;
         }
 
-        if (! $this->qualificationPasses($version, $lines)) {
-            return $this->ineligibleResult(
-                Transaction::REASON_QUALIFICATION_NOT_MET,
-                $tier,
-                $this->spendGoal($version, $realLines, (float) $amount),
-            ) + $context;
-        }
+        // Gợi ý GIẢ SỬ điều kiện hoàn tiền đặc biệt đã đạt (user chốt 30/11/2026): thẻ
+        // chưa đạt vẫn được tính tiền hoàn và xếp hạng bình thường, phần còn thiếu chỉ
+        // nêu ở lưu ý. Engine ghi nhận cashback thật vẫn áp gate như cũ.
+        $qualificationNotice = $this->unmetQualificationNotice($version, $lines, $date);
 
         // Mức chi tiêu tối thiểu để được hoàn tiền ở bậc này = max(bậc, chính sách).
         // Chưa đạt (theo chi tiêu thực) ⇒ vẫn tính tiền hoàn theo bậc mục tiêu như
@@ -1031,6 +1038,7 @@ class CardRecommendationService
 
         return [
             'min_spend_notice' => $minSpendNotice,
+            'qualification_notice' => $result?->isEligible === true ? $qualificationNotice : null,
             'tier_name' => $tier?->name,
             'tier_label' => $this->tierLabel($tier),
             'cashback' => Decimal::money($result?->cashbackAmount ?? '0.00'),
@@ -1095,13 +1103,13 @@ class CardRecommendationService
     }
 
     /**
-     * "Điều kiện hoàn tiền đặc biệt" của version có ĐẠT trên tập dòng đã gồm
-     * giao dịch giả định không. Không có qualification / bị tắt / không điều kiện
-     * nào bật ⇒ đạt (no-op, giống engine).
+     * Lưu ý cho "Điều kiện hoàn tiền đặc biệt" CHƯA ĐẠT trên tập dòng đã gồm giao dịch
+     * giả định: điều kiện nào, còn thiếu bao nhiêu, hạn cuối kỳ. Đạt hết / không có
+     * điều kiện / bị tắt ⇒ null. Gợi ý không loại thẻ vì lý do này — chỉ nhắc.
      *
      * @param  array<int, TransactionLine>  $lines
      */
-    private function qualificationPasses(PolicyVersion $version, array $lines): bool
+    private function unmetQualificationNotice(PolicyVersion $version, array $lines, CarbonImmutable $periodEnd): ?string
     {
         $qualification = SpendQualification::query()
             ->where('policy_version_id', $version->id)
@@ -1109,22 +1117,34 @@ class CardRecommendationService
             ->first();
 
         if ($qualification === null) {
-            return true;
+            return null;
         }
 
         $summary = $this->qualifications->summaryForPeriod($qualification, collect($lines));
 
         if ($summary === null) {
-            return true;
+            return null;
         }
+
+        $missing = [];
 
         foreach ($summary['conditions'] as $condition) {
-            if (($condition['met'] ?? false) !== true) {
-                return false;
+            if (($condition['met'] ?? false) === true) {
+                continue;
             }
+
+            $label = $condition['type'] === SpendQualificationCondition::TYPE_CATEGORY
+                ? 'danh mục '.$condition['label']
+                : 'chi tiêu khác';
+            $missing[] = $this->vnd(Decimal::money($condition['remaining'])).' '.$label;
         }
 
-        return true;
+        if ($missing === []) {
+            return null;
+        }
+
+        return 'Kết quả giả sử đã đạt điều kiện hoàn tiền. Kỳ này bạn cần chi thêm '
+            .implode(' và ', $missing).' (đến '.$periodEnd->format('d/m').') để được hoàn tiền.';
     }
 
     /**

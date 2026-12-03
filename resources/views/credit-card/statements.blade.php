@@ -628,7 +628,7 @@
                                 <button type="button"
                                         @class(['btn btn-danger', 'hidden' => ! $payment['statement_exists']])
                                         data-testid="statement-delete-{{ $rid }}"
-                                        @click="destroy({{ $rid }})"
+                                        @click="removeStatement({{ $rid }})"
                                         :disabled="busyId === {{ $rid }}">Xoá sao kê kỳ này</button>
                             </div>
                         </div>
@@ -1499,7 +1499,8 @@
                     }
                 },
 
-                async destroy(cardId) {
+                // KHÔNG đặt tên `destroy`: Alpine tự gọi `destroy()` khi gỡ component (rời trang qua Turbo).
+                async removeStatement(cardId) {
                     if (this.busyId !== null) return;
 
                     const cell = this.rowOf(cardId)?.querySelector('[data-testid="statement-closing-balance"]');

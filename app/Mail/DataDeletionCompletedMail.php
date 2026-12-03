@@ -14,7 +14,7 @@ class DataDeletionCompletedMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Kết quả yêu cầu xóa dữ liệu '.$this->deletionRequest->reference.' - HoanTien.xyz');
+        return new Envelope(subject: 'Kết quả yêu cầu xóa dữ liệu '.$this->deletionRequest->reference.' - HoanTienPro.VN');
     }
 
     public function content(): Content

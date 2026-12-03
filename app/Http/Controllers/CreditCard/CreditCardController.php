@@ -47,9 +47,19 @@ use Illuminate\View\View;
  */
 class CreditCardController extends Controller
 {
-    /** Chip danh mục nhanh ở "Gợi ý thẻ" cho người dùng CHƯA có giao dịch. */
+    /** Chip danh mục nhanh ở "Gợi ý thẻ" — bộ cố định cho mọi user, theo đúng thứ tự này (30/11/2026). */
     private const DEFAULT_QUICK_CATEGORY_SLUGS = [
-        'am-thuc-an-uong', 'sieu-thi-tien-loi', 'shopee', 'goi-xe-di-chuyen', 'y-te-benh-vien', 'bao-hiem',
+        'shopee', 'goi-xe-di-chuyen', 'sieu-thi-tien-loi', 'bao-hiem', 'y-te-benh-vien', 'mua-sam-truc-tuyen',
+    ];
+
+    /** Tên ngắn trên chip (tên đầy đủ vẫn ở ô chọn danh mục bên dưới). */
+    private const QUICK_CATEGORY_LABELS = [
+        'shopee' => 'Shopee',
+        'goi-xe-di-chuyen' => 'Di chuyển',
+        'sieu-thi-tien-loi' => 'Siêu thị',
+        'bao-hiem' => 'Bảo hiểm',
+        'y-te-benh-vien' => 'Bệnh viện',
+        'mua-sam-truc-tuyen' => 'Mua sắm online',
     ];
 
     /**
@@ -322,9 +332,9 @@ class CreditCardController extends Controller
                 ->all(),
             'initialTab' => $request->query('tab') === 'optimize' ? 'optimize' : 'need',
             'initialProfileId' => (int) $request->query('profile', 0),
-            // Bản thiết kế "Lựa chọn thẻ": chip danh mục hay dùng (theo số giao dịch đã
-            // nhập của chính user) + màu ô thẻ cho danh sách kết quả.
-            'quickCategoryIds' => $this->quickCategoryIds($userId),
+            // Bản thiết kế "Lựa chọn thẻ": chip danh mục nhanh (bộ cố định) + màu ô thẻ
+            // cho danh sách kết quả.
+            'quickCategories' => $this->quickCategories($userId),
             'initialCategoryId' => (int) $request->query('cat', 0),
             'cardColors' => UserCard::query()->ownedBy($userId)->get(['id', 'bank_id'])
                 ->mapWithKeys(fn (UserCard $card): array => [(int) $card->id => \App\Support\CreditCard\CardColor::for($card)])
@@ -336,13 +346,15 @@ class CreditCardController extends Controller
     }
 
     /**
-     * Tối đa 6 danh mục user dùng nhiều nhất (đếm giao dịch đã nhập), chỉ trong các
-     * danh mục user được phép chọn. Chưa có giao dịch ⇒ bộ mặc định
-     * `DEFAULT_QUICK_CATEGORY_SLUGS` (view chỉ lấy 6 danh mục đầu khi cả hai rỗng).
+     * Chip danh mục nhanh: bộ CỐ ĐỊNH `DEFAULT_QUICK_CATEGORY_SLUGS`, cùng cho mọi user
+     * (admin chốt 30/11/2026 — trước đây lấy theo danh mục nhập giao dịch nhiều nhất,
+     * không phản ánh danh mục hay hỏi gợi ý). Chỉ giữ danh mục user được phép chọn.
      *
-     * @return list<int>
+     * Nhãn chip là tên NGẮN (`QUICK_CATEGORY_LABELS`) để 6 ô vừa lưới 3 cột trên điện thoại.
+     *
+     * @return list<array{id: int, icon: string, label: string}>
      */
-    private function quickCategoryIds(int $userId): array
+    private function quickCategories(int $userId): array
     {
         $selectable = $this->categories->selectableFor($userId)->pluck('id')->map(fn ($id) => (int) $id)->all();
 
@@ -350,30 +362,21 @@ class CreditCardController extends Controller
             return [];
         }
 
-        $used = \App\Models\CreditCard\Transaction::query()
-            ->whereIn('user_card_id', UserCard::query()->ownedBy($userId)->select('id'))
-            ->whereIn('category_id', $selectable)
-            ->groupBy('category_id')
-            ->orderByRaw('COUNT(*) DESC')
-            ->limit(6)
-            ->pluck('category_id')
-            ->map(fn ($id): int => (int) $id)
-            ->all();
-
-        if ($used !== []) {
-            return $used;
-        }
-
-        // Chưa có giao dịch ⇒ bộ mặc định (admin chọn 18/11/2026), theo đúng thứ tự này.
         $defaults = Category::query()
             ->where('scope', Category::SCOPE_SYSTEM)
             ->whereIn('slug', self::DEFAULT_QUICK_CATEGORY_SLUGS)
             ->whereIn('id', $selectable)
-            ->pluck('id', 'slug');
+            ->get()
+            ->keyBy('slug');
 
         return collect(self::DEFAULT_QUICK_CATEGORY_SLUGS)
-            ->map(fn (string $slug): ?int => isset($defaults[$slug]) ? (int) $defaults[$slug] : null)
+            ->map(fn (string $slug): ?Category => $defaults->get($slug))
             ->filter()
+            ->map(fn (Category $category): array => [
+                'id' => (int) $category->id,
+                'icon' => CategoryIcon::for($category),
+                'label' => self::QUICK_CATEGORY_LABELS[$category->slug] ?? $category->name,
+            ])
             ->values()
             ->all();
     }

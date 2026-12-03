@@ -98,7 +98,7 @@
             $stillStale = $stalePages->where('still_stale', true);
             $guide = "Hoàn Tiền AFF vừa cập nhật phiên bản mới (có thêm Link Facebook hoàn tiền cao hơn). Máy bạn đang giữ trang cũ, bạn tải lại giúp mình nhé:\n"
                 ."1. Bấm vào một mục trên menu (VD: Đơn hàng), rồi bấm lại Trang chủ.\n"
-                ."2. Nếu vẫn chưa thấy: đóng hẳn tab hoantien.xyz (bấm ô số tab ở góc trình duyệt, vuốt tab đó sang bên hoặc bấm X), rồi mở lại hoantien.xyz.\n"
+                ."2. Nếu vẫn chưa thấy: đóng hẳn tab hoantienpro.vn (bấm ô số tab ở góc trình duyệt, vuốt tab đó sang bên hoặc bấm X), rồi mở lại hoantienpro.vn.\n"
                 ."Không cần đăng nhập lại.";
         @endphp
         <div class="mt-6 bg-white rounded-2xl shadow-sm border p-6 space-y-3 {{ $stillStale->isNotEmpty() ? 'border-amber-300' : 'border-gray-100' }}" data-testid="stale-pages">

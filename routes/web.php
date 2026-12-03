@@ -96,7 +96,10 @@ Route::get('/debug/set-cookie', [CookieDebugController::class, 'setCookie']);
 Route::get('/check-username', CheckUsernameController::class);
 
 // Thống kê truy cập: trình duyệt gửi lô sự kiện (gom ~10 giây / khi rời trang) — xem resources/js/usage-tracker.js.
-Route::post('/usage-events', [App\Http\Controllers\UsageEventController::class, 'store'])
+// Đến từ tên miền cũ hoantien.xyz: đánh dấu để hiện thông báo đổi tên miền một lần.
+Route::get('/chuyen-ten-mien', App\Http\Controllers\DomainMovedController::class)->name('domain-moved');
+
+Route::post('/usage-events',[App\Http\Controllers\UsageEventController::class, 'store'])
     ->middleware(['auth', 'throttle:60,1'])
     ->name('usage-events.store');
 
@@ -627,6 +630,10 @@ Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () 
     Route::post('/users/{user}/wallet-adjust', [UserController::class, 'adjustWallet'])
         ->middleware('permission:users.manage')
         ->name('users.wallet-adjust');
+
+    // Admin đặt mật khẩu mới cho người dùng (khi họ không nhận được email Quên mật khẩu).
+    Route::post('/users/{user}/dat-lai-mat-khau', App\Http\Controllers\Admin\UserPasswordResetController::class)
+        ->middleware(['role:Admin', 'throttle:10,1'])->name('users.reset-password');
 
     // Yêu cầu xoá tài khoản: Admin duyệt (ẩn danh + khoá, giữ sổ ví) hoặc từ chối.
     Route::post('/users/{user}/dong-tai-khoan', [App\Http\Controllers\Admin\AccountDeletionController::class, 'close'])

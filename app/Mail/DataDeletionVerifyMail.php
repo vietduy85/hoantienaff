@@ -15,7 +15,7 @@ class DataDeletionVerifyMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Xác minh yêu cầu xóa dữ liệu '.$this->deletionRequest->reference.' - HoanTien.xyz');
+        return new Envelope(subject: 'Xác minh yêu cầu xóa dữ liệu '.$this->deletionRequest->reference.' - HoanTienPro.VN');
     }
 
     public function content(): Content

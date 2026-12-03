@@ -40,10 +40,19 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: ['127.0.0.1', '::1']);
 
         $middleware->web(append: [
+            // Sau StartSession để biết user nào còn mở tên miền cũ (thống kê) trước khi chuyển hướng.
+            \App\Http\Middleware\RedirectToCanonicalHost::class,
             CaptureReferral::class,
             NoStoreHtml::class,
             \App\Http\Middleware\EnsureAccountOpen::class,
         ]);
+
+        // Chuyển tên miền chạy TRƯỚC auth (giữ đúng trang khách định mở, kể cả khi chưa đăng nhập)
+        // nhưng vẫn SAU StartSession (biết user để thống kê).
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class,
+            prepend: \App\Http\Middleware\RedirectToCanonicalHost::class,
+        );
 
         $middleware->alias([
             'role' => RoleMiddleware::class,
@@ -51,6 +60,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => RoleOrPermissionMiddleware::class,
             'forensic' => ForensicObserver::class,
             'agent.auth' => \App\Http\Middleware\AuthenticateAgent::class,
+        ]);
+
+        // Cookie "đã xem thông báo đổi tên miền" do JS đặt (không mã hoá được ở client).
+        $middleware->encryptCookies(except: [
+            \App\Http\Middleware\RedirectToCanonicalHost::ACK_COOKIE,
         ]);
 
         $middleware->validateCsrfTokens(except: [

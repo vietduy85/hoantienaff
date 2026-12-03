@@ -53,7 +53,7 @@ class AffiliateDetectRuleSeederTest extends TestCase
             'source' => AffiliateDetectRule::SOURCE_DATABASE,
         ]);
 
-        $this->assertDatabaseCount('affiliate_detect_rules', 28);
+        $this->assertDatabaseCount('affiliate_detect_rules', 31);
     }
 
     public function test_seeder_creates_every_approved_access_trade_merchant(): void
@@ -89,6 +89,9 @@ class AffiliateDetectRuleSeederTest extends TestCase
             'adidas.com.vn' => '5493145244551778830',
             'shopdunk.com' => '6800497735607325103',
             'crocs.com.vn' => '5884407006569489397',
+            'fptshop.com.vn' => '6345454361061452947',
+            'vexere.com' => '5222734619328835827',
+            'tiki.vn' => '6985318064449073386',
         ];
 
         foreach ($expected as $pattern => $campaignId) {
@@ -107,15 +110,13 @@ class AffiliateDetectRuleSeederTest extends TestCase
     {
         $this->seed(AffiliateDetectRuleSeeder::class);
 
-        // Tiki / TikTok are recognised by hard-coded rules (unsupported), so a
-        // DB rule would be dead code; FPT Shop / TGDD / Fado are not approved
+        // TikTok is recognised by a hard-coded rule, so a
+        // DB rule would be dead code; TGDD / Fado are not approved
         // for this token; Nature Foods Shopee PUB is a generic shopee.vn URL;
         // zalo.me / onelink.me are generic messaging/app-link hosts.
         foreach ([
-            'tiki.vn',
             'tiktok.com',
             'shopee.vn',
-            'fptshop.com.vn',
             'thegioididong.com',
             'fado.vn',
             'zalo.me',
@@ -161,6 +162,10 @@ class AffiliateDetectRuleSeederTest extends TestCase
             'https://www.shopdunk.com/iphone' => '6800497735607325103',
             'https://crocs.com.vn/collections/all' => '5884407006569489397',
             'https://www.crocs.com.vn/collections/all' => '5884407006569489397',
+            'https://fptshop.com.vn/may-giat' => '6345454361061452947',
+            'https://www.fptshop.com.vn/dien-thoai' => '6345454361061452947',
+            'https://vexere.com/vi-VN/ve-xe-khach' => '5222734619328835827',
+            'https://tiki.vn/san-pham/p123' => '6985318064449073386',
         ];
 
         foreach ($cases as $url => $campaignId) {
@@ -184,9 +189,22 @@ class AffiliateDetectRuleSeederTest extends TestCase
         $this->assertFalse($target->isAccessTrade());
     }
 
-    public function test_tiki_url_stays_unsupported_and_is_not_hijacked(): void
+    public function test_tiki_url_routes_to_access_trade_campaign_when_rule_is_active(): void
     {
         $this->seed(AffiliateDetectRuleSeeder::class);
+        app(AffiliateDetectRuleRepository::class)->flush();
+
+        $target = app(PlatformResolver::class)->resolve('https://tiki.vn/san-pham/p123');
+
+        $this->assertSame('AccessTrade', $target->platform);
+        $this->assertSame(ResolvedTarget::STRATEGY_ACCESSTRADE, $target->strategy);
+        $this->assertSame('6985318064449073386', (string) $target->campaignId);
+    }
+
+    public function test_tiki_url_goes_back_to_unsupported_when_rule_is_disabled(): void
+    {
+        $this->seed(AffiliateDetectRuleSeeder::class);
+        AffiliateDetectRule::where('pattern', 'tiki.vn')->update(['status' => AffiliateDetectRule::STATUS_DISABLED]);
         app(AffiliateDetectRuleRepository::class)->flush();
 
         $target = app(PlatformResolver::class)->resolve('https://tiki.vn/san-pham/p123');
@@ -242,7 +260,7 @@ class AffiliateDetectRuleSeederTest extends TestCase
         $this->seed(AffiliateDetectRuleSeeder::class);
         $this->seed(AffiliateDetectRuleSeeder::class);
 
-        $this->assertDatabaseCount('affiliate_detect_rules', 28);
+        $this->assertDatabaseCount('affiliate_detect_rules', 31);
     }
 
     public function test_seeder_does_not_overwrite_an_existing_rule(): void
@@ -261,7 +279,7 @@ class AffiliateDetectRuleSeederTest extends TestCase
 
         $this->seed(AffiliateDetectRuleSeeder::class);
 
-        $this->assertDatabaseCount('affiliate_detect_rules', 28);
+        $this->assertDatabaseCount('affiliate_detect_rules', 31);
         $rule = AffiliateDetectRule::where('pattern', 'cellphones.com.vn')->firstOrFail();
         $this->assertSame('Edited by admin', $rule->name);
         $this->assertSame('999', (string) $rule->campaign_id);

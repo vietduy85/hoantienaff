@@ -895,6 +895,44 @@ class TransactionHistoryPageTest extends TestCase
         return (int) $matches[1];
     }
 
+    #[Test]
+    public function choosing_a_past_period_shows_the_goals_of_that_period(): void
+    {
+        // Lỗi 02/12/2026: chọn kỳ trước (đã chi đủ) mà khối mục tiêu vẫn báo kỳ hiện tại 0đ.
+        $category = $this->makeSystemCategory();
+        $card = $this->makeUserCard($this->owner->id, ['desired_spend' => 4000000]);
+        $this->makePolicyForCard(
+            $card,
+            [['name' => 'Bậc 1', 'min' => 0, 'max' => null]],
+            [['category_id' => $category->id, 'percent' => '10.000']],
+            ['min_total_spend' => 4000000],
+        );
+
+        [$currentStart] = app(StatementPeriodService::class)->currentBoundaries($card, CarbonImmutable::now());
+        app(CreditCardTransactionService::class)->create($card, [
+            'transaction_date' => $currentStart->subDays(5)->toDateString(),
+            'amount' => '5000000',
+            'category_id' => $category->id,
+        ]);
+        $past = StatementPeriod::query()->where('user_card_id', $card->id)
+            ->whereDate('period_end', '<', $currentStart->toDateString())->firstOrFail();
+
+        $url = fn (array $query): string => route('credit-cards.transactions', ['userCard' => $card->id] + $query);
+        $goalsCount = function (string $html): string {
+            preg_match('/data-testid="tx-goals-count">([^<]*)</', $html, $m);
+
+            return trim($m[1] ?? '');
+        };
+
+        $pastHtml = $this->actingAs($this->owner)->get($url(['period_id' => $past->id]))->assertOk()->getContent();
+        $this->assertSame('2/2', $goalsCount($pastHtml));
+        $this->assertStringContainsString('đang xem', $pastHtml);
+
+        // Kỳ hiện tại (mặc định) chưa chi gì ⇒ vẫn báo thiếu.
+        $currentHtml = $this->actingAs($this->owner)->get($url([]))->assertOk()->getContent();
+        $this->assertSame('0/2', $goalsCount($currentHtml));
+    }
+
     /**
      * Kỳ sao kê hiện tại, đọc THẲNG từ DB.
      *

@@ -57,7 +57,19 @@ final class UsageEvents
         'Tài khoản' => [
             self::PWA_INSTALL_CLICK => 'Bấm "Cài ứng dụng" (menu Avatar)',
         ],
+        'Tên miền' => [
+            self::DOMAIN_OLD_VISIT => 'Truy cập web cũ hoantien.xyz',
+            self::DOMAIN_NEW_VISIT => 'Truy cập web mới hoantienpro.vn',
+        ],
     ];
+
+    /** Mở web bằng tên miền cũ / mới (máy chủ tự ghi, tối đa 1 lần/người/ngày mỗi tên miền). */
+    public const DOMAIN_OLD_VISIT = 'domain_old_visit';
+
+    public const DOMAIN_NEW_VISIT = 'domain_new_visit';
+
+    /** Sự kiện chỉ máy chủ được ghi (trình duyệt gửi lên bị bỏ qua); không tính vào "Lượt bấm / xem". */
+    public const SERVER_ONLY = [self::DOMAIN_OLD_VISIT, self::DOMAIN_NEW_VISIT];
 
     /** Tên route (GET) → sự kiện xem trang. */
     public const VIEW_ROUTES = [
@@ -84,7 +96,8 @@ final class UsageEvents
 
     public static function isKnown(string $event): bool
     {
-        return $event === self::VISIT || array_key_exists($event, self::labels());
+        return $event === self::VISIT
+            || (array_key_exists($event, self::labels()) && ! in_array($event, self::SERVER_ONLY, true));
     }
 
     public const DEVICE_MOBILE = 'mobile';

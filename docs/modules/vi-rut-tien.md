@@ -28,6 +28,12 @@
   - direction `credit`;
   - status `completed`;
   - `reference_type` = `affiliate_order_item`.
+- **Thưởng giới thiệu (từ 02/12/2026)**:
+  - Luật: `ReferralService`. Với 5 đơn hoàn thành đầu tiên, bạn mới được nâng lên 75% hoa hồng sau thuế, người giới thiệu nhận 25%.
+  - Ghi ví: `WalletService::creditReferralBonus` / `reverseReferralBonus`, type `referral` (thu hồi là `refund`), `reference_type` `referral_new_user_bonus` / `referral_referrer_bonus`, `reference_id` = id dòng đơn.
+  - Được gọi từ `creditCashback` / `reverseCashback` qua try/catch, nên lỗi phần thưởng không chặn tiền hoàn gốc.
+  - Lượt đã thưởng 20.000đ theo luật cũ (`reference_type='referral'`) giữ nguyên.
+  - Test: `tests/Feature/ReferralTest.php`.
 - **Chi trả Mức B** chưa làm.
 - **Push báo rút tiền** (`WithdrawAdminNotifier` → `WebPushSender`):
   - Apple/Google trả 410 thì dòng `push_subscriptions` bị xoá, nhưng máy vẫn giữ đăng ký cũ.

@@ -22,12 +22,32 @@ class ReferralController extends Controller
 
         $invitedCount = $referrals->count();
 
-        $receivedAmount = (float) WalletTransaction::where('user_id', $user->id)
-            ->where('type', WalletTransaction::TYPE_REFERRAL)
-            ->where('status', WalletTransaction::STATUS_COMPLETED)
-            ->sum('amount');
+        // Tiền thưởng (đã trừ phần bị thu hồi) theo loại: người giới thiệu (luật cũ 20k + 25%/đơn)
+        // và thưởng bạn mới của chính user này.
+        $net = function (array $referenceTypes) use ($user): float {
+            $q = WalletTransaction::where('user_id', $user->id)
+                ->where('status', WalletTransaction::STATUS_COMPLETED)
+                ->whereIn('reference_type', $referenceTypes);
 
-        $referralLink = app(ReferralService::class)->referralLink($user);
+            return max(0, (float) (clone $q)->where('type', WalletTransaction::TYPE_REFERRAL)->sum('amount')
+                - (float) (clone $q)->where('type', WalletTransaction::TYPE_REFUND)->sum('amount'));
+        };
+
+        $receivedAmount = $net(['referral', Referral::REF_REFERRER_BONUS]);
+
+        $service = app(ReferralService::class);
+        $referralLink = $service->referralLink($user);
+
+        // User này được người khác giới thiệu (luật mới) ⇒ hiện tiến độ thưởng bạn mới.
+        $ownReferral = Referral::with('referrer')->where('referred_user_id', $user->id)->first();
+        $ownBonus = null;
+        if ($ownReferral !== null && $ownReferral->rewarded_at === null) {
+            $ownBonus = [
+                'referrer' => $ownReferral->referrer?->username,
+                'orders' => count($service->activeBonusOrders($ownReferral)),
+                'amount' => $net([Referral::REF_NEW_USER_BONUS]),
+            ];
+        }
 
         return view('referrals.index', [
             'user' => $user,
@@ -35,8 +55,10 @@ class ReferralController extends Controller
             'invitedCount' => $invitedCount,
             'receivedAmount' => $receivedAmount,
             'referralLink' => $referralLink,
-            'rewardAmount' => Referral::REWARD_AMOUNT,
-            'requiredOrders' => Referral::REQUIRED_COMPLETED_ORDERS,
+            'bonusOrders' => Referral::BONUS_ORDER_LIMIT,
+            'newUserPercent' => Referral::NEW_USER_PERCENT,
+            'referrerPercent' => Referral::REFERRER_PERCENT,
+            'ownBonus' => $ownBonus,
         ]);
     }
 

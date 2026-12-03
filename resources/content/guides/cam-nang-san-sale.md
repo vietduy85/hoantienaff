@@ -1,5 +1,5 @@
 
-# Cẩm nang săn SALE cùng HoanTien.xyz
+# Cẩm nang săn SALE cùng HoanTienPro.VN
 
 > **Mua thông minh hơn – Tiết kiệm nhiều hơn – Nhận thêm hoàn tiền!**
 
@@ -13,7 +13,7 @@ Bí quyết không nằm ở sự may mắn mà ở việc biết cách kết h�
 - Voucher của Shop
 - Miễn phí vận chuyển
 - Flash Sale
-- Hoàn tiền từ HoanTien.xyz
+- Hoàn tiền từ HoanTienPro.VN
 
 Chỉ cần áp dụng đúng các mẹo trong cẩm nang này, bạn có thể tiết kiệm đáng kể cho mỗi đơn hàng.
 
@@ -152,4 +152,4 @@ Muốn săn SALE hiệu quả chỉ cần nhớ:
 
 ---
 
-**HoanTien.xyz** sẽ đồng hành cùng bạn trong những cẩm nang tiếp theo về cách tối ưu hoàn tiền, sử dụng Link Hoàn Tiền và các mẹo mua sắm thông minh.
+**HoanTienPro.VN** sẽ đồng hành cùng bạn trong những cẩm nang tiếp theo về cách tối ưu hoàn tiền, sử dụng Link Hoàn Tiền và các mẹo mua sắm thông minh.

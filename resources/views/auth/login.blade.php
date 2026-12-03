@@ -369,7 +369,7 @@
     <main class="login-card" role="main">
         <div class="brand">
             <img class="brand-logo" src="/icon-192.png" width="68" height="68" alt="" aria-hidden="true">
-            <span class="brand-name"><span class="brand-name-base">hoantien.</span><span class="brand-name-xyz">xyz</span></span>
+            <span class="brand-name"><span class="brand-name-base">hoantienpro.</span><span class="brand-name-xyz">vn</span></span>
             <p class="brand-slogan">Mua sắm thông minh hoàn tiền tối đa</p>
         </div>
 
@@ -540,5 +540,6 @@
             }
         })();
     </script>
+    @include('partials.domain-moved-notice')
 </body>
 </html>

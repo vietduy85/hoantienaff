@@ -150,17 +150,17 @@ class RecommendationByMccTest extends TestCase
     }
 
     #[Test]
-    public function user_without_transactions_gets_the_default_quick_categories(): void
+    public function every_user_gets_the_fixed_quick_categories(): void
     {
+        // Bộ cố định cho mọi user (30/11/2026), KHÔNG lấy theo danh mục nhập giao dịch nhiều nhất.
         $html = $this->actingAs($this->user)->get(route('credit-cards.compare'))->assertOk()->getContent();
 
-        preg_match('/data-testid="compare-quick-categories">(.*?)<\/div>/s', $html, $chips);
+        preg_match('/data-testid="compare-quick-categories"[^>]*>(.*?)<\/div>/s', $html, $chips);
         $labels = array_map(fn ($s) => trim(html_entity_decode(strip_tags($s))), explode('</button>', $chips[1] ?? ''));
         $names = array_values(array_filter(array_map(fn ($l) => trim(preg_replace('/^\S+\s/u', '', $l)), $labels)));
 
         $this->assertSame(
-            // Tên theo seeder (DB live đã rút gọn "Siêu thị", "Di chuyển").
-            ['Ẩm thực & Ăn uống', 'Siêu thị & Cửa hàng tiện lợi', 'Shopee', 'Ứng dụng gọi xe & Di chuyển', 'Y tế & Bệnh viện', 'Bảo hiểm'],
+            ['Shopee', 'Di chuyển', 'Siêu thị', 'Bảo hiểm', 'Bệnh viện', 'Mua sắm online'],
             $names,
         );
     }

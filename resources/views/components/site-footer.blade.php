@@ -5,7 +5,7 @@
             {{-- Brand --}}
             <div class="sm:col-span-2 lg:col-span-1">
                 <a href="/" class="flex flex-col mb-3">
-                    <span class="font-bold text-emerald-600 text-lg">HoanTien.xyz</span>
+                    <span class="font-bold text-emerald-600 text-lg">HoanTienPro.VN</span>
                     <span class="text-xs text-gray-400 mt-0.5">Affiliate Cashback Platform</span>
                 </a>
                 <p class="text-sm text-gray-500 leading-relaxed">
@@ -73,14 +73,14 @@
         {{-- Affiliate Disclaimer --}}
         <div class="mt-10 pt-6 border-t border-gray-200">
             <p class="text-xs text-gray-400 leading-relaxed max-w-3xl">
-                HoanTien.xyz là nền tảng hoàn tiền thông qua các chương trình Affiliate. Chúng tôi không bán hàng trực tiếp. Việc hoàn tiền phụ thuộc vào dữ liệu ghi nhận từ các đối tác Affiliate.
+                HoanTienPro.VN là nền tảng hoàn tiền thông qua các chương trình Affiliate. Chúng tôi không bán hàng trực tiếp. Việc hoàn tiền phụ thuộc vào dữ liệu ghi nhận từ các đối tác Affiliate.
             </p>
         </div>
 
         {{-- Bottom --}}
         <div class="mt-6 pt-6 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
             <p class="text-xs text-gray-400">
-                &copy; 2026 HoanTien.xyz. All Rights Reserved.
+                &copy; 2026 HoanTienPro.VN. All Rights Reserved.
             </p>
             <div class="flex items-center gap-4">
                 <a href="{{ route('page.privacy') }}" class="text-xs text-gray-400 hover:text-emerald-600 transition-colors">Chính sách bảo mật</a>

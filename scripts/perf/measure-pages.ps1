@@ -19,7 +19,7 @@ param(
     [ValidateRange(3, 50)][int]$Runs = 7,
     [ValidateSet('both', 'local', 'cloudflare')][string]$Target = 'both',
     [string]$OutDir = '',
-    [string]$HostName = 'hoantien.xyz'
+    [string]$HostName = 'hoantienpro.vn'   # ten mien chinh tu 12/2026 (hoantien.xyz chi con chuyen huong 302)
 )
 
 $ErrorActionPreference = 'Stop'

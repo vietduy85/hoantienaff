@@ -60,7 +60,7 @@ class BellNotificationTest extends TestCase
 
         $bell = $this->bell($admin);
 
-        $this->assertStringContainsString('Chào mừng bạn Quản Trị đến với HoanTien.xyz', $bell);
+        $this->assertStringContainsString('Chào mừng bạn Quản Trị đến với HoanTienPro.VN', $bell);
         $this->assertStringContainsString('kết hợp hoàn tiền Affiliate và tối ưu thẻ hoàn tiền', $bell);
         $this->assertStringContainsString('Bạn đã được cộng 1.000đ vào ví', $bell);
         $this->assertStringContainsString('nhập giao dịch thẻ bằng giọng nói và hình ảnh', $bell);
@@ -106,7 +106,7 @@ class BellNotificationTest extends TestCase
 
         $bell = $this->bell($user);
 
-        $this->assertStringContainsString('Chào mừng bạn Trần Vinh đến với HoanTien.xyz', $bell);
+        $this->assertStringContainsString('Chào mừng bạn Trần Vinh đến với HoanTienPro.VN', $bell);
         $this->assertStringContainsString('Bạn đã được cộng 1.000đ vào ví', $bell);
         $this->assertStringNotContainsString('Xem trước', $bell);
         $this->assertStringContainsString('data-testid="bell-count"', $bell);

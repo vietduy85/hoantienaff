@@ -13,6 +13,13 @@ use Illuminate\Support\Facades\Log;
  */
 class AccessTradeLinkEnricher
 {
+    /**
+     * Campaign không ước tính tiền hoàn.
+     * 6985318064449073386 = TIKI CREATOR: 3% chỉ cho 3 ngành (Sức khỏe & sắc đẹp,
+     * Bách hóa online, Mẹ & bé), tối đa 42.000đ/đơn.
+     */
+    private const NO_ESTIMATE_CAMPAIGNS = ['6985318064449073386'];
+
     public function __construct(
         private readonly ProductMetadataService $productMetadata,
         private readonly AccessTradeCampaignService $campaigns,
@@ -90,6 +97,12 @@ class AccessTradeLinkEnricher
             $price = (float) ($link->product_price ?? 0);
 
             if ($campaignId === '' || $price <= 0) {
+                return;
+            }
+
+            // Campaign có trần/giới hạn ngành mà bộ ước tính không mô hình hoá được
+            // → không đoán số, UI hiện "Chưa tính được tiền hoàn dự kiến".
+            if (in_array($campaignId, self::NO_ESTIMATE_CAMPAIGNS, true)) {
                 return;
             }
 

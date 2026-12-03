@@ -7,11 +7,11 @@
     <title>Hoàn Tiền Aff - Nền tảng hoàn tiền affiliate hàng đầu Việt Nam</title>
     <meta name="description" content="Hoàn Tiền Aff giúp bạn tiết kiệm đến 15% khi mua sắm online tại Shopee, Lazada, TikTok Shop, Agoda, Booking.com và Traveloka. Đăng ký miễn phí.">
     <meta name="robots" content="index, follow">
-    <link rel="canonical" href="https://hoantien.xyz/">
+    <link rel="canonical" href="https://hoantienpro.vn/">
     <meta property="og:type" content="website">
     <meta property="og:title" content="Hoàn Tiền Aff - Hoàn tiền đến 15% khi mua sắm online">
     <meta property="og:description" content="Nền tảng hoàn tiền affiliate hàng đầu Việt Nam. Hoàn tiền tại Shopee, Lazada, TikTok Shop, Agoda, Booking.com, Traveloka.">
-    <meta property="og:url" content="https://hoantien.xyz/">
+    <meta property="og:url" content="https://hoantienpro.vn/">
     <meta property="og:site_name" content="Hoàn Tiền Aff">
     <meta property="og:locale" content="vi_VN">
     <meta name="twitter:card" content="summary">
@@ -390,7 +390,7 @@
 
             <!-- Trust Section -->
             <div class="trust-section">
-                <div class="trust-title">Vì sao chọn HoanTien.xyz</div>
+                <div class="trust-title">Vì sao chọn HoanTienPro.VN</div>
                 <div class="trust-grid">
                     <div class="trust-item">
                         <span class="trust-check">✓</span>
@@ -413,12 +413,12 @@
 
             <!-- Affiliate Disclaimer -->
             <div class="disclaimer">
-                <p>HoanTien.xyz là nền tảng hoàn tiền thông qua các chương trình Affiliate. Chúng tôi không bán hàng trực tiếp. Việc hoàn tiền phụ thuộc vào dữ liệu ghi nhận từ các đối tác Affiliate.</p>
+                <p>HoanTienPro.VN là nền tảng hoàn tiền thông qua các chương trình Affiliate. Chúng tôi không bán hàng trực tiếp. Việc hoàn tiền phụ thuộc vào dữ liệu ghi nhận từ các đối tác Affiliate.</p>
             </div>
 
             <!-- Mini Footer -->
             <div class="mini-footer">
-                <div class="mini-footer-brand">HoanTien.xyz</div>
+                <div class="mini-footer-brand">HoanTienPro.VN</div>
                 <div class="mini-footer-links">
                     <a href="{{ route('page.about') }}">Giới thiệu</a>
                     <a href="{{ route('page.faq') }}">FAQ</a>
@@ -426,7 +426,7 @@
                     <a href="{{ route('page.privacy') }}">Bảo mật</a>
                     <a href="{{ route('page.terms') }}">Điều khoản</a>
                 </div>
-                <div class="mini-footer-copy">&copy; 2026 HoanTien.xyz. All Rights Reserved.</div>
+                <div class="mini-footer-copy">&copy; 2026 HoanTienPro.VN. All Rights Reserved.</div>
             </div>
         </div>
 
@@ -445,7 +445,7 @@
 
                 {{-- Android: button --}}
                 <div x-show="isAndroid" style="margin-bottom:24px;">
-                    <button @click="window.__openInBrowser('https://hoantien.xyz')"
+                    <button @click="window.__openInBrowser('https://hoantienpro.vn')"
                             style="width:100%;max-width:280px;height:56px;background:#10b981;color:white;font-weight:700;font-size:16px;border-radius:16px;border:none;cursor:pointer;box-shadow:0 20px 25px -5px rgba(0,0,0,0.3);"
                             aria-label="Mở bằng trình duyệt">
                         🌐 MỞ BẰNG TRÌNH DUYỆT
@@ -490,5 +490,6 @@
             </div>
         </div>
     </div>
+    @include('partials.domain-moved-notice')
 </body>
 </html>

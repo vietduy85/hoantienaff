@@ -18,13 +18,17 @@ use Illuminate\Database\Seeder;
  * nhận diện bởi code — ví dụ merchant AccessTrade như CellphoneS.
  *
  * LƯU Ý về các campaign AccessTrade:
- *  - Tiki KHÔNG được thêm rule vì `tiki.vn` đã bị rule code cứng nhận diện
- *    (PlatformResolver → STRATEGY_UNSUPPORTED); overlay DB chạy sau nên rule sẽ
- *    là code chết. Muốn đổi phải sửa code (ngoài phạm vi, không được phép).
+ *  - Tiki (TIKI CREATOR, tiki.vn): `tiki.vn` vẫn do code cứng nhận là "Tiki, chưa
+ *    hỗ trợ", nhưng PlatformResolver cho phép rule AccessTrade trong DB ghi đè
+ *    RIÊNG host này. Tắt rule (status=disabled) là Tiki quay về "chưa hỗ trợ".
  *  - Nature Foods Shopee PUB có URL https://shopee.vn/naturefoods_vn → host là
  *    shopee.vn (generic) và campaign chưa được duyệt → không thêm rule.
- *  - FPT Shop / Thế Giới Di Động / Fado.vn hiện `approval=unregistered` với
- *    token này → không dùng ID chưa duyệt → không thêm rule.
+ *  - Thế Giới Di Động / Fado.vn hiện không nằm trong danh sách campaign đã
+ *    duyệt của token này → không dùng ID chưa duyệt → không thêm rule.
+ *    (FPT Shop đã được duyệt → có rule.)
+ *  - TikTok Shop CPS (tiktok.com), Highlands Redeem Zalo (zalo.me) và
+ *    AccessTrade Referral (onelink.me) không phải link sản phẩm / host chung
+ *    → không thêm rule.
  *  - Adidas Việt Nam Online có URL chiến dịch là link tracking
  *    https://adidasvn.pxf.io/... → pattern là host tracking (không phải host
  *    sản phẩm); URL sản phẩm thật của Adidas KHÔNG suy ra được từ API và không
@@ -378,6 +382,42 @@ class AffiliateDetectRuleSeeder extends Seeder
             'priority' => 100,
             'status' => AffiliateDetectRule::STATUS_ACTIVE,
             'description' => 'Merchant AccessTrade — CROCS (crocs_shopify), campaign 5884407006569489397.',
+            'source' => AffiliateDetectRule::SOURCE_DATABASE,
+        ],
+        [
+            'name' => 'FPT Shop',
+            'pattern' => 'fptshop.com.vn',
+            'match_type' => AffiliateDetectRule::MATCH_HOSTNAME,
+            'platform' => 'AccessTrade',
+            'strategy' => 'accesstrade_api',
+            'campaign_id' => '6345454361061452947',
+            'priority' => 100,
+            'status' => AffiliateDetectRule::STATUS_ACTIVE,
+            'description' => 'Merchant AccessTrade — FPT Shop (fpt_shop), campaign 6345454361061452947. Không tính hoa hồng khi khách dùng thêm mã giảm giá từ Hifpt.',
+            'source' => AffiliateDetectRule::SOURCE_DATABASE,
+        ],
+        [
+            'name' => 'Vexere',
+            'pattern' => 'vexere.com',
+            'match_type' => AffiliateDetectRule::MATCH_HOSTNAME,
+            'platform' => 'AccessTrade',
+            'strategy' => 'accesstrade_api',
+            'campaign_id' => '5222734619328835827',
+            'priority' => 100,
+            'status' => AffiliateDetectRule::STATUS_ACTIVE,
+            'description' => 'Merchant AccessTrade — Vexere (vexere), campaign 5222734619328835827. Không trả hoa hồng cho vé máy bay.',
+            'source' => AffiliateDetectRule::SOURCE_DATABASE,
+        ],
+        [
+            'name' => 'Tiki (TIKI CREATOR)',
+            'pattern' => 'tiki.vn',
+            'match_type' => AffiliateDetectRule::MATCH_HOSTNAME,
+            'platform' => 'AccessTrade',
+            'strategy' => 'accesstrade_api',
+            'campaign_id' => '6985318064449073386',
+            'priority' => 100,
+            'status' => AffiliateDetectRule::STATUS_ACTIVE,
+            'description' => 'Merchant AccessTrade — TIKI CREATOR (tiki_creator), campaign 6985318064449073386, hoa hồng tối đa 3%. PlatformResolver cho phép rule này ghi đè nhận diện Tiki "chưa hỗ trợ"; tắt rule để quay về chưa hỗ trợ.',
             'source' => AffiliateDetectRule::SOURCE_DATABASE,
         ],
     ];

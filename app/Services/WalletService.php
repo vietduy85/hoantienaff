@@ -81,7 +81,7 @@ class WalletService
             $user->total_earned = (float) $user->total_earned + $amount;
             $user->save();
 
-            $this->processReferralForUser($item->user_id);
+            $this->processReferralForItem($item);
 
             return $transaction;
         });
@@ -443,7 +443,7 @@ class WalletService
                 'balance_after' => $balanceAfter,
                 'reference_type' => 'welcome_bonus',
                 'reference_id' => $user->id,
-                'description' => 'Chào mừng bạn đến hoantien.xyz',
+                'description' => 'Chào mừng bạn đến HoanTienPro.VN',
                 'status' => WalletTransaction::STATUS_COMPLETED,
                 'completed_at' => now(),
                 'processed_by' => null,
@@ -682,19 +682,157 @@ class WalletService
             ->first();
     }
 
-    private function processReferralForUser(?int $userId): void
-    {
-        if ($userId === null) {
-            return;
+    /**
+     * Ghi một dòng thưởng giới thiệu THEO ĐƠN (luật 75% / 25%) vào ví $beneficiary.
+     *
+     * Idempotent theo (reference_type, reference_id = affiliate_order_items.id, type=referral):
+     * check trước, re-check sau khi khoá user, unique index ở DB là backstop cuối.
+     */
+    public function creditReferralBonus(
+        AffiliateOrderItem $item,
+        User $beneficiary,
+        string $referenceType,
+        float $amount,
+        string $description,
+        array $metadata = [],
+    ): ?WalletTransaction {
+        if ($amount <= 0) {
+            return null;
         }
 
+        return DB::transaction(function () use ($item, $beneficiary, $referenceType, $amount, $description, $metadata) {
+            $user = User::where('id', $beneficiary->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $existing = $this->findReferralBonus($item, $referenceType, WalletTransaction::TYPE_REFERRAL);
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $balanceBefore = $this->getBalance($user);
+            $balanceAfter = $balanceBefore + $amount;
+
+            $transaction = WalletTransaction::create([
+                'running_no' => $this->generateRunningNo(),
+                'user_id' => $user->id,
+                'username' => $user->username,
+                'platform' => $item->platform,
+                'type' => WalletTransaction::TYPE_REFERRAL,
+                'direction' => WalletTransaction::DIRECTION_CREDIT,
+                'amount' => $amount,
+                'balance_before' => $balanceBefore,
+                'balance_after' => $balanceAfter,
+                'reference_type' => $referenceType,
+                'reference_id' => $item->id,
+                'description' => $description,
+                'status' => WalletTransaction::STATUS_COMPLETED,
+                'completed_at' => now(),
+                'processed_by' => null,
+                'metadata' => array_merge(['order_id' => $item->order_id], $metadata),
+            ]);
+
+            $user->wallet_balance = $balanceAfter;
+            $user->total_earned = (float) $user->total_earned + $amount;
+            $user->save();
+
+            return $transaction;
+        });
+    }
+
+    /**
+     * Thu hồi một dòng thưởng giới thiệu theo đơn (đơn bị hoàn/huỷ sau khi đã thưởng).
+     * Ghi TYPE_REFUND / debit cùng reference ⇒ unique index đảm bảo chỉ thu hồi một lần.
+     * Số dư không đủ ⇒ ném InsufficientBalanceException, không ghi gì (giống reverseCashback).
+     */
+    public function reverseReferralBonus(AffiliateOrderItem $item, string $referenceType): ?WalletTransaction
+    {
+        $credit = $this->findReferralBonus($item, $referenceType, WalletTransaction::TYPE_REFERRAL);
+
+        if ($credit === null || $this->findReferralBonus($item, $referenceType, WalletTransaction::TYPE_REFUND) !== null) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($item, $credit, $referenceType) {
+            $user = User::where('id', $credit->user_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($this->findReferralBonus($item, $referenceType, WalletTransaction::TYPE_REFUND) !== null) {
+                return null;
+            }
+
+            $amount = (float) $credit->amount;
+            $balanceBefore = $this->getBalance($user);
+
+            if ($balanceBefore < $amount) {
+                throw new InsufficientBalanceException($balanceBefore, $amount);
+            }
+
+            $balanceAfter = $balanceBefore - $amount;
+
+            $transaction = WalletTransaction::create([
+                'running_no' => $this->generateRunningNo(),
+                'user_id' => $user->id,
+                'username' => $user->username,
+                'platform' => $item->platform,
+                'type' => WalletTransaction::TYPE_REFUND,
+                'direction' => WalletTransaction::DIRECTION_DEBIT,
+                'amount' => $amount,
+                'balance_before' => $balanceBefore,
+                'balance_after' => $balanceAfter,
+                'reference_type' => $referenceType,
+                'reference_id' => $item->id,
+                'description' => 'Thu hồi thưởng giới thiệu (đơn bị hoàn/huỷ)',
+                'status' => WalletTransaction::STATUS_COMPLETED,
+                'completed_at' => now(),
+                'processed_by' => null,
+                'metadata' => [
+                    'order_id' => $item->order_id,
+                    'reverses_id' => $credit->id,
+                ],
+            ]);
+
+            $user->wallet_balance = $balanceAfter;
+            $user->save();
+
+            return $transaction;
+        });
+    }
+
+    public function findReferralBonus(AffiliateOrderItem $item, string $referenceType, string $type): ?WalletTransaction
+    {
+        return WalletTransaction::where('reference_type', $referenceType)
+            ->where('reference_id', $item->id)
+            ->where('type', $type)
+            ->where('status', WalletTransaction::STATUS_COMPLETED)
+            ->first();
+    }
+
+    /** Thưởng giới thiệu theo đơn: lỗi ở đây KHÔNG được làm hỏng việc cộng tiền hoàn gốc. */
+    private function processReferralForItem(AffiliateOrderItem $item): void
+    {
         try {
-            app(ReferralService::class)->processCompletedOrder($userId);
+            app(ReferralService::class)->awardOrderBonus($item);
         } catch (\Throwable $e) {
-            Log::warning('Referral progress skipped after cashback credit', [
-                'user_id' => $userId,
+            Log::warning('Referral bonus skipped after cashback credit', [
+                'affiliate_order_item_id' => $item->id,
+                'user_id' => $item->user_id,
                 'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+            ]);
+        }
+    }
+
+    /** Thu hồi thưởng giới thiệu theo đơn: lỗi ở đây KHÔNG được chặn việc thu hồi tiền hoàn gốc. */
+    private function revokeReferralForItem(AffiliateOrderItem $item): void
+    {
+        try {
+            app(ReferralService::class)->revokeOrderBonus($item);
+        } catch (\Throwable $e) {
+            Log::warning('Referral bonus reversal skipped after cashback reversal', [
+                'affiliate_order_item_id' => $item->id,
+                'user_id' => $item->user_id,
+                'error' => $e->getMessage(),
             ]);
         }
     }
@@ -787,6 +925,8 @@ class WalletService
 
             $user->wallet_balance = $balanceAfter;
             $user->save();
+
+            $this->revokeReferralForItem($item);
 
             return $transaction;
         });

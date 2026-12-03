@@ -83,6 +83,24 @@ class DetectRuleOverlayTest extends TestCase
         $this->assertTrue($target->hasHandler());
     }
 
+    public function test_tiki_is_unsupported_by_default_and_only_accesstrade_rule_can_override_it(): void
+    {
+        $this->assertSame(ResolvedTarget::STRATEGY_UNSUPPORTED, $this->resolverWith([])->resolve('https://tiki.vn/p/1')->strategy);
+
+        // Rule "unsupported" hay rule không khớp không đổi gì Tiki.
+        $other = $this->resolverWith([
+            ['name' => 'x', 'pattern' => 'tiki.vn', 'match_type' => 'hostname', 'platform' => 'Khác', 'strategy' => 'unsupported', 'campaign_id' => null],
+        ])->resolve('https://tiki.vn/p/1');
+        $this->assertSame('Tiki', $other->platform);
+        $this->assertSame(ResolvedTarget::STRATEGY_UNSUPPORTED, $other->strategy);
+
+        $at = $this->resolverWith([
+            ['name' => 'Tiki', 'pattern' => 'tiki.vn', 'match_type' => 'hostname', 'platform' => 'AccessTrade', 'strategy' => 'accesstrade_api', 'campaign_id' => '123'],
+        ])->resolve('https://www.tiki.vn/p/1');
+        $this->assertTrue($at->isAccessTrade());
+        $this->assertSame('123', (string) $at->campaignId);
+    }
+
     public function test_overlay_never_changes_a_code_recognised_url(): void
     {
         // A broad substring rule "shopee" that, if it ran first or alone, would

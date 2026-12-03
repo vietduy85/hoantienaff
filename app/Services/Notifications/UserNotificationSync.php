@@ -204,7 +204,7 @@ class UserNotificationSync
             'category' => UserNotification::CATEGORY_AFF,
             'kind' => 'app_install',
             'icon' => '📲',
-            'title' => 'Đã có thể cài HoanTien.xyz ra màn hình điện thoại',
+            'title' => 'Đã có thể cài HoanTienPro.VN ra màn hình điện thoại',
             'body' => 'Mở nhanh như ứng dụng và nhận thông báo đơn hàng, tiền hoàn ngay trên điện thoại. Bấm để xem hướng dẫn cho iPhone, Android và máy tính.',
             'url' => route('guide.show', 'cai-dat-app'),
         ], now());
@@ -334,13 +334,29 @@ class UserNotificationSync
 
         $lowAiTx = null;
         foreach ($txs as $tx) {
-            if ($tx->type === WalletTransaction::TYPE_REFERRAL && $tx->direction === WalletTransaction::DIRECTION_CREDIT) {
+            if (in_array($tx->reference_type, \App\Models\Referral::BONUS_REFERENCE_TYPES, true)) {
+                // Thưởng / thu hồi thưởng theo đơn (luật 75% bạn mới, 25% người giới thiệu).
+                $credit = $tx->direction === WalletTransaction::DIRECTION_CREDIT;
+                $isNewUser = $tx->reference_type === \App\Models\Referral::REF_NEW_USER_BONUS;
+                $this->put($user, 'tx:'.$tx->id, [
+                    'category' => UserNotification::CATEGORY_AFF,
+                    'kind' => $credit ? 'referral_bonus' : 'referral_bonus_reversed',
+                    'icon' => $credit ? ($isNewUser ? '🎁' : '🤝') : '↩️',
+                    'title' => $credit
+                        ? '+'.self::money($tx->amount).($isNewUser ? ' thưởng bạn mới' : ' thưởng giới thiệu bạn bè')
+                        : 'Thu hồi '.self::money($tx->amount).' thưởng giới thiệu',
+                    'body' => $credit
+                        ? (string) $tx->description.'. Xem trong Ví tiền.'
+                        : 'Đơn được thưởng đã bị hoàn/huỷ nên phần thưởng của đơn này bị thu hồi.',
+                    'url' => route($isNewUser || ! $credit ? 'wallet.index' : 'referrals.index'),
+                ], Carbon::parse($tx->created_at));
+            } elseif ($tx->type === WalletTransaction::TYPE_REFERRAL && $tx->direction === WalletTransaction::DIRECTION_CREDIT) {
                 $this->put($user, 'tx:'.$tx->id, [
                     'category' => UserNotification::CATEGORY_AFF,
                     'kind' => 'referral_bonus',
                     'icon' => '🤝',
                     'title' => '+'.self::money($tx->amount).' thưởng giới thiệu bạn bè',
-                    'body' => 'Người bạn giới thiệu đã mua sắm qua HoanTien.xyz. Cảm ơn bạn!',
+                    'body' => 'Người bạn giới thiệu đã mua sắm qua HoanTienPro.VN. Cảm ơn bạn!',
                     'url' => route('referrals.index'),
                 ], Carbon::parse($tx->created_at));
             } elseif ($tx->type === WalletTransaction::TYPE_ADJUSTMENT && $tx->reference_type === 'manual') {

@@ -462,8 +462,12 @@ class CardRecommendationTest extends TestCase
     // 7b-8b. "Thẻ của tôi": qualification + cap (tái dùng engine)
     // =====================================================================
 
+    /**
+     * Gợi ý GIẢ SỬ điều kiện hoàn tiền đặc biệt đã đạt (user chốt 30/11/2026): thẻ vẫn
+     * được tính tiền hoàn, phần còn thiếu chỉ nêu ở lưu ý.
+     */
     #[Test]
-    public function it_applies_the_qualification_gate_to_my_cards(): void
+    public function my_cards_assume_the_qualification_is_met_and_explain_what_is_missing(): void
     {
         $spendCategory = $this->makeSystemCategory(['name' => 'Chi tiêu']);
         $gateCategory = $this->makeSystemCategory(['name' => 'Danh mục điều kiện']);
@@ -497,8 +501,53 @@ class CardRecommendationTest extends TestCase
         ]));
 
         $response->assertOk();
-        $response->assertJsonPath('data.my_cards.0.eligible', false);
-        $response->assertJsonPath('data.my_cards.0.reason', Transaction::REASON_QUALIFICATION_NOT_MET);
+        $response->assertJsonPath('data.my_cards.0.eligible', true);
+        $response->assertJsonPath('data.my_cards.0.cashback', '30000.00');
+        $notice = (string) $response->json('data.my_cards.0.qualification_notice');
+        $this->assertStringContainsString('5.000.000', $notice);
+        $this->assertStringContainsString('Danh mục điều kiện', $notice);
+    }
+
+    /**
+     * Ca thật 30/11/2026: thẻ hoàn cao hơn nhưng chưa đạt điều kiện kỳ vẫn phải được
+     * dùng trong phương án chia (trước đây bị chấm 0đ và loại ra).
+     */
+    #[Test]
+    public function the_split_plan_uses_cards_whose_qualification_is_not_met_yet(): void
+    {
+        $category = $this->makeSystemCategory();
+        $a = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ A']);
+        $b = $this->makeUserCard($this->owner->id, ['name' => 'Thẻ B']);
+
+        $tier = [['name' => 'Bậc 1', 'min' => 0, 'max' => null]];
+        $this->makePolicyForCard($a, $tier, [['category_id' => $category->id, 'percent' => '15.000', 'cap_cat' => '300000.00']]);
+        $policyB = $this->makePolicyForCard($b, $tier, [['category_id' => $category->id, 'percent' => '10.000']]);
+
+        $qualification = SpendQualification::create(['policy_version_id' => $policyB->id, 'enabled' => true]);
+        $other = SpendQualificationCondition::create([
+            'qualification_id' => $qualification->id,
+            'condition_type' => SpendQualificationCondition::TYPE_OTHER,
+            'min_spend' => '2000000.00',
+            'is_enabled' => true,
+            'sort_order' => 0,
+        ]);
+        // Danh mục đang hỏi không tính vào "chi tiêu khác" ⇒ thẻ B chưa đạt điều kiện.
+        $other->excludedCategories()->create(['category_id' => $category->id]);
+
+        $response = $this->actingAs($this->owner)->getJson(route('credit-cards.compare.recommend', [
+            'amount' => 6000000,
+            'category_id' => $category->id,
+            'splittable' => 1,
+        ]));
+
+        $response->assertOk();
+        // A: 2tr × 15% = 300k; B: 4tr × 10% = 400k.
+        $response->assertJsonPath('data.split_plan.worthwhile', true);
+        $response->assertJsonPath('data.split_plan.total_cashback', '700000.00');
+        $response->assertJsonPath('data.split_plan.leftover', '0.00');
+        $response->assertJsonPath('data.split_plan.parts.1.card_id', $b->id);
+        $this->assertStringContainsString('chi tiêu khác', (string) $response->json('data.split_plan.parts.1.qualification_notice'));
+        $this->assertNull($response->json('data.split_plan.parts.0.qualification_notice'));
     }
 
     #[Test]
@@ -1053,8 +1102,12 @@ class CardRecommendationTest extends TestCase
         );
     }
 
+    /**
+     * Trước 30/11/2026: thẻ chưa đạt điều kiện kỳ ⇒ khoản chi không được tính vào mốc.
+     * Nay gợi ý giả sử điều kiện đã đạt ⇒ khoản chi vẫn tính vào mốc, kèm lưu ý.
+     */
     #[Test]
-    public function it_does_not_count_an_ineligible_transaction_toward_the_tier(): void
+    public function an_unmet_qualification_still_counts_the_spend_toward_the_tier(): void
     {
         $category = $this->makeSystemCategory();
         $gateCategory = $this->makeSystemCategory(['name' => 'Điều kiện']);
@@ -1093,9 +1146,9 @@ class CardRecommendationTest extends TestCase
         ]));
 
         $response->assertOk();
-        $response->assertJsonPath('data.my_cards.0.eligible', false);
-        $response->assertJsonPath('data.my_cards.0.spend_goal.status', 'not_counted');
-        $response->assertJsonPath('data.my_cards.0.needs_spend', false);
+        $response->assertJsonPath('data.my_cards.0.eligible', true);
+        $this->assertNotSame('not_counted', $response->json('data.my_cards.0.spend_goal.status'));
+        $this->assertStringContainsString('100.000.000', (string) $response->json('data.my_cards.0.qualification_notice'));
     }
 
     #[Test]
@@ -1388,12 +1441,17 @@ class CardRecommendationTest extends TestCase
         $this->assertTrue($rows->has('Hết quota'));
         $this->assertTrue($rows->has('Không đủ điều kiện'));
 
-        // Không thẻ nào bị ưu tiên "needs_spend" giả.
+        // Thẻ hết quota không được ưu tiên "needs_spend" giả.
         $this->assertFalse($rows['Hết quota']['needs_spend']);
-        $this->assertFalse($rows['Không đủ điều kiện']['needs_spend']);
 
-        // Thẻ hợp lệ hoàn nhiều nhất đứng đầu; thẻ ineligible/không sinh hoàn bị xếp sau.
-        $this->assertSame('Hợp lệ', $response->json('data.my_cards.0.card_name'));
+        // Từ 30/11/2026 gợi ý giả sử điều kiện kỳ đã đạt: thẻ chưa đạt điều kiện được
+        // đối xử như thẻ hợp lệ (có thể giúp đạt mốc), chỉ kèm lưu ý phần còn thiếu.
+        $this->assertTrue($rows['Không đủ điều kiện']['eligible']);
+        $this->assertNotNull($rows['Không đủ điều kiện']['qualification_notice']);
+
+        // Thẻ hết quota (không sinh hoàn) không được xếp trên thẻ hợp lệ.
+        $names = collect($response->json('data.my_cards'))->pluck('card_name')->all();
+        $this->assertLessThan(array_search('Hết quota', $names, true), array_search('Hợp lệ', $names, true));
     }
 
     #[Test]

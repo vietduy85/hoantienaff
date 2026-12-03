@@ -24,7 +24,7 @@ class DataDeletionController extends Controller
     {
         return view('data-deletion', [
             'pageTitle' => 'Yêu cầu xóa dữ liệu Facebook & Instagram',
-            'pageDescription' => 'Hướng dẫn và biểu mẫu yêu cầu xóa dữ liệu, ngắt kết nối tài khoản Facebook/Instagram tại HoanTien.xyz.',
+            'pageDescription' => 'Hướng dẫn và biểu mẫu yêu cầu xóa dữ liệu, ngắt kết nối tài khoản Facebook/Instagram tại HoanTienPro.VN.',
             'canonical' => url('data-deletion'),
         ]);
     }

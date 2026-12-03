@@ -16,15 +16,30 @@
         <x-wallet-tabs />
 
         {{-- Intro --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-2">
-            <p class="font-bold text-gray-800">Chia sẻ link ngay – Nhận tiền liền tay 💸</p>
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-2" data-testid="referral-rules">
+            <p class="font-bold text-gray-800">Chia sẻ link ngay – Cả hai cùng được thưởng 💸</p>
             <p class="text-sm text-gray-500 leading-relaxed">
-                Khi bạn bè đăng ký qua link của bạn và hoàn thành đủ
-                <span class="font-semibold text-emerald-600">{{ $requiredOrders }} đơn hàng hợp lệ</span>,
-                bạn sẽ được thưởng
-                <span class="font-semibold text-emerald-600">+{{ number_format($rewardAmount, 0, ',', '.') }}đ</span>.
+                Bạn bè đăng ký qua link của bạn, với <span class="font-semibold text-emerald-600">{{ $bonusOrders }} đơn hoàn thành đầu tiên</span> của họ:
             </p>
+            <ul class="text-sm text-gray-600 leading-relaxed space-y-1">
+                <li>🎁 <b>Bạn bè</b> được hoàn <span class="font-semibold text-emerald-600">{{ $newUserPercent }}% hoa hồng</span> (sau thuế) mỗi đơn.</li>
+                <li>🤝 <b>Bạn</b> nhận thêm <span class="font-semibold text-emerald-600">{{ $referrerPercent }}% hoa hồng</span> (sau thuế) từ mỗi đơn đó.</li>
+            </ul>
+            <p class="text-xs text-gray-400">Tiền thưởng vào Ví ngay khi đơn hoàn thành. Đơn bị hoàn/huỷ sau đó sẽ bị thu hồi thưởng và không tính vào {{ $bonusOrders }} đơn.</p>
         </div>
+
+        @if ($ownBonus)
+            <div class="bg-emerald-50 rounded-2xl border border-emerald-100 p-5 space-y-1" data-testid="referral-own-bonus">
+                <p class="font-bold text-emerald-800">🎁 Thưởng bạn mới</p>
+                <p class="text-sm text-emerald-900 leading-relaxed">
+                    Bạn đăng ký qua link của <span class="font-mono font-semibold">{{ $ownBonus['referrer'] ?? '—' }}</span>:
+                    {{ $bonusOrders }} đơn hoàn thành đầu tiên được hoàn {{ $newUserPercent }}% hoa hồng.
+                </p>
+                <p class="text-sm text-emerald-700">
+                    Đã dùng <b>{{ $ownBonus['orders'] }}/{{ $bonusOrders }} đơn</b> · đã nhận thêm <b>{{ number_format(floor($ownBonus['amount']), 0, ',', '.') }}đ</b>
+                </p>
+            </div>
+        @endif
 
         {{-- Referral link --}}
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-3">
@@ -76,10 +91,15 @@
                     $username = $referral->referredUser?->username ?? '#'.$referral->referred_user_id;
                     $joinedAt = $referral->referredUser?->created_at;
                     $count = (int) $referral->completed_orders;
-                    if ($count <= 0) {
+                    // Lượt đã thưởng 20.000đ theo luật cũ (rewarded_at chỉ có ở luật cũ).
+                    $isLegacy = $referral->isRewarded();
+                    if ($isLegacy) {
+                        $progressLabel = 'Chương trình cũ';
+                        $progressColor = 'text-emerald-600';
+                    } elseif ($count <= 0) {
                         $progressLabel = 'Chưa có đơn';
                         $progressColor = 'text-gray-400';
-                    } elseif ($count < $requiredOrders) {
+                    } elseif ($count < $bonusOrders) {
                         $progressLabel = 'Đang hoàn thành';
                         $progressColor = 'text-amber-500';
                     } else {
@@ -109,12 +129,15 @@
                                 Tham gia {{ $joinedAt ? $joinedAt->format('d/m/Y') : '—' }}
                             </span>
                             <span class="text-xs {{ $progressColor }}">
-                                {{ $count }}/{{ $requiredOrders }} đơn
-                                <span class="text-gray-400">· {{ $progressLabel }}</span>
+                                @unless ($isLegacy)
+                                    {{ $count }}/{{ $bonusOrders }} đơn
+                                    <span class="text-gray-400">·</span>
+                                @endunless
+                                <span class="text-gray-400">{{ $progressLabel }}</span>
                             </span>
                         </div>
 
-                        @if ($referral->isRewarded())
+                        @if ((int) $referral->reward_amount > 0 && ($isLegacy || $count > 0))
                             <div class="text-sm font-semibold text-emerald-600">
                                 +{{ number_format($referral->reward_amount, 0, ',', '.') }}đ đã nhận
                             </div>

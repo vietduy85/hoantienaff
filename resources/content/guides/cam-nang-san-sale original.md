@@ -28,7 +28,7 @@ Sử dụng các công cụ so sánh giá để đảm bảo bạn không bị "
 Tối ưu bằng cách kết hợp:
 - Voucher từ shop
 - Voucher từ sàn
-- Hoàn tiền từ HoanTien.xyz
+- Hoàn tiền từ HoanTienPro.VN
 - Ưu đãi thanh toán
 
 ## 5. Mẹo săn Flash Sale
