@@ -61,8 +61,8 @@ class OrderSyncController extends Controller
         $todayStart = $now->copy()->startOfDay();
         $yesterdayStart = $now->copy()->subDay()->startOfDay();
 
-        $hasOrderedAtRo = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'ordered_at');
-        $hasCreatedAtRo = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'created_at');
+        $hasOrderedAtRo = $this->hasColumn('affiliate_order_items', 'ordered_at');
+        $hasCreatedAtRo = $this->hasColumn('affiliate_order_items', 'created_at');
         // Đơn gần đây: 50 dòng/trang (?recent_page=) + lọc sàn (?recent_platform=). Tên tham số riêng
         // để không đụng bộ lọc khác trên trang.
         $recentPlatforms = ['Shopee', 'ShopeeFood', 'TikTok', 'Lazada'];
@@ -86,7 +86,7 @@ class OrderSyncController extends Controller
         // Attach link-request commission rate snapshot for orders from 2026-10-25 onward (read-only, no backfill)
         try {
             $cutoff = \Carbon\Carbon::parse('2026-10-25 00:00:00', $tz);
-            $hasLrRates = \Illuminate\Support\Facades\Schema::hasColumn('link_requests', 'shopee_commission_rate_at_create');
+            $hasLrRates = $this->hasColumn('link_requests', 'shopee_commission_rate_at_create');
             if ($hasLrRates && $recentOrders->isNotEmpty()) {
                 $userIds = $recentOrders->pluck('user_id')->filter()->unique()->all();
                 $itemIds = $recentOrders->pluck('item_id')->filter()->unique()->all();
@@ -143,32 +143,31 @@ class OrderSyncController extends Controller
         $lastMonthStart = $now->copy()->subMonth()->startOfMonth();
         $lastMonthEnd = $monthStart->copy();
 
-        $hasOrderedAtCount = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'ordered_at');
-        $hasCreatedAtCount = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'created_at');
+        $hasOrderedAtCount = $this->hasColumn('affiliate_order_items', 'ordered_at');
+        $hasCreatedAtCount = $this->hasColumn('affiliate_order_items', 'created_at');
         $dateColCount = $hasOrderedAtCount ? 'ordered_at' : ($hasCreatedAtCount ? 'created_at' : null);
-        $orderCountByPlatform = function (string $platform, Carbon $start, Carbon $end) use ($dateColCount): int {
-            if (! $dateColCount) {
-                return 0;
-            }
-            return (int) AffiliateOrderItem::query()
-                ->where('platform', $platform)
-                ->whereNotNull($dateColCount)
-                ->where($dateColCount, '>=', $start)
-                ->where($dateColCount, '<', $end)
-                ->distinct()
-                ->count(DB::raw('order_id'));
-        };
 
         // Chênh lệch so HÔM QUA với HÔM KIA (hai ngày đã trọn vẹn); hôm nay còn đang chạy và đơn Shopee
         // thường về trễ một ngày nên so hôm nay với hôm qua luôn ra âm giả.
         $shopeeMissingDate = app(\App\Services\AddLiveTag\ShopeeMissingOrdersAlert::class)->missingDate($now->copy());
         $invalidCommissionOrders = app(\App\Services\AddLiveTag\ShopeeInvalidCommissionAlert::class)->recent($now->copy());
         $dayBeforeStart = $yesterdayStart->copy()->subDay();
+
+        // Số ĐƠN duy nhất (order_id) mỗi sàn × mỗi khung ngày/tháng — MỘT truy vấn thay vì 20.
+        $windowCounts = $this->orderWindowCounts(['TikTok', 'Lazada', 'ShopeeFood', 'Shopee'], $dateColCount, [
+            'today' => [$todayStart, $todayStart->copy()->addDay()],
+            'yesterday' => [$yesterdayStart, $todayStart],
+            'day_before' => [$dayBeforeStart, $yesterdayStart],
+            'this_month' => [$monthStart, $monthStart->copy()->addMonth()],
+            'last_month' => [$lastMonthStart, $lastMonthEnd],
+        ]);
+        $orderCountByPlatform = fn (string $platform, string $window): int => $windowCounts[$platform][$window];
+
         $dailyOrders = [];
         foreach (['tiktok' => 'TikTok', 'lazada' => 'Lazada', 'shopeefood' => 'ShopeeFood', 'shopee' => 'Shopee'] as $key => $platform) {
-            $t = $orderCountByPlatform($platform, $todayStart, $todayStart->copy()->addDay());
-            $y = $orderCountByPlatform($platform, $yesterdayStart, $todayStart);
-            $b = $orderCountByPlatform($platform, $dayBeforeStart, $yesterdayStart);
+            $t = $orderCountByPlatform($platform, 'today');
+            $y = $orderCountByPlatform($platform, 'yesterday');
+            $b = $orderCountByPlatform($platform, 'day_before');
             $dailyOrders[$key] = [
                 'today' => $t,
                 'yesterday' => $y,
@@ -180,20 +179,20 @@ class OrderSyncController extends Controller
 
         $monthlyOrders = [
             'tiktok' => [
-                'this_month' => $orderCountByPlatform('TikTok', $monthStart, $monthStart->copy()->addMonth()),
-                'last_month' => $orderCountByPlatform('TikTok', $lastMonthStart, $lastMonthEnd),
+                'this_month' => $orderCountByPlatform('TikTok', 'this_month'),
+                'last_month' => $orderCountByPlatform('TikTok', 'last_month'),
             ],
             'lazada' => [
-                'this_month' => $orderCountByPlatform('Lazada', $monthStart, $monthStart->copy()->addMonth()),
-                'last_month' => $orderCountByPlatform('Lazada', $lastMonthStart, $lastMonthEnd),
+                'this_month' => $orderCountByPlatform('Lazada', 'this_month'),
+                'last_month' => $orderCountByPlatform('Lazada', 'last_month'),
             ],
             'shopeefood' => [
-                'this_month' => $orderCountByPlatform('ShopeeFood', $monthStart, $monthStart->copy()->addMonth()),
-                'last_month' => $orderCountByPlatform('ShopeeFood', $lastMonthStart, $lastMonthEnd),
+                'this_month' => $orderCountByPlatform('ShopeeFood', 'this_month'),
+                'last_month' => $orderCountByPlatform('ShopeeFood', 'last_month'),
             ],
             'shopee' => [
-                'this_month' => $orderCountByPlatform('Shopee', $monthStart, $monthStart->copy()->addMonth()),
-                'last_month' => $orderCountByPlatform('Shopee', $lastMonthStart, $lastMonthEnd),
+                'this_month' => $orderCountByPlatform('Shopee', 'this_month'),
+                'last_month' => $orderCountByPlatform('Shopee', 'last_month'),
             ],
         ];
 
@@ -211,28 +210,13 @@ class OrderSyncController extends Controller
             }
         }
 
-        $stats = [
-            'tiktok' => [
-                'total' => AffiliateOrderItem::where('platform', 'TikTok')->count(),
-                'settled' => AffiliateOrderItem::where('platform', 'TikTok')->where('affiliate_status', 'Hoàn thành')->count(),
-                'refunded' => AffiliateOrderItem::where('platform', 'TikTok')->where('affiliate_status', 'Đã hủy')->count(),
-            ],
-            'shopeefood' => [
-                'total' => AffiliateOrderItem::where('platform', 'ShopeeFood')->count(),
-                'settled' => AffiliateOrderItem::where('platform', 'ShopeeFood')->where('affiliate_status', 'Hoàn thành')->count(),
-                'refunded' => AffiliateOrderItem::where('platform', 'ShopeeFood')->where('affiliate_status', 'Đã hủy')->count(),
-            ],
-            'lazada' => [
-                'total' => AffiliateOrderItem::where('platform', 'Lazada')->count(),
-                'settled' => AffiliateOrderItem::where('platform', 'Lazada')->where('affiliate_status', 'Hoàn thành')->count(),
-                'refunded' => AffiliateOrderItem::where('platform', 'Lazada')->where('affiliate_status', 'Đã hủy')->count(),
-            ],
-            'shopee' => [
-                'total' => AffiliateOrderItem::where('platform', 'Shopee')->count(),
-                'settled' => AffiliateOrderItem::where('platform', 'Shopee')->where('affiliate_status', 'Hoàn thành')->count(),
-                'refunded' => AffiliateOrderItem::where('platform', 'Shopee')->where('affiliate_status', 'Đã hủy')->count(),
-            ],
-        ];
+        // Tổng DÒNG đơn / hoàn thành / đã hủy mỗi sàn — MỘT truy vấn thay vì 12.
+        $stats = $this->platformStatusCounts([
+            'tiktok' => 'TikTok',
+            'shopeefood' => 'ShopeeFood',
+            'lazada' => 'Lazada',
+            'shopee' => 'Shopee',
+        ]);
 
         // "Lần đồng bộ gần nhất" = the last time the platform's sync STEP
         // finished successfully (recorded in `settings`), NOT the last time an
@@ -271,9 +255,9 @@ class OrderSyncController extends Controller
         $endOfMonthNext = $startOfMonth->copy()->addMonth();
         $platformsList = ['TikTok', 'Lazada', 'ShopeeFood', 'Shopee'];
         $monthlyByPlatform = [];
-        $hasIsDeleted = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'is_deleted');
-        $hasOrderedAt = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'ordered_at');
-        $hasCreatedAt = \Illuminate\Support\Facades\Schema::hasColumn('affiliate_order_items', 'created_at');
+        $hasIsDeleted = $this->hasColumn('affiliate_order_items', 'is_deleted');
+        $hasOrderedAt = $this->hasColumn('affiliate_order_items', 'ordered_at');
+        $hasCreatedAt = $this->hasColumn('affiliate_order_items', 'created_at');
         $dateCol = $hasOrderedAt ? 'ordered_at' : ($hasCreatedAt ? 'created_at' : null);
 
         foreach ($platformsList as $pl) {
@@ -389,6 +373,98 @@ class OrderSyncController extends Controller
         $alert->acknowledge((int) $data['user_id'], $data['item_id'], $data['key']);
 
         return redirect()->to(route('admin.tiktok-order-sync.index').'#reel-suspects')->with('success', 'Đã đánh dấu đã kiểm tra.');
+    }
+
+    /** @var array<string, list<string>> cột (chữ thường) của từng bảng, đọc 1 lần / request */
+    private array $columnCache = [];
+
+    /**
+     * Giống `Schema::hasColumn()` (không phân biệt hoa thường) nhưng mỗi bảng chỉ hỏi
+     * information_schema MỘT lần — trang này từng hỏi 11 lần (~50 ms).
+     */
+    private function hasColumn(string $table, string $column): bool
+    {
+        $this->columnCache[$table] ??= array_map('strtolower', \Illuminate\Support\Facades\Schema::getColumnListing($table));
+
+        return in_array(strtolower($column), $this->columnCache[$table], true);
+    }
+
+    /**
+     * Số đơn duy nhất (`COUNT(DISTINCT order_id)`) của mỗi sàn trong mỗi khung [start, end).
+     * Cùng điều kiện với cách đếm cũ (từng câu một): `platform = ?`, cột ngày khác NULL, nửa mở.
+     * Sàn so bằng `platform = ?` trong CASE (không GROUP BY) để giữ đúng collation của cột như WHERE cũ.
+     *
+     * @param  list<string>  $platforms
+     * @param  array<string, array{0: Carbon, 1: Carbon}>  $windows
+     * @return array<string, array<string, int>>  [sàn][khung] => số đơn
+     */
+    private function orderWindowCounts(array $platforms, ?string $dateCol, array $windows): array
+    {
+        $result = [];
+        foreach ($platforms as $platform) {
+            $result[$platform] = array_fill_keys(array_keys($windows), 0);
+        }
+
+        if ($dateCol === null) {
+            return $result;
+        }
+
+        $minStart = min(array_map(fn (array $w) => $w[0]->toDateTimeString(), $windows));
+        $maxEnd = max(array_map(fn (array $w) => $w[1]->toDateTimeString(), $windows));
+
+        $query = DB::table('affiliate_order_items')
+            ->whereIn('platform', $platforms)
+            ->whereNotNull($dateCol)
+            ->where($dateCol, '>=', $minStart)
+            ->where($dateCol, '<', $maxEnd);
+
+        $aliases = [];
+        foreach (array_values($platforms) as $p => $platform) {
+            foreach ($windows as $name => [$start, $end]) {
+                $alias = "c{$p}_{$name}";
+                $aliases[$alias] = [$platform, $name];
+                $query->selectRaw(
+                    "COUNT(DISTINCT CASE WHEN platform = ? AND {$dateCol} >= ? AND {$dateCol} < ? THEN order_id END) as {$alias}",
+                    [$platform, $start->toDateTimeString(), $end->toDateTimeString()],
+                );
+            }
+        }
+
+        $row = (array) $query->first();
+        foreach ($aliases as $alias => [$platform, $name]) {
+            $result[$platform][$name] = (int) ($row[$alias] ?? 0);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Tổng DÒNG đơn / dòng "Hoàn thành" / dòng "Đã hủy" của mỗi sàn (giống các `count()` cũ).
+     *
+     * @param  array<string, string>  $platforms  khoá hiển thị => tên sàn
+     * @return array<string, array{total:int, settled:int, refunded:int}>
+     */
+    private function platformStatusCounts(array $platforms): array
+    {
+        $query = DB::table('affiliate_order_items')->whereIn('platform', array_values($platforms));
+
+        foreach (array_values($platforms) as $p => $platform) {
+            $query->selectRaw("SUM(CASE WHEN platform = ? THEN 1 ELSE 0 END) as t{$p}", [$platform])
+                ->selectRaw("SUM(CASE WHEN platform = ? AND affiliate_status = ? THEN 1 ELSE 0 END) as s{$p}", [$platform, 'Hoàn thành'])
+                ->selectRaw("SUM(CASE WHEN platform = ? AND affiliate_status = ? THEN 1 ELSE 0 END) as r{$p}", [$platform, 'Đã hủy']);
+        }
+
+        $row = (array) $query->first();
+        $result = [];
+        foreach (array_keys($platforms) as $p => $key) {
+            $result[$key] = [
+                'total' => (int) ($row["t{$p}"] ?? 0),
+                'settled' => (int) ($row["s{$p}"] ?? 0),
+                'refunded' => (int) ($row["r{$p}"] ?? 0),
+            ];
+        }
+
+        return $result;
     }
 
     /**

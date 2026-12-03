@@ -34,11 +34,11 @@ class OrderSyncAccountStats
      */
     public function build(CarbonInterface $now, CarbonInterface $summaryStart, CarbonInterface $summaryEnd): array
     {
-        if (! Schema::hasColumn('affiliate_order_items', 'affiliate_account_id')) {
+        if (! $this->hasOrderColumn('affiliate_account_id')) {
             return [];
         }
 
-        $dateCol = Schema::hasColumn('affiliate_order_items', 'ordered_at') ? 'ordered_at' : 'created_at';
+        $dateCol = $this->hasOrderColumn('ordered_at') ? 'ordered_at' : 'created_at';
         $todayStart = $now->copy()->startOfDay();
         $yesterdayStart = $todayStart->copy()->subDay();
         $dayBeforeStart = $yesterdayStart->copy()->subDay();
@@ -82,6 +82,17 @@ class OrderSyncAccountStats
         }
 
         return $out;
+    }
+
+    /** @var list<string>|null cột (chữ thường) của affiliate_order_items, đọc 1 lần cho mỗi lần dựng */
+    private ?array $orderColumns = null;
+
+    /** Như `Schema::hasColumn('affiliate_order_items', …)` nhưng chỉ hỏi information_schema một lần. */
+    private function hasOrderColumn(string $column): bool
+    {
+        $this->orderColumns ??= array_map('strtolower', Schema::getColumnListing('affiliate_order_items'));
+
+        return in_array(strtolower($column), $this->orderColumns, true);
     }
 
     /**
@@ -178,7 +189,7 @@ class OrderSyncAccountStats
      */
     private function finance(string $platform, string $dateCol, CarbonInterface $start, CarbonInterface $end): array
     {
-        $hasIsDeleted = Schema::hasColumn('affiliate_order_items', 'is_deleted');
+        $hasIsDeleted = $this->hasOrderColumn('is_deleted');
 
         $inner = DB::table('affiliate_order_items')
             ->where('platform', $platform)

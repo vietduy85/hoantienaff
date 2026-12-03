@@ -30,6 +30,11 @@ Người dùng dán link sản phẩm, hệ thống trả về link affiliate k�
 - Quy tắc nhận diện sàn do admin quản lý trong DB, có thứ tự ưu tiên. Phải giữ nguyên thứ tự này.
 - Không sửa extension khi chưa được yêu cầu.
 - Đồng bộ chạy bằng Windows Task (`WindowScheduleSync`, `HoanTien-Shopee-Missing-Check`), không qua `schedule:run`. Không đổi lịch.
+- Trang Admin Đồng bộ đơn (`OrderSyncController@index`):
+  - Số đơn theo ngày và tháng, và tổng / hoàn thành / đã hủy, được gộp thành 1 câu mỗi loại (`orderWindowCounts`, `platformStatusCounts`). Trước đây là 32 câu.
+  - Sàn được so bằng `platform = ?` trong `CASE`, không dùng `GROUP BY`, để giữ đúng collation như cách cũ.
+  - Không gọi `Schema::hasColumn` trong vòng lặp: mỗi lần gọi là một câu `information_schema` (khoảng 5 ms). Dùng `hasColumn()` có nhớ kết quả.
+  - Test đối chiếu: `OrderSyncCountsTest`.
 
 ## Test
 - `tests/Feature/` gồm `AffiliateSyncAll*`, `TikTok*`, `Lazada*`, `ShopeeFood*`, `Shopee*`, `DashboardDirectLink*`, `AffiliateLinkStrategyTest`, `PlatformResolverIntegrationTest`, `OrderPagesTest`, và các thư mục `AccessTrade/`, `Services/Lazada`, `Services/ShopeeFood`.
