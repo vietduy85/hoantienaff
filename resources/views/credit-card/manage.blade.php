@@ -923,10 +923,12 @@ Cấu trúc một hộp duy nhất: header dính đáy trên + vùng cuộn gi�
                                 <div x-show="selectedTemplateHidden" x-cloak
                                      class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800"
                                      data-testid="template-inapplicable-warning">
-                                    Chính sách hệ thống “<span x-text="selectedTemplateHidden.name"></span>” chỉ áp dụng
+                                    {{-- `?.`: x-show của khối cha KHÔNG chặn Alpine tính biểu thức con ⇒ khi chưa có mẫu
+                                         bị ẩn (null) mà đọc `.name` thì ném lỗi JS ở mỗi lần mở trang. --}}
+                                    Chính sách hệ thống “<span x-text="selectedTemplateHidden?.name"></span>” chỉ áp dụng
                                     cho thẻ đúng ngân hàng và đúng tên sản phẩm.
-                                    <span x-show="selectedTemplateHidden.applicable_product_match">
-                                        Tên thẻ phải chứa “<span x-text="selectedTemplateHidden.applicable_product_match"></span>”.
+                                    <span x-show="selectedTemplateHidden?.applicable_product_match">
+                                        Tên thẻ phải chứa “<span x-text="selectedTemplateHidden?.applicable_product_match"></span>”.
                                     </span>
                                     Thẻ này đang không khớp — nếu lưu, máy chủ sẽ từ chối. Hãy chọn mẫu khác hoặc sửa ngân hàng/tên thẻ.
                                 </div>

@@ -517,11 +517,13 @@
                 </template>
             </div>
         </template>
-    </div>
 
-    {{-- Xem chi tiết mẫu hệ thống (chỉ đọc) --}}
+    {{-- Xem chi tiết mẫu hệ thống (chỉ đọc). PHẢI nằm TRONG `x-data="policyConfig"` để đọc được
+         `systemDetail` — trước 03/12/2026 khối này nằm ngoài nên bấm "Xem chi tiết" không hiện gì.
+         `margin:0` vì `space-y-*` của khối cha cộng margin-top cho lớp phủ fixed. --}}
     <template x-if="systemDetail">
         <div class="fixed inset-0 z-50 flex items-start justify-center bg-gray-900/40 p-4 pt-12 overflow-y-auto"
+             style="margin:0"
              @click.self="systemDetail = null">
             <div class="w-full max-w-2xl bg-white rounded-2xl shadow-xl overflow-hidden" role="dialog" aria-modal="true">
                 <div class="flex items-start justify-between gap-3 px-5 py-4 border-b border-gray-100">
@@ -587,6 +589,7 @@
             </div>
         </div>
     </template>
+    </div>
 
     @push('scripts')
         @once
