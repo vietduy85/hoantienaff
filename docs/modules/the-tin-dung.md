@@ -33,6 +33,10 @@ Người dùng quản lý thẻ, nhập giao dịch (tay, file hoặc AI), xem h
 - **Hai lớp `CashbackCalculator`:** lớp của thẻ là `App\Services\CreditCard\CashbackCalculator`, **khác** lớp của affiliate.
 - **Sửa lõi chính sách** (`TierResolverService` có 8 nơi phụ thuộc, `CashbackRecordService`, `CreditCard\CashbackCalculator`) ảnh hưởng nhiều luồng: nhập giao dịch, tính lại hàng loạt, tối ưu, gợi ý thẻ, báo cáo. Đây là logic tiền nên **phải hỏi trước**.
 - **Module Thông báo** (`CardNotificationScanner`) dùng trực tiếp `StatementPeriodService`, `UserCard`, `Decimal`, `CreditCardCumulativeSpendService`. Sửa các lớp này thì chạy thêm `CardNotificationTest`.
+- `StatementPeriodService::periodStartingAt()` **nhớ kết quả** (static) theo khóa (ngày mở kỳ, năm, tháng).
+  - Lý do: đây là hàm thuần, trang 20 thẻ gọi hàng trăm lần.
+  - Nếu sửa công thức kỳ thì giữ nguyên tắc: kết quả chỉ được phụ thuộc vào khóa đó. Nếu thêm đầu vào mới (ví dụ cột khác của thẻ), phải đưa nó vào khóa.
+  - Test: `StatementPeriodMemoTest`.
 - `cap_cat` của rule COMBO áp theo **từng danh mục**. Trần chung thì dùng `cap` ở bậc cộng với `counts_cap`.
 - **Dữ liệu phí:**
   - chỉ lấy từ nguồn chính thức;

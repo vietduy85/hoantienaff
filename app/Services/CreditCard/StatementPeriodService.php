@@ -95,9 +95,7 @@ class StatementPeriodService
      */
     public function cycleDateFor(UserCard $userCard, int $year, int $month): CarbonImmutable
     {
-        return CarbonImmutable::create($year, $month, 1)
-            ->day($this->clampDay($this->anchorDay($userCard), $year, $month))
-            ->startOfDay();
+        return $this->cycleDateForAnchor($this->anchorDay($userCard), $year, $month);
     }
 
     /**
@@ -107,10 +105,36 @@ class StatementPeriodService
      */
     public function periodStartingAt(UserCard $userCard, int $year, int $month): array
     {
-        $start = $this->cycleDateFor($userCard, $year, $month);
-        $nextStart = $this->cycleDateFor($userCard, ...$this->nextMonth($year, $month));
+        // Hàm THUẦN của (ngày mở kỳ, năm, tháng): không đọc DB, không phụ thuộc "hôm nay".
+        // Một trang 20 thẻ gọi hàm này hàng trăm lần (Sao kê: ~70 ms chỉ để dựng lại cùng
+        // các ngày) ⇒ nhớ kết quả. An toàn vì CarbonImmutable không bị sửa tại chỗ.
+        $anchor = $this->anchorDay($userCard);
+        $key = $anchor.'|'.$year.'|'.$month;
 
-        return [$start, $nextStart->subDay()];
+        if (isset(self::$periodCache[$key])) {
+            return self::$periodCache[$key];
+        }
+
+        if (count(self::$periodCache) >= self::PERIOD_CACHE_MAX) {
+            self::$periodCache = [];
+        }
+
+        $start = $this->cycleDateForAnchor($anchor, $year, $month);
+        $nextStart = $this->cycleDateForAnchor($anchor, ...$this->nextMonth($year, $month));
+
+        return self::$periodCache[$key] = [$start, $nextStart->subDay()];
+    }
+
+    /** @var array<string, array{0: CarbonImmutable, 1: CarbonImmutable}> khoá "ngày mở kỳ|năm|tháng" */
+    private static array $periodCache = [];
+
+    private const PERIOD_CACHE_MAX = 4096;
+
+    private function cycleDateForAnchor(int $anchor, int $year, int $month): CarbonImmutable
+    {
+        return CarbonImmutable::create($year, $month, 1)
+            ->day($this->clampDay($anchor, $year, $month))
+            ->startOfDay();
     }
 
     /**
