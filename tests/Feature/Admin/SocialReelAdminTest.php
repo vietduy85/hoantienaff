@@ -36,6 +36,49 @@ class SocialReelAdminTest extends TestCase
         ]);
     }
 
+    public function test_header_stats_show_free_quota_and_period_comparison(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow('2026-12-03 15:00:00'); // thứ Năm
+        app(\App\Services\Social\ReelCommentService::class)->configurePick('random', 3);
+
+        $mk = fn (int $n, array $extra = []) => SocialReel::create($extra + ['platform' => 'facebook', 'permalink' => 'https://www.facebook.com/reel/'.$n, 'media_id' => (string) $n, 'verified_at' => now(), 'is_active' => true]);
+        $a = $mk(1);
+        $b = $mk(2);
+        $full = $mk(3);
+        $mk(4, ['is_active' => false]); // tắt: không tính
+        $comment = function (SocialReel $reel, string $at, array $extra = []) {
+            $c = \App\Models\SocialReelComment::create($extra + ['social_reel_id' => $reel->id, 'user_id' => $this->admin->id, 'platform' => 'facebook', 'message' => 'x', 'status' => 'published']);
+            $c->forceFill(['created_at' => $at])->saveQuietly();
+        };
+
+        $comment($a, '2026-12-03 09:00:00');                         // hôm nay
+        $comment($b, '2026-12-03 14:00:00');                         // hôm nay
+        $comment($a, '2026-12-03 10:00:00', ['status' => 'failed']); // lỗi: không tính
+        $comment($a, '2026-12-03 11:00:00', ['is_test' => true]);    // thử: không tính
+        $comment($b, '2026-12-02 08:00:00');                         // hôm qua, trước 15h
+        $comment($b, '2026-12-02 20:00:00');                         // hôm qua, sau 15h → chỉ vào "cả hôm qua"
+        foreach (['2026-11-24 10:00:00', '2026-11-20 10:00:00', '2026-11-05 10:00:00'] as $at) {
+            $comment($full, $at);                                    // tuần trước (thứ Ba), tháng trước... đủ quota 3
+        }
+
+        $res = $this->actingAs($this->admin)->get(route('admin.social-reels.index'))->assertOk();
+        $s = $res->viewData('reelStats');
+
+        // Quota 3: a dùng 1, b dùng 3 → hết; full dùng 3 → hết. Còn 1 Reels, trống 2 comment.
+        $this->assertSame(1, $s['available']);
+        $this->assertSame(3, $s['usable']);
+        $this->assertSame(2, $s['free']);
+        [$today, $week, $month] = $s['periods'];
+        $this->assertSame([2, 2, 1, 2], [$today['count'], $today['reels'], $today['prev'], $today['prevFull']]);
+        // Tuần này từ thứ Hai 30/11: 4 comment; tuần trước (23/11) tới cùng thứ Năm 15h: 1 (24/11).
+        $this->assertSame([4, 1, 1], [$week['count'], $week['prev'], $week['prevFull']]);
+        // Tháng này: 4; tháng 11 tới ngày 3 lúc 15h: 0; cả tháng 11: 3.
+        $this->assertSame([4, 0, 3], [$month['count'], $month['prev'], $month['prevFull']]);
+        $res->assertSee('data-testid="reel-stats"', false)->assertSee('so cùng kỳ hôm qua (1)');
+
+        \Illuminate\Support\Carbon::setTestNow();
+    }
+
     public function test_queue_mode_adds_reel_of_another_page_without_calling_meta_api(): void
     {
         config(['services.meta.reels_mode' => 'queue']);

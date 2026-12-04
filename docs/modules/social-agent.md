@@ -21,6 +21,7 @@ Bot bình luận dưới Reels Facebook kèm link hoàn tiền, có hàng chờ 
   - Trong lúc này chọn Reels ngẫu nhiên và báo Admin qua chuông (kind `reel_quota_rescue`), kèm push.
   - Bỏ phần nâng khi có Reels mới (`created_at` sau lần nâng, usable) hoặc khi admin lưu cách chọn.
   - Dùng `quotaMax()` (đang áp dụng), không dùng `pickMax()` (admin đặt), khi lọc Reels.
+- **Thống kê đầu trang Kho Reels** (`SocialReelController::reelStats`): Reels còn quota, tổng comment còn trống, comment hôm nay/tuần/tháng so **cùng kỳ** kỳ trước. Đếm giống quota (bỏ comment thử, comment lỗi), chỉ kho của Affiliate ID đang chạy. Dữ liệu comment có từ 10/11/2026.
 
 **Test:** `tests/Feature/Reel*Test.php`, `SocialReel*Test.php`, `tests/Feature/Admin/SocialReelAdminTest.php`.
 

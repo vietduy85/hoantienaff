@@ -34,10 +34,12 @@ class SocialReelController extends Controller
     public function index(MetaGraphClient $meta, MetaConfig $config, ReelAccounts $accounts): View
     {
         $comments = SocialReelComment::query()->with(['reel', 'user', 'linkRequest'])->latest('id')->limit(100)->get();
+        $reels = $accounts->reels()->orderByDesc('id')->get();
 
         return view('admin.social-reels.index', [
             // Kho Reels của Affiliate ID đang chạy.
-            'reels' => $accounts->reels()->orderByDesc('id')->get(),
+            'reels' => $reels,
+            'reelStats' => $this->reelStats($reels, app(ReelCommentService::class)),
             'comments' => $comments,
             'waitStats' => $this->waitStats($comments),
             'botPage' => app(ReelBotService::class)->pageName(),
@@ -64,6 +66,57 @@ class SocialReelController extends Controller
                 SocialReel::INSTAGRAM => $meta->configured(SocialReel::INSTAGRAM),
             ],
         ]);
+    }
+
+    /**
+     * Thống kê đầu trang Kho Reels (kho của Affiliate ID đang chạy):
+     * - available: số Reels dùng được (bật, đã xác minh) còn quota; free: tổng số comment còn trống = Σ(quota − đã dùng);
+     * - periods: số comment khách (không tính comment thử/lỗi — giống cách đếm quota) hôm nay / tuần này / tháng này,
+     *   so với CÙNG KỲ trước (hôm qua tới cùng giờ, tuần trước tới cùng thứ-giờ, tháng trước tới cùng ngày-giờ) cho công bằng.
+     *
+     * @return array{available: int, free: int, quota: int, periods: list<array{label: string, prevLabel: string, count: int, reels: int, prev: int, prevFull: int}>}
+     */
+    private function reelStats(\Illuminate\Support\Collection $reels, ReelCommentService $service): array
+    {
+        $quota = $service->quotaMax();
+        $used = $service->quotaUsed($reels->pluck('id')->all());
+        $usable = $reels->filter(fn (SocialReel $r) => $r->is_active && $r->verified_at !== null && $r->media_id !== null);
+        $open = $usable->filter(fn (SocialReel $r) => ($used[$r->id] ?? 0) < $quota);
+
+        $count = function ($from, $to) use ($reels) {
+            $row = SocialReelComment::query()
+                ->where('is_test', false)
+                ->where('status', '!=', SocialReelComment::FAILED)
+                ->whereIn('social_reel_id', $reels->pluck('id'))
+                ->where('created_at', '>=', $from)->where('created_at', '<', $to)
+                ->selectRaw('COUNT(*) as c, COUNT(DISTINCT social_reel_id) as r')
+                ->first();
+
+            return [(int) ($row->c ?? 0), (int) ($row->r ?? 0)];
+        };
+
+        $now = now();
+        $periods = [];
+        foreach ([
+            ['Hôm nay', 'hôm qua', $now->copy()->startOfDay(), $now->copy()->subDay()->startOfDay()],
+            ['Tuần này', 'tuần trước', $now->copy()->startOfWeek(), $now->copy()->subWeek()->startOfWeek()],
+            ['Tháng này', 'tháng trước', $now->copy()->startOfMonth(), $now->copy()->subMonthNoOverflow()->startOfMonth()],
+        ] as [$label, $prevLabel, $start, $prevStart]) {
+            [$c, $r] = $count($start, $now->copy()->addSecond());
+            // Cùng kỳ: kỳ trước tính tới đúng khoảng thời gian đã trôi qua của kỳ này (không vượt quá hết kỳ trước).
+            $prevNow = min($prevStart->copy()->addSeconds((int) $start->diffInSeconds($now)), $start);
+            [$p] = $count($prevStart, $prevNow);
+            [$pFull] = $count($prevStart, $start);
+            $periods[] = ['label' => $label, 'prevLabel' => $prevLabel, 'count' => $c, 'reels' => $r, 'prev' => $p, 'prevFull' => $pFull];
+        }
+
+        return [
+            'available' => $open->count(),
+            'usable' => $usable->count(),
+            'free' => (int) $open->sum(fn (SocialReel $r) => $quota - ($used[$r->id] ?? 0)),
+            'quota' => $quota,
+            'periods' => $periods,
+        ];
     }
 
     /**

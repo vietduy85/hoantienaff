@@ -24,6 +24,48 @@
             </div>
         @endif
 
+        {{-- Thống kê nhanh kho Reels (kho của Affiliate ID đang chạy) --}}
+        <div class="space-y-3" data-testid="reel-stats">
+        <div class="grid grid-cols-2 gap-3">
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
+                <p class="text-sm text-gray-500">Reels còn dùng được</p>
+                <p class="text-2xl font-bold tracking-tight {{ $reelStats['available'] === 0 ? 'text-red-700' : 'text-gray-900' }}" data-testid="reel-stats-available">{{ number_format($reelStats['available'], 0, ',', '.') }}</p>
+                <p class="text-xs text-gray-500 mt-0.5 whitespace-nowrap">/ {{ number_format($reelStats['usable'], 0, ',', '.') }} Reels đang bật</p>
+            </div>
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
+                <p class="text-sm text-gray-500">Comment còn trống</p>
+                <p class="text-2xl font-bold tracking-tight {{ $reelStats['free'] === 0 ? 'text-red-700' : 'text-gray-900' }}" data-testid="reel-stats-free">{{ number_format($reelStats['free'], 0, ',', '.') }}</p>
+                <p class="text-xs text-gray-500 mt-0.5 whitespace-nowrap">quota {{ $reelStats['quota'] }}/Reels</p>
+            </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            @foreach ($reelStats['periods'] as $i => $p)
+                @php
+                    $diff = $p['count'] - $p['prev'];
+                    $pct = $p['prev'] > 0 ? round($diff / $p['prev'] * 100) : null;
+                @endphp
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4" data-testid="reel-stats-period">
+                    <p class="text-sm text-gray-500">Comment {{ mb_strtolower($p['label']) }}</p>
+                    <p class="text-2xl font-bold text-gray-900 tracking-tight">
+                        {{ number_format($p['count'], 0, ',', '.') }}
+                        <span class="text-xs font-medium text-gray-500 whitespace-nowrap">trên {{ $p['reels'] }} Reels</span>
+                    </p>
+                    <p class="text-xs mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                        @if ($diff > 0)
+                            <span class="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold">▲ +{{ $diff }}{{ $pct !== null ? ' ('.$pct.'%)' : '' }}</span>
+                        @elseif ($diff < 0)
+                            <span class="px-1.5 py-0.5 rounded-full bg-red-50 text-red-700 font-semibold">▼ {{ $diff }}{{ $pct !== null ? ' ('.$pct.'%)' : '' }}</span>
+                        @else
+                            <span class="px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 font-semibold">= bằng</span>
+                        @endif
+                        <span class="text-gray-500 whitespace-nowrap">so cùng kỳ {{ $p['prevLabel'] }} ({{ $p['prev'] }})</span>
+                    </p>
+                    <p class="text-xs text-gray-500 mt-1 whitespace-nowrap">Cả {{ $p['prevLabel'] }}: {{ number_format($p['prevFull'], 0, ',', '.') }}</p>
+                </div>
+            @endforeach
+        </div>
+        </div>
+
         {{-- Quét Reels tự động --}}
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3" data-testid="reel-scan">
             <div class="flex flex-wrap items-center justify-between gap-2">
